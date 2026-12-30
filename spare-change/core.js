@@ -3,7 +3,7 @@ const DAY_SECONDS = 12, TAPS = 10;
 let S, M; // S: saved state, M: multipliers worked out from it
 
 function newGame() {
-  return { v:1, cash:0, day:1, phase:'day', t:0, job:'street-0-0', xp:{}, own:{}, up:{}, home:0, edu:0, study:0, topped:{}, spent:0,
+  return { v:1, cash:0, day:1, phase:'day', t:0, job:'street-0-0', xp:{}, own:{}, up:{}, home:0, edu:0, study:0, topped:{}, secret:{}, spent:0,
     peak:0, made:0, taps:0, tapped:0, today:null, last:null, event:null, stocks:STOCKS.map(s => ({ h:[s.p], tr:0, n:0, paid:0 })),
     seen:{}, speed:1, auto:false, reinvest:false, at:Date.now(), stage:0 };
 }
@@ -20,6 +20,7 @@ function loadState(raw) { // accepts any older or hand-edited save and keeps onl
   for (const b of BIZ) if (raw.own?.[b.id] > 0) g.own[b.id] = Math.floor(num(raw.own[b.id], 0));
   for (const u of UPGRADES) if (raw.up?.[u.id]) g.up[u.id] = 1;
   for (const i of INDUSTRIES) if (raw.topped?.[i.id]) g.topped[i.id] = 1;
+  if (raw.secret?.wizard) g.secret.wizard = 1;
   if (raw.seen && typeof raw.seen === 'object') for (const k of Object.keys(raw.seen).slice(0, 900)) g.seen[k] = 1;
   if (Array.isArray(raw.stocks)) g.stocks.forEach((s, i) => { const r = raw.stocks[i]; if (!r) return;
     const h = Array.isArray(r.h) ? r.h.map(Number).filter(x => x > 0 && Number.isFinite(x)).slice(-40) : []; if (h.length) s.h = h;
@@ -50,17 +51,17 @@ const stageOf = w => { let i = 0; while (STAGES[i + 1] && w >= STAGES[i + 1][0])
 
 const done = j => (S.xp[j.id] || 0) >= j.need;
 const best = ind => IND[ind].jobs.flat().reduce((a, j) => S.xp[j.id] > 0 || S.job === j.id ? Math.max(a, j.t) : a, -1);
-const indOpen = I => !I.open.length || best(I.id) >= 0 || I.open.some(([o, t]) => JOB_LIST.some(j => j.ind === o && j.t >= t && done(j)));
+const indOpen = I => I.secret ? !!(best(I.id) >= 0 || S.secret[I.id] || (I.id === 'alien' && S.topped.science)) : !I.open.length || best(I.id) >= 0 || I.open.some(([o, t]) => JOB_LIST.some(j => j.ind === o && j.t >= t && done(j)));
 function needs(j) { // what a job asks for: [text, met]
   if (S.xp[j.id] > 0) return [];
   const I = IND[j.ind], out = [];
   if (j.row) out.push([`${j.need && JOBS[j.par[0]].need} days as ${j.par.map(p => JOBS[p].name).join(' or ')}`, j.par.some(p => done(JOBS[p]))]);
-  else if (I.open.length) out.push([openText(I), indOpen(I)]);
+  else if (I.secret || I.open.length) out.push([openText(I), indOpen(I)]);
   if (j.edu) out.push([SCHOOL[j.edu].name, S.edu >= j.edu]);
   if (j.home) out.push([`${HOMES[j.home].name} or better`, S.home >= j.home]);
   return out;
 }
-const openText = I => 'Finish ' + I.open.map(([o, t]) => { const x = IND[o]; return `${x.jobs[t - x.s].map(j => j.name).join(' or ')} (${x.name})`; }).join(', or ');
+const openText = I => I.secret || 'Finish ' + I.open.map(([o, t]) => { const x = IND[o]; return `${x.jobs[t - x.s].map(j => j.name).join(' or ')} (${x.name})`; }).join(', or ');
 const canTake = j => j.id !== S.job && needs(j).every(n => n[1]);
 const bizOpen = b => S.own[b.id] || (b.ind ? best(b.ind) >= b.tier : S.peak >= b.cost * .35);
 
@@ -81,9 +82,10 @@ function trade(i, frac) { // frac > 0 spends that share of cash, frac < 0 sells 
 function answer(k) {
   const e = EVENTS[S.event]; if (!e || !night()) return ''; const r = e.a[k][1], d = jobPay(JOBS[S.job]) + bizTotal() * .5;
   const win = r.odds == null || Math.random() < r.odds; S.event = null;
+  if (win && r.secret) S.secret[r.secret] = 1;
   const c = Math.max(-S.cash, d * (win ? r.cash || 0 : r.lose || 0)); S.cash += c; if (c > 0) S.made += c;
   const x = win ? r.xp || 0 : 0; if (x) S.xp[S.job] = Math.max(.1, (S.xp[S.job] || 0) + x); S.newTop = checkTop()?.id || S.newTop;
-  return { say:win ? r.say : r.bad, cash:c, xp:x };
+  return { title:r.title, secret:r.secret, say:win ? r.say : r.bad, cash:c, xp:x };
 }
 
 function planDay() { S.today = { pay:jobPay(JOBS[S.job]) * (.88 + Math.random() * .24), biz:bizTotal(), tap:0, div:0, cost:upkeep() }; S.taps = 0; }
@@ -108,6 +110,8 @@ function moveMarket() {
     div += s.n * price(i) * d.div; });
   return div;
 }
+// The man in the bathrobe: about four in five players meet him in the first 60 days, and later on he is very rare.
+const strangerChance = () => S.secret.wizard || S.day < 3 ? 0 : S.day <= 60 ? .03 : .004;
 function endDay() {
   const T = S.today; T.div = moveMarket(); S.cash += T.div; S.made += T.div;
   T.cost = Math.min(T.cost, S.cash); S.cash -= T.cost;
@@ -116,7 +120,7 @@ function endDay() {
   S.newTop = checkTop()?.id; recalc(); S.last = T; S.today = null; S.phase = 'night'; S.t = 1;
   if (S.reinvest && S.up.manager) reinvest(.25);
   S.peak = Math.max(S.peak, netWorth());
-  S.event = S.day > 3 && Math.random() < .16 ? Math.floor(Math.random() * EVENTS.length) : null;
+  S.event = Math.random() < strangerChance() ? STRANGER : S.day > 3 && Math.random() < .16 ? Math.floor(Math.random() * STRANGER) : null;
 }
 const bestBiz = () => BIZ.filter(b => bizOpen(b)).sort((a, b) => bizCost(a) / bizEach(a) - bizCost(b) / bizEach(b))[0];
 function reinvest(share) { let left = S.cash * share; for (let i = 0; i < 60; i++) { const b = BIZ.filter(x => bizOpen(x) && bizCost(x) <= left).sort((a, c) => bizCost(a) / bizEach(a) - bizCost(c) / bizEach(c))[0]; if (!b) break; left -= bizCost(b); buyBiz(b.id, 1); } }

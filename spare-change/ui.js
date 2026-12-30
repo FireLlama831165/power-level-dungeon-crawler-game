@@ -15,7 +15,7 @@ const daysLeft = j => Math.max(0, Math.ceil((j.need - (S.xp[j.id] || 0)) / M.xp 
 const ICON = {
   today:'M12 3v2M12 19v2M3 12h2M19 12h2M6 6l1 1M17 17l1 1M6 18l1-1M17 7l1-1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8', jobs:'M12 20v-6M12 14H6V9M12 14h6V9M4 4h4v5H4zM16 4h4v5h-4zM10 17h4v4h-4z', biz:'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6', life:'M3 11l9-7 9 7M6 9v11h12V9M10 20v-5h4v5', market:'M3 17l5-6 4 4 8-10M15 5h5v5',
   street:'M12 20s-7-5-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5-7 10-7 10z', food:'M7 3v7M4 3v4a3 3 0 0 0 6 0V3M7 10v11M17 21V3c-3 1-4 5-4 9h4', retail:'M5 8h14l1 13H4zM8 8a4 4 0 0 1 8 0', farm:'M12 21v-9M12 12c0-5-3-7-8-7 0 5 3 7 8 7zM12 15c0-4 3-6 8-6 0 4-3 6-8 6', build:'M4 21h16M8 21V4h3v17M3 7h18M18 7v6', factory:'M3 21V11l6-4v4l6-4v4l6-4v14zM7 16h2M13 16h2', transport:'M2 6h12v11H2zM14 10h4l4 4v3h-8M6 17a2 2 0 1 0 .1 0M17 17a2 2 0 1 0 .1 0', media:'M3 8h18v12H3zM3 8l3-5M9 8l3-5M15 8l3-5', sport:'M7 4h10v6a5 5 0 0 1-10 0zM7 6H3c0 4 2 5 4 5M17 6h4c0 4-2 5-4 5M12 15v5M8 20h8', health:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z', office:'M2 9l10-5 10 5-10 5zM6 11v6c4 3 8 3 12 0v-6', public:'M3 21h18M5 21V11M10 21V11M14 21V11M19 21V11M3 11h18M12 3l8 8H4z', estate:'M4 21V8l6-5v18M10 21V9h10v12M14 13h2M14 17h2', tech:'M4 4h16v12H4zM9 20h6M12 16v4M9 8l-2 2 2 2M15 8l2 2-2 2', energy:'M13 2L5 14h6l-1 8 8-12h-6z', finance:'M12 3v18M17 7c-1-2-9-3-9 1s9 3 9 7-8 4-10 1', law:'M12 3v18M7 21h10M5 6h14M5 6l-3 7h6zM19 6l-3 7h6z', science:'M12 2c4 4 4 10 2 14h-4C8 12 8 6 12 2zM10 13l-4 5h4M14 13l4 5h-4M12 19v3',
-  military:'M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5zM8 11l4-3 4 3M8 15l4-3 4 3', fashion:'M8 3l4 3 4-3 5 4-3 4-2-1v11H8V10l-2 1-3-4z', mining:'M5 21L15 9M6 6c5-4 11-2 14 6M13 7l4 4', auto:'M3 16v-4l3-1 2-5h8l2 5 3 1v4zM7 16a2 2 0 1 0 .1 0M17 16a2 2 0 1 0 .1 0M7 11h10', telecom:'M12 11v10M9 21h6M12 8a1.5 1.5 0 1 0 .1 0M8 13a5 5 0 0 1 0-7M16 13a5 5 0 0 0 0-7M5 16a9 9 0 0 1 0-13M19 16a9 9 0 0 0 0-13', insure:'M12 3v1M3 13a9 9 0 0 1 18 0zM12 13v6a2 2 0 0 0 4 0'
+  military:'M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5zM8 11l4-3 4 3M8 15l4-3 4 3', fashion:'M8 3l4 3 4-3 5 4-3 4-2-1v11H8V10l-2 1-3-4z', mining:'M5 21L15 9M6 6c5-4 11-2 14 6M13 7l4 4', auto:'M3 16v-4l3-1 2-5h8l2 5 3 1v4zM7 16a2 2 0 1 0 .1 0M17 16a2 2 0 1 0 .1 0M7 11h10', telecom:'M12 11v10M9 21h6M12 8a1.5 1.5 0 1 0 .1 0M8 13a5 5 0 0 1 0-7M16 13a5 5 0 0 0 0-7M5 16a9 9 0 0 1 0-13M19 16a9 9 0 0 0 0-13', wizard:'M12 2l5 14H7zM3 19c4-4 14-4 18 0-4 3-14 3-18 0zM11 9l2 2', alien:'M7 11a5 6 0 0 1 10 0M2 13c0-3 20-3 20 0s-20 4-20 0M7 17l-2 4M17 17l2 4M12 17v4', insure:'M12 3v1M3 13a9 9 0 0 1 18 0zM12 13v6a2 2 0 0 0 4 0'
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
 const ico = I => `<span class="ico" style="background:${I.color}">${svg(I.id)}</span>`;
@@ -45,12 +45,12 @@ const VIEW = {
       else if (!jobs.length) h += `<div class="card"><h3>Save up tonight</h3><p class="s">${nextGoal()}</p></div>`;
     } else h += `<div class="card"><h3>Up next</h3><p class="s">${nextGoal()}</p></div>`;
     h += `<div class="card"><div class="row"><div class="g"><h3>${STAGES[st][1]}</h3><p class="s">Net worth ${money(w)}</p></div>${nx ? `<p class="s" style="text-align:right">${nx[1]}<br>at ${money(nx[0])}</p>` : ''}</div>${nx ? '<div style="height:8px"></div>' + bar((w - STAGES[st][0]) / (nx[0] - STAGES[st][0])) : ''}
-      <p class="s" style="margin-top:10px">${Object.keys(S.topped).length} of ${INDUSTRIES.length} industries topped. Lifetime earnings ${money(S.made)}.</p></div>`;
+      <p class="s" style="margin-top:10px">${INDUSTRIES.filter(I => !I.secret && S.topped[I.id]).length} of ${INDUSTRIES.filter(I => !I.secret).length} industries topped${INDUSTRIES.some(I => I.secret && indOpen(I)) ? `, ${INDUSTRIES.filter(I => I.secret && indOpen(I)).length} secret found` : ''}. Lifetime earnings ${money(S.made)}.</p></div>`;
     return h;
   },
   jobs() {
     if (openInd) return careerTree(IND[openInd]);
-    const list = [...INDUSTRIES].sort((a, b) => (b.id === JOBS[S.job].ind) - (a.id === JOBS[S.job].ind) || indOpen(b) - indOpen(a));
+    const list = INDUSTRIES.filter(I => !I.secret || indOpen(I)).sort((a, b) => (b.id === JOBS[S.job].ind) - (a.id === JOBS[S.job].ind) || indOpen(b) - indOpen(a));
     return `<h2>Careers</h2>${closed()}<div class="list" style="padding:0 14px">${list.map(I => {
       const t = best(I.id), ok = indOpen(I), all = I.rows.length, at = t < 0 ? 0 : t - I.s + 1;
       return `<button class="ind row ${ok ? '' : 'off'}" data-a="ind:${I.id}">${ico(I)}<span class="g"><b>${I.name}</b><span class="s" style="display:block">${S.topped[I.id] ? 'Topped: +20% job pay, +10% business income' : at ? `Rung ${at} of ${all}: ${I.jobs[at - 1].filter(j => S.xp[j.id] || S.job === j.id).map(j => j.name).join(', ')}` : ok ? `Open. Starts as ${I.jobs[0][0].name}` : openText(I)}</span>${at ? bar(at / all) : ''}</span></button>`; }).join('')}</div>`;
@@ -134,6 +134,8 @@ function nodeSheet(j) {
     <button class="main" data-a="job:${j.id}" ${canTake(j) && S.phase === 'night' ? '' : 'disabled'}>${now ? 'Your current job' : !canTake(j) ? 'Not yet' : S.phase === 'day' ? 'Apply tonight' : 'Take this job'}</button><button class="ghost" data-a="close" style="width:100%">Close</button>`);
 }
 function eventSheet() { const e = EVENTS[S.event]; if (e) sheet(`<h2>${e.t}</h2><p>${e.p}</p><div class="btns">${e.a.map((a, i) => `<button class="${i ? 'ghost' : 'main'}" style="min-height:50px" data-a="ans:${i}">${a[0]}</button>`).join('')}</div>`); }
+const secretBit = id => `<div class="card row" style="background:var(--bg)">${ico(IND[id])}<div class="g"><b>Secret career found: ${IND[id].name}</b><p class="s">Starts as ${IND[id].jobs[0][0].name}</p></div></div><button class="ghost" data-a="found:${id}" style="width:100%">See the career tree</button>`;
+function contact() { S.seen.contact = 1; save(); sheet(`<h2>They were listening</h2><p>You run every space programme on Earth, so the reply comes to your phone. A green light fills the window. “We have reviewed your career,” says a voice. “We are hiring.”</p>${secretBit('alien')}<button class="main" data-a="close">Carry on</button>`); }
 function settings() {
   sheet(`<h2>Settings</h2><p class="s">Day speed</p><div class="seg">${[1, 2, 4].map(s => `<button data-a="speed:${s}" aria-pressed="${S.speed === s}">${s}&times;</button>`).join('')}</div>
     <label class="sw" for="auto"><span><b>Autopilot</b><br><span class="s">Starts each day for you, and stops when something new is in reach</span></span><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}></label>
@@ -151,16 +153,17 @@ function nightfall() {
   if (S.newTop) { toast(`You topped ${IND[S.newTop].name.toLowerCase()}`); S.newTop = null; }
   const fresh = offers().filter(o => !S.seen[o.k]); fresh.forEach(o => S.seen[o.k] = 1);
   autoWait = S.auto && !fresh.length && S.event == null ? 1.6 : 0;
-  render(tab === 'today'); if (S.event != null) eventSheet();
+  render(tab === 'today'); if (S.event != null) eventSheet(); else if (S.topped.science && !S.seen.contact) contact();
 }
 function begin() { if (S.phase !== 'night') return; close(); autoWait = 0; startDay(); save(); render(tab === 'today'); }
 
 const ACT = {
+  found:k => { close(); tab = 'jobs'; ACT.ind(k); },
   tab:k => { tab = k; openInd = null; autoWait = 0; render(true); }, ind:k => { openInd = k; render(true); const e = document.querySelector('.node.now,.node.can'); (e || $('page').lastElementChild.lastElementChild).scrollIntoView({ block:'center' }); if (!e) return; },
   back:() => { openInd = null; render(true); }, node:k => nodeSheet(JOBS[k]), close, qty:q => { qty = +q; render(); },
   job:k => { if (takeJob(k)) { close(); toast(`You start as ${JOBS[k].name} tomorrow`); after(); } }, up:k => { if (buyUp(k)) after(); }, home:k => { if (buyHome(+k)) { toast(`Welcome home: ${HOMES[k].name}`); after(); } },
   edu:() => { if (enrol()) after(); }, biz:(k, n) => { if (buyBiz(k, +n)) after(); }, tr:(i, f) => { if (trade(+i, +f)) after(); },
-  ans:i => { const r = answer(+i); if (!r) return close(); sheet(`<h2>${r.cash > 0 ? '+' + money(r.cash) : r.cash < 0 ? money(r.cash) : 'So it goes'}</h2><p>${r.say}</p>${r.xp ? `<p class="s">${r.xp > 0 ? 'You gained' : 'You lost'} ${plural(Math.abs(r.xp), 'day')} of experience.</p>` : ''}<button class="main" data-a="close">Carry on</button>`); after(); },
+  ans:i => { const r = answer(+i); if (!r) return close(); sheet(`<h2>${r.title ? r.title : r.cash > 0 ? '+' + money(r.cash) : r.cash < 0 ? money(r.cash) : 'So it goes'}</h2><p>${r.say}</p>${r.xp ? `<p class="s">${r.xp > 0 ? 'You gained' : 'You lost'} ${plural(Math.abs(r.xp), 'day')} of experience.</p>` : ''}${r.secret ? secretBit(r.secret) : ''}<button class="main" data-a="close">Carry on</button>`); after(); },
   speed:s => { S.speed = +s; save(); settings(); },
   copy:() => { const c = btoa(JSON.stringify(S)); $('code').value = c; $('code').select(); navigator.clipboard?.writeText(c).then(() => toast('Save code copied'), () => toast('Select the code and copy it')); },
   load:() => { try { const r = JSON.parse(atob($('code').value.trim())); if (!JOBS[r.job]) throw 0; S = loadState(r); S.at = Date.now(); recalc(); close(); drawn = ''; save(); render(true); toast('Save loaded'); } catch { toast('That code does not work'); } },

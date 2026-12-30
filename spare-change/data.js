@@ -93,12 +93,20 @@ const INDUSTRIES = [
   { id:'insure', name:'Insurance', s:3, f:1.25, x:6, edu:'12333444', open:[['retail',4],['office',3],['finance',3]], color:'#48739b', rows:[
     'Claims clerk','Insurance agent / Claims adjuster','Senior broker / Underwriter','Agency manager / Actuary','Risk director',
     'Chief underwriting officer','Insurance group president','Global reinsurance CEO'],
-    biz:['Insurance agency','Regional insurer','Reinsurance giant'] }
+    biz:['Insurance agency','Regional insurer','Reinsurance giant'] },
+  // Secret trees stay out of the Careers list until they are found. secret = how the game describes the way in.
+  { id:'wizard', name:'Wizardry', secret:'Trust the man in the bathrobe', s:1, f:1.3, x:5, edu:'0000000000', open:[], color:'#5b3fa0', bizCost:[2500,180000,2.4e7], rows:[
+    'Cauldron scrubber','Potion bottler / Familiar walker','Apprentice alchemist / Broom courier','Potion master / Charm caster','Golem builder / Dragon handler',
+    'Court enchanter / Battle mage','Tower wizard','Council archmage','Keeper of the realms','Wizard supreme'],
+    biz:['Potion stall','Enchanted forge','Dragon gold vault'] },
+  { id:'alien', name:'Alien affairs', secret:'Top science and space', s:11, f:1, x:14, edu:'5555555', open:[], color:'#2aa876', bizCost:[6e11,3e13,1.5e15], bizTier:[12,14,16], rows:[
+    'Willing abductee','Space zoo exhibit / Tentacle interpreter','Saucer pilot / Earth ambassador','Crop circle architect / Star trader','Mothership commander','Galactic senator','Galactic overlord'],
+    biz:['Saucer rental','Moon hotel chain','Dyson sphere'] }
 ];
 
-const TIER_PAY  = [16,46,78,130,220,390,760,1700,4600,16000,75000];  // dollars per day
-const TIER_DAYS = [3,4,6,9,13,18,24,32,42,55,40];                     // days before the next rung opens
-const TIER_HOME = [0,0,1,2,3,4,5,6,7,8,9];                           // lowest home that rung expects
+const TIER_PAY  = [16,46,78,130,220,390,760,1700,4600,16000,75000, 5e5,3e6,2e7,1.2e8,7e8,4e9,3e10];  // dollars per day
+const TIER_DAYS = [3,4,6,9,13,18,24,32,42,55,40, 45,50,55,60,65,70,50];                     // days before the next rung opens
+const TIER_HOME = [0,0,1,2,3,4,5,6,7,8,9, 10,11,12,13,14,15,16];                           // lowest home that rung expects
 
 const JOBS = {}, JOB_LIST = [];
 for (const I of INDUSTRIES) {
@@ -196,8 +204,8 @@ const BIZ = [
   ['hedge','Hedge fund',1.2e9,42],['exch','Stock exchange',7e9,45],['central','Global reserve bank',5e10,48]
 ].map(([id, name, cost, pb]) => ({ id, name, cost, inc:cost / (pb * (1 + Math.max(0, Math.log10(cost) - 2.5) * .6)) }));
 INDUSTRIES.forEach((I, k) => I.biz.forEach((name, n) => {
-  const cost = Math.round([3500, 260000, 3.2e7][n] * (1 + k * [.35, .3, .5][n]) / 100) * 100;
-  BIZ.push({ id:`${I.id}${n}`, name, cost, inc:cost / [26, 75, 170][n], ind:I.id, tier:[Math.max(3, I.s + 1), 6, 9][n] });
+  const cost = I.bizCost ? I.bizCost[n] : Math.round([3500, 260000, 3.2e7][n] * (1 + k * [.35, .3, .5][n]) / 100) * 100;
+  BIZ.push({ id:`${I.id}${n}`, name, cost, inc:cost / [26, 75, 170][n], ind:I.id, tier:(I.bizTier || [Math.max(3, I.s + 1), 6, 9])[n] });
 }));
 const BIZ_BY = Object.fromEntries(BIZ.map(b => [b.id, b]));
 const GROW = 1.14, MILESTONES = [10, 25, 50, 75, 100, 150, 200, 300, 400];
@@ -205,7 +213,7 @@ const GROW = 1.14, MILESTONES = [10, 25, 50, 75, 100, 150, 200, 300, 400];
 const STAGES = [ [0,'Homeless'],[50,'Scraping by'],[200,'Off the pavement'],[750,'Getting steady'],[2500,'Paid weekly'],[8000,'Making rent'],
   [2e4,'Out of debt'],[5e4,'Comfortable'],[1.2e5,'Middle class'],[3e5,'Well off'],[1e6,'Millionaire'],[3e6,'Multi-millionaire'],[1e7,'Wealthy'],
   [3e7,'Very wealthy'],[1e8,'Magnate'],[3e8,'Tycoon'],[1e9,'Billionaire'],[1e10,'Multi-billionaire'],[1e11,'Richest in the country'],
-  [3e11,'Richest alive'],[1e12,'Trillionaire'],[1e14,'Bigger than economies'] ];
+  [3e11,'Richest alive'],[1e12,'Trillionaire'],[1e14,'Bigger than economies'],[1e16,'Owner of planets'],[1e18,'Galactic fortune'] ];
 
 const STOCKS = [ // ticker, name, start price, daily swing, daily growth, daily dividend
   ['SOUP','Ladle & Co. Foods',24,.012,.0012,.0010],['BRIK','Brickyard Homes',58,.018,.0016,.0006],['VOLT','Voltaire Energy',41,.024,.0020,.0006],
@@ -222,5 +230,9 @@ const EVENTS = [
   { t:'Free workshop', p:'A two-hour class with someone at the top of your field.', a:[['Go along',{xp:1.5,say:'You fill eleven pages of notes.'}],['Rest up',{cash:.3,say:'Fresh in the morning, you earn a little more.'}]] },
   { t:'Burst pipe', p:'Water everywhere. It is nobody’s fault.', a:[['Call a plumber',{cash:-.4,say:'Fixed by midnight.'}],['Fix it yourself',{odds:.5,cash:0,xp:1,lose:-.9,say:'A video, a wrench, a triumph.',bad:'You have made a second leak.'}]] },
   { t:'Local paper', p:'A reporter wants to tell your story.', a:[['Tell it all',{cash:1,say:'Strangers send kind notes, and some money.'}],['Talk about the work',{xp:1.2,say:'Your boss frames the article.'}]] },
-  { t:'Swap meet', p:'A box of odds and ends for the price of a day’s work.', a:[['Buy the box',{odds:.6,cash:1.6,lose:-.8,say:'There was a rare watch at the bottom.',bad:'It is all cables. Every one.'}],['Just browse',{say:'You leave with a free pen.'}]] }
+  { t:'Swap meet', p:'A box of odds and ends for the price of a day’s work.', a:[['Buy the box',{odds:.6,cash:1.6,lose:-.8,say:'There was a rare watch at the bottom.',bad:'It is all cables. Every one.'}],['Just browse',{say:'Your boss frames the article.'}]] },
+  // Never picked at random with the others: see strangerChance in core.js.
+  { t:'A crazy man approaches', p:'He is wearing a bathrobe and a colander. He grabs your sleeve, says the pigeons have chosen you, and holds out a bent stick.', secret:'wizard',
+    a:[['Take the stick',{secret:'wizard',title:'The stick hums',say:'Every pigeon on the street bows. “Finally,” says the man. “You start tomorrow. Bring a sponge.”'}],['Back away slowly',{say:'“The pigeons are patient!” he shouts after you.'}]] }
 ];
+const STRANGER = EVENTS.findIndex(e => e.secret);
