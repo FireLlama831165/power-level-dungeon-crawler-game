@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spare Change</title>
+<meta name="claude:search" content="Spare Change is a mobile incremental idle game about climbing from homeless panhandling to billionaire stock trading. Days play out on their own while an illustrated character works; each night the player spends earnings on promotions, businesses, homes, schooling, upgrades and stocks. It has 18 industry career trees with 228 jobs, and turns from pale banknote green by day to deep green at night. Also known as a rags-to-riches tycoon, life simulator or idle clicker.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f3b33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Rokkitt:wght@600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <section id="stage">
+    <header>
+      <div><b id="cash">$0</b><span id="rate"></span></div>
+      <div class="r"><b id="title">Homeless</b><span id="day">Day 1</span></div>
+      <button id="menu" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6"/></svg></button>
+    </header>
+    <div id="view"><svg id="scene" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+      <button id="hustle"><span id="hint"></span></button></div>
+    <div id="clock"><i></i></div>
+    <div id="jobbar"><div><b id="jobname"></b><span id="jobinfo"></span></div><div class="bar"><i id="jobfill"></i></div></div>
+  </section>
+  <section id="deck">
+    <main id="page" tabindex="-1"></main>
+    <div id="go"><button id="start" class="main"></button></div>
+    <nav id="tabs"></nav>
+  </section>
+</div>
+<div id="toast" role="status"></div>
+<dialog id="sheet"></dialog>
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="scene.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

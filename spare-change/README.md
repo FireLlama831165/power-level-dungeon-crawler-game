@@ -1,0 +1,11 @@
+# Spare Change
+
+A mobile idle game: start out panhandling in a doorway, finish as a billionaire trading stocks. Open `index.html` in any browser; there is no build step.
+
+Days run on their own (12 seconds at 1x). Each night you can take promotions, buy businesses, homes, schooling and upgrades, and trade stocks.
+
+- `data.js`: all content (18 industries, 228 jobs, 69 businesses, homes, upgrades, stocks, events) and most of the balance numbers
+- `core.js`: game rules, no page code
+- `scene.js`: the illustrated workplaces, homes and character
+- `ui.js`, `style.css`: interface
+- `pacing-test.js`: a bot that plays three full games and prints when each milestone lands (`node pacing-test.js`)
