@@ -101,7 +101,25 @@ const INDUSTRIES = [
     biz:['Potion stall','Enchanted forge','Dragon gold vault'] },
   { id:'alien', name:'Alien affairs', secret:'Top science and space', s:11, f:1, x:14, edu:'5555555', open:[], color:'#2aa876', bizCost:[6e11,3e13,1.5e15], bizTier:[12,14,16], rows:[
     'Willing abductee','Space zoo exhibit / Tentacle interpreter','Saucer pilot / Earth ambassador','Crop circle architect / Star trader','Mothership commander','Galactic senator','Galactic overlord'],
-    biz:['Saucer rental','Moon hotel chain','Dyson sphere'] }
+    biz:['Saucer rental','Moon hotel chain','Dyson sphere'] },
+  { id:'hero', name:'Superheroics', secret:'Do three good deeds', s:3, f:1.35, x:6, edu:'00000000', open:[], color:'#d63b4a', bizCost:[9000,240000,3e7], bizTier:[4,6,9], rows:[
+    'Cat rescuer','Rooftop lookout / Sidekick','Masked vigilante / Gadget tester','Bridge catcher / Team strategist','City protector','League captain','Planet guardian','Living legend'],
+    biz:['Cape dry cleaner','Gadget workshop','Hero league franchise'] },
+  { id:'pirate', name:'Piracy', secret:'Follow the parrot', s:4, f:1.5, x:7, edu:'0000000', open:[], color:'#8c2f39', bizCost:[14000,300000,3.4e7], bizTier:[5,7,9], rows:[
+    'Deck swabber','Cannon loader / Lookout','Quartermaster / Map reader','First mate / Treasure diver','Pirate captain','Fleet admiral of the black flag','Pirate monarch'],
+    biz:['Rum tavern','Smugglers cove','Sunken gold fleet'] },
+  { id:'spy', name:'Espionage', secret:'Reply to the note in the newspaper', s:5, f:1.5, x:7, edu:'233444', open:[], color:'#46586b', bizCost:[60000,900000,4e7], bizTier:[6,8,9], rows:[
+    'Dead drop courier','Surveillance operative / Code breaker','Field agent / Double agent','Station chief','Spymaster','Person who does not exist'],
+    biz:['Fake laundrette','Gadget laboratory','Private satellite ring'] },
+  { id:'time', name:'Time travel', secret:'Survive a full year', s:9, f:1.3, x:11, edu:'334445', open:[], color:'#b8792a', bizCost:[9e7,6e9,4e11], bizTier:[10,12,14], rows:[
+    'Clock winder','Paradox cleaner / Dinosaur census taker','Renaissance consultant / Future archivist','Timeline editor','Warden of the centuries','Keeper of all time'],
+    biz:['Antique shop, stocked fresh','Prehistoric safari','Patent on tomorrow'] },
+  { id:'vampire', name:'Vampire court', secret:'Accept the invitation at the mansion', s:8, f:1.3, x:10, edu:'222333', open:[], color:'#7d1f35', bizCost:[4e7,1.5e9,9e10], bizTier:[9,11,13], rows:[
+    'Coffin polisher','Bat handler / Midnight butler','Castle steward / Blood sommelier','Count of the valley','Elder of the night council','Eternal sovereign'],
+    biz:['All-night blood bank','Gothic castle hotel','Thousand-year trust fund'] },
+  { id:'sea', name:'Atlantis', secret:'Listen to the voice in the waves', s:10, f:1.2, x:12, edu:'333444', open:[], color:'#1f9aa6', bizCost:[3e10,2e12,1e14], bizTier:[11,13,15], rows:[
+    'Barnacle scraper','Seahorse groom / Coral gardener','Whale diplomat / Tide engineer','Trident bearer','Regent of the reef','Ruler of the seven seas'],
+    biz:['Pearl farm','Undersea resort','Ocean floor title deeds'] }
 ];
 
 const TIER_PAY  = [16,46,78,130,220,390,760,1700,4600,16000,75000, 5e5,3e6,2e7,1.2e8,7e8,4e9,3e10];  // dollars per day
@@ -223,16 +241,28 @@ const STOCKS = [ // ticker, name, start price, daily swing, daily growth, daily 
 
 // Evening events. d = a typical day's income. Results: cash (in days of income), xp (days of experience).
 const EVENTS = [
-  { t:'A lost wallet', p:'It is lying by the kerb with an address inside.', a:[['Return it',{cash:.5,say:'The owner cries, then insists on a reward.'}],['Keep the cash',{cash:1,xp:-.5,say:'You sleep badly and work worse.'}]] },
-  { t:'Extra shift', p:'Someone called in sick. Can you cover tonight?', a:[['Cover it',{cash:.8,say:'Double time, sore feet.'}],['Study instead',{xp:1,say:'You learn something the job never taught you.'}]] },
-  { t:'Old friend', p:'Someone from the shelter needs help with a deposit.', a:[['Help them out',{cash:-.6,xp:1.5,say:'They introduce you to everyone they know.'}],['Not this time',{say:'They understand. You walk home quietly.'}]] },
+  { t:'A lost wallet', p:'It is lying by the kerb with an address inside.', a:[['Return it',{good:1,cash:.5,say:'The owner cries, then insists on a reward.'}],['Keep the cash',{cash:1,xp:-.5,say:'You sleep badly and work worse.'}]] },
+  { t:'Extra shift', p:'Someone called in sick. Can you cover tonight?', a:[['Cover it',{good:1,cash:.8,say:'Double time, sore feet.'}],['Study instead',{xp:1,say:'You learn something the job never taught you.'}]] },
+  { t:'Old friend', p:'Someone from the shelter needs help with a deposit.', a:[['Help them out',{good:1,cash:-.6,xp:1.5,say:'They introduce you to everyone they know.'}],['Not this time',{say:'They understand. You walk home quietly.'}]] },
   { t:'A tip at the counter', p:'A stranger swears a small bet cannot lose.', a:[['Take the bet',{odds:.45,cash:2,lose:-1,say:'It comes in. You are buying dinner.',bad:'It could, in fact, lose.'}],['Walk away',{say:'The best trade is sometimes no trade.'}]] },
   { t:'Free workshop', p:'A two-hour class with someone at the top of your field.', a:[['Go along',{xp:1.5,say:'You fill eleven pages of notes.'}],['Rest up',{cash:.3,say:'Fresh in the morning, you earn a little more.'}]] },
   { t:'Burst pipe', p:'Water everywhere. It is nobody’s fault.', a:[['Call a plumber',{cash:-.4,say:'Fixed by midnight.'}],['Fix it yourself',{odds:.5,cash:0,xp:1,lose:-.9,say:'A video, a wrench, a triumph.',bad:'You have made a second leak.'}]] },
   { t:'Local paper', p:'A reporter wants to tell your story.', a:[['Tell it all',{cash:1,say:'Strangers send kind notes, and some money.'}],['Talk about the work',{xp:1.2,say:'Your boss frames the article.'}]] },
   { t:'Swap meet', p:'A box of odds and ends for the price of a day’s work.', a:[['Buy the box',{odds:.6,cash:1.6,lose:-.8,say:'There was a rare watch at the bottom.',bad:'It is all cables. Every one.'}],['Just browse',{say:'Your boss frames the article.'}]] },
-  // Never picked at random with the others: see strangerChance in core.js.
+  // Everything from here on opens a secret tree. SECRET_CHANCE in core.js decides when each can happen.
   { t:'A crazy man approaches', p:'He is wearing a bathrobe and a colander. He grabs your sleeve, says the pigeons have chosen you, and holds out a bent stick.', secret:'wizard',
-    a:[['Take the stick',{secret:'wizard',title:'The stick hums',say:'Every pigeon on the street bows. “Finally,” says the man. “You start tomorrow. Bring a sponge.”'}],['Back away slowly',{say:'“The pigeons are patient!” he shouts after you.'}]] }
+    a:[['Take the stick',{secret:'wizard',title:'The stick hums',say:'Every pigeon on the street bows. “Finally,” says the man. “You start tomorrow. Bring a sponge.”'}],['Back away slowly',{say:'“The pigeons are patient!” he shouts after you.'}]] },
+  { t:'Someone has noticed', p:'A child points at you. “That’s the one who helps people!” An old woman hands you a parcel. Inside is a cape, in your size.', secret:'hero',
+    a:[['Put it on',{secret:'hero',title:'It fits',say:'It catches the wind, though there is no wind. Somewhere, a cat is stuck in a tree.'}],['It is a bit much',{say:'She winks. “It will keep.”'}]] },
+  { t:'A parrot on your shoulder', p:'It smells of salt and rum. It says “north by the old crane, midnight” and will not leave.', secret:'pirate',
+    a:[['Go to the old crane',{secret:'pirate',title:'Welcome aboard',say:'There is a ship behind the container stacks. Somebody hands you a mop.'}],['Shoo it away',{say:'It takes your biscuit and goes.'}]] },
+  { t:'A note in your newspaper', p:'The crossword is already filled in. Read downwards, it says: WE HAVE BEEN WATCHING. BLINK TWICE.', secret:'spy',
+    a:[['Blink twice',{secret:'spy',title:'Eat the crossword',say:'A bus stops where there is no bus stop. The driver knows your name, and gives you a new one.'}],['Do the sudoku',{say:'The sudoku says: SUIT YOURSELF.'}]] },
+  { t:'You bump into yourself', p:'They are older, better dressed and out of breath. “It has been a year. You take the watch now,” they say. “I did.”', secret:'time',
+    a:[['Take the watch',{secret:'time',title:'It ticks backwards',say:'You already know how this conversation ends. You start yesterday.'}],['Ask for the lottery numbers',{say:'They sigh. “I had forgotten I said that.”'}]] },
+  { t:'An invitation in red ink', p:'It was slid under the mansion door at midnight. Your neighbours, who have lived here for six hundred years, would like to meet you.', secret:'vampire',
+    a:[['Go to dinner',{secret:'vampire',title:'They do not eat',say:'They admire your work ethic. They admire your neck. Mostly, they need someone to polish the coffins.'}],['Send your regrets',{say:'A bat collects your reply.'}]] },
+  { t:'A voice in the waves', p:'It has called you by name every night since you bought the island. Tonight the tide goes out and leaves a staircase.', secret:'sea',
+    a:[['Walk down',{secret:'sea',title:'You can breathe here',say:'Lights come on across the sea floor, street after street. Someone hands you a scraper for the barnacles.'}],['Close the window',{say:'The sea sounds disappointed.'}]] }
 ];
 const STRANGER = EVENTS.findIndex(e => e.secret);

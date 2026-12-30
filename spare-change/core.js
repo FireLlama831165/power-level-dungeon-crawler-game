@@ -3,14 +3,14 @@ const DAY_SECONDS = 12, TAPS = 10;
 let S, M; // S: saved state, M: multipliers worked out from it
 
 function newGame() {
-  return { v:1, cash:0, day:1, phase:'day', t:0, job:'street-0-0', xp:{}, own:{}, up:{}, home:0, edu:0, study:0, topped:{}, secret:{}, spent:0,
+  return { v:1, cash:0, day:1, phase:'day', t:0, job:'street-0-0', xp:{}, own:{}, up:{}, home:0, edu:0, study:0, topped:{}, secret:{}, good:0, spent:0,
     peak:0, made:0, taps:0, tapped:0, today:null, last:null, event:null, stocks:STOCKS.map(s => ({ h:[s.p], tr:0, n:0, paid:0 })),
     seen:{}, speed:1, auto:false, reinvest:false, at:Date.now(), stage:0 };
 }
 function loadState(raw) { // accepts any older or hand-edited save and keeps only what makes sense
   const g = newGame(), num = (x, d) => Number.isFinite(+x) && x !== null ? +x : d;
   if (!raw || typeof raw !== 'object') return g;
-  for (const k of ['cash','day','t','home','edu','study','spent','peak','made','taps','tapped','speed','at','stage']) g[k] = Math.max(0, num(raw[k], g[k]));
+  for (const k of ['cash','day','t','home','edu','study','spent','peak','made','taps','tapped','good','speed','at','stage']) g[k] = Math.max(0, num(raw[k], g[k]));
   g.day = Math.max(1, Math.floor(g.day)); g.home = Math.min(HOMES.length - 1, Math.floor(g.home)); g.edu = Math.min(SCHOOL.length - 1, Math.floor(g.edu));
   g.stage = Math.min(STAGES.length - 1, Math.floor(g.stage)); g.t = Math.min(g.t, 1); if (![1, 2, 4].includes(g.speed)) g.speed = 1;
   if (g.edu === SCHOOL.length - 1) g.study = 0;
@@ -20,7 +20,7 @@ function loadState(raw) { // accepts any older or hand-edited save and keeps onl
   for (const b of BIZ) if (raw.own?.[b.id] > 0) g.own[b.id] = Math.floor(num(raw.own[b.id], 0));
   for (const u of UPGRADES) if (raw.up?.[u.id]) g.up[u.id] = 1;
   for (const i of INDUSTRIES) if (raw.topped?.[i.id]) g.topped[i.id] = 1;
-  if (raw.secret?.wizard) g.secret.wizard = 1;
+  for (const i of INDUSTRIES) if (i.secret && raw.secret?.[i.id]) g.secret[i.id] = 1;
   if (raw.seen && typeof raw.seen === 'object') for (const k of Object.keys(raw.seen).slice(0, 900)) g.seen[k] = 1;
   if (Array.isArray(raw.stocks)) g.stocks.forEach((s, i) => { const r = raw.stocks[i]; if (!r) return;
     const h = Array.isArray(r.h) ? r.h.map(Number).filter(x => x > 0 && Number.isFinite(x)).slice(-40) : []; if (h.length) s.h = h;
@@ -82,6 +82,7 @@ function trade(i, frac) { // frac > 0 spends that share of cash, frac < 0 sells 
 function answer(k) {
   const e = EVENTS[S.event]; if (!e || !night()) return ''; const r = e.a[k][1], d = jobPay(JOBS[S.job]) + bizTotal() * .5;
   const win = r.odds == null || Math.random() < r.odds; S.event = null;
+  if (r.good) S.good++;
   if (win && r.secret) S.secret[r.secret] = 1;
   const c = Math.max(-S.cash, d * (win ? r.cash || 0 : r.lose || 0)); S.cash += c; if (c > 0) S.made += c;
   const x = win ? r.xp || 0 : 0; if (x) S.xp[S.job] = Math.max(.1, (S.xp[S.job] || 0) + x); S.newTop = checkTop()?.id || S.newTop;
@@ -111,7 +112,18 @@ function moveMarket() {
   return div;
 }
 // The man in the bathrobe: about four in five players meet him in the first 60 days; after that he is a little rarer.
-const strangerChance = () => S.secret.wizard || S.day < 3 ? 0 : S.day <= 60 ? .03 : .02;
+// The others wait for something you have done, then turn up within a few nights. Refusing only puts them off.
+const mastered = (ind, t) => JOB_LIST.some(j => j.ind === ind && j.t >= t && done(j));
+const SECRET_CHANCE = {
+  wizard:() => S.day < 3 ? 0 : S.day <= 60 ? .03 : .02,
+  hero:() => S.good >= 3 ? .1 : 0,                                          // three kind choices in evening events
+  pirate:() => mastered('transport', 4) ? .06 : 0,
+  spy:() => mastered('public', 5) || mastered('military', 5) ? .06 : 0,
+  time:() => S.day >= 365 ? .1 : 0,
+  vampire:() => S.home >= 12 ? .1 : 0,                                      // hillside mansion
+  sea:() => S.home >= 14 ? .1 : 0                                           // private island
+};
+const secretEvent = () => EVENTS.findIndex(e => e.secret && !S.secret[e.secret] && Math.random() < SECRET_CHANCE[e.secret]());
 function endDay() {
   const T = S.today; T.div = moveMarket(); S.cash += T.div; S.made += T.div;
   T.cost = Math.min(T.cost, S.cash); S.cash -= T.cost;
@@ -120,7 +132,7 @@ function endDay() {
   S.newTop = checkTop()?.id; recalc(); S.last = T; S.today = null; S.phase = 'night'; S.t = 1;
   if (S.reinvest && S.up.manager) reinvest(.25);
   S.peak = Math.max(S.peak, netWorth());
-  S.event = Math.random() < strangerChance() ? STRANGER : S.day > 3 && Math.random() < .16 ? Math.floor(Math.random() * STRANGER) : null;
+  const found = secretEvent(); S.event = found >= 0 ? found : S.day > 3 && Math.random() < .16 ? Math.floor(Math.random() * STRANGER) : null;
 }
 const bestBiz = () => BIZ.filter(b => bizOpen(b)).sort((a, b) => bizCost(a) / bizEach(a) - bizCost(b) / bizEach(b))[0];
 function reinvest(share) { let left = S.cash * share; for (let i = 0; i < 60; i++) { const b = BIZ.filter(x => bizOpen(x) && bizCost(x) <= left).sort((a, c) => bizCost(a) / bizEach(a) - bizCost(c) / bizEach(c))[0]; if (!b) break; left -= bizCost(b); buyBiz(b.id, 1); } }

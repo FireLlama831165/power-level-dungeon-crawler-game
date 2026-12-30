@@ -4,7 +4,16 @@ A mobile idle game: start out panhandling in a doorway, finish as a billionaire 
 
 Days run on their own (12 seconds at 1x). Each night you can take promotions, buy businesses, homes, schooling and upgrades, and trade stocks.
 
-Spoilers: there are also two hidden trees. A stranger may offer Wizardry, usually in the first 60 days, and topping Science and space opens Alien affairs.
+Spoilers: there are also eight hidden trees. The way into each (odds are in `SECRET_CHANCE` in `core.js`):
+
+- Wizardry: a stranger, by chance, usually in the first 60 days
+- Superheroics: three kind choices in evening events
+- Piracy: master a 4th-tier Transport job
+- Espionage: master a 5th-tier Government or Military job
+- Time travel: reach day 365
+- Vampire court: own the hillside mansion or better
+- Atlantis: own the private island or better
+- Alien affairs: top Science and space
 
 - `data.js`: all content (24 industries, 302 jobs, 87 businesses, homes, upgrades, stocks, events) and most of the balance numbers
 - `core.js`: game rules, no page code
