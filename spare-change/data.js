@@ -69,7 +69,31 @@ const INDUSTRIES = [
     biz:['Legal documents site','Law firm','Patent portfolio'] },
   { id:'science', name:'Science and space', s:4, f:1.3, x:7, edu:'3455555', open:[['tech',5],['health',5],['office',5],['energy',5]], color:'#5a4fb0', rows:[
     'Lab technician','Research scientist / Test engineer','Principal scientist / Rocket engineer','Nobel laureate / Astronaut','Chief scientist','Space programme director','Interplanetary CEO'],
-    biz:['Testing lab','Biotech company','Satellite network'] }
+    biz:['Testing lab','Biotech company','Satellite network'] },
+  { id:'military', name:'Military', s:2, f:1.05, x:5, edu:'111223444', open:[['street',3],['sport',3]], color:'#5f6b3a', rows:[
+    'Recruit','Infantry soldier / Aircraft mechanic','Corporal / Flight engineer','Sergeant / Pilot officer','Army captain / Squadron leader',
+    'Colonel','Brigadier general','Four-star general','Chief of the defence staff'],
+    biz:['Surplus store','Security company','Aerospace contractor'] },
+  { id:'fashion', name:'Fashion and beauty', s:2, f:1.05, x:5, edu:'001222334', open:[['retail',2],['street',3]], color:'#d4688f', rows:[
+    'Salon sweeper','Hair stylist / Seamstress','Make-up artist / Pattern cutter','Salon manager / Fashion designer','Celebrity stylist / Head designer',
+    'Creative director','Fashion house vice president','Luxury brand president','Global luxury CEO'],
+    biz:['Nail bar','Clothing label','Luxury fashion house'] },
+  { id:'mining', name:'Mining', s:2, f:1.15, x:5, edu:'012233444', open:[['street',3],['farm',3]], color:'#9a6b32', rows:[
+    'Quarry hand','Drill operator / Haul truck driver','Blaster / Survey technician','Shift boss / Geologist','Mine manager / Exploration lead',
+    'Mining operations director','Vice president of minerals','Mining group president','Global mining CEO'],
+    biz:['Gravel pit','Copper mine','Rare metals group'] },
+  { id:'auto', name:'Automotive', s:2, f:1.05, x:5, edu:'012223344', open:[['street',3],['transport',3],['factory',3]], color:'#c23b3b', rows:[
+    'Car washer','Tyre fitter / Car salesperson','Mechanic / Senior salesperson','Master technician / Sales manager','Workshop owner / Dealership manager',
+    'Regional dealer principal','Vice president of vehicles','Car brand president','Global carmaker CEO'],
+    biz:['Repair garage','Car dealership','Electric car maker'] },
+  { id:'telecom', name:'Telecoms', s:3, f:1.2, x:6, edu:'12233444', open:[['build',3],['retail',3]], color:'#2b8fc4', rows:[
+    'Cable installer','Line technician / Call centre agent','Tower engineer / Account manager','Network architect / Regional sales lead','Network operations director',
+    'Chief network officer','Telecoms president','Global telecoms CEO'],
+    biz:['Phone kiosk','Broadband provider','Undersea cable network'] },
+  { id:'insure', name:'Insurance', s:3, f:1.25, x:6, edu:'12333444', open:[['retail',4],['office',3],['finance',3]], color:'#48739b', rows:[
+    'Claims clerk','Insurance agent / Claims adjuster','Senior broker / Underwriter','Agency manager / Actuary','Risk director',
+    'Chief underwriting officer','Insurance group president','Global reinsurance CEO'],
+    biz:['Insurance agency','Regional insurer','Reinsurance giant'] }
 ];
 
 const TIER_PAY  = [16,46,78,130,220,390,760,1700,4600,16000,75000];  // dollars per day
