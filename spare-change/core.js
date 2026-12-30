@@ -110,8 +110,8 @@ function moveMarket() {
     div += s.n * price(i) * d.div; });
   return div;
 }
-// The man in the bathrobe: about four in five players meet him in the first 60 days, and later on he is very rare.
-const strangerChance = () => S.secret.wizard || S.day < 3 ? 0 : S.day <= 60 ? .03 : .004;
+// The man in the bathrobe: about four in five players meet him in the first 60 days; after that he is a little rarer.
+const strangerChance = () => S.secret.wizard || S.day < 3 ? 0 : S.day <= 60 ? .03 : .02;
 function endDay() {
   const T = S.today; T.div = moveMarket(); S.cash += T.div; S.made += T.div;
   T.cost = Math.min(T.cost, S.cash); S.cash -= T.cost;
