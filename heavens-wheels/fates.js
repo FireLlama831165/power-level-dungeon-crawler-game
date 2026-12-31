@@ -52,11 +52,19 @@ const WEAPONS = [
   ['Frostmourne', 6, 'blade', { n: 1, a: [27, 5, '#9fdcff', '#2a4a9a', '#6a7a9a'] }], ['Andúril', 6, 'blade', { n: 1, a: [27, 3, '#ffffff', '#5a8ad8'] }], ['Elder Wand', 6, 'wand', { n: 1 }], ['Master Sword', 6, 'blade', { n: 1, a: [25, 4, '#e6f0ff', '#2a62d8', '#4a5ad8'] }],
   ['Excalibur', 7, 'blade', { n: 1, a: [30, 5, '#fffbe0', '#c98a1a', '#ffd45a'] }], ['Mjolnir', 7, 'mjolnir', { n: 1 }], ['Infinity Gauntlet', 7, 'gauntlet'], ['Gungnir', 7, 'spear', { n: 1, a: ['#ffd45a', '#fff0a8'] }]
 ].map(([name, g, k, o = {}]) => ({ name, g, k, a: o.a || [], said: o.n ? name : 'the ' + name.toLowerCase() }));
-// fx: what it does in a fight, c: its colour
+// [name, grade 0-7, what it does in a fight, colour]. Saved by place in the list, like weapons: only add at the end.
 const POWERS = [
   ['Bubbles', 0, 'none', '#7fd8f0'], ['Candlelight', 0, 'burn', '#ffc860'], ['Breeze', 1, 'none', '#a8e6cf'], ['Healing touch', 1, 'drain', '#6fdc8c'], ['Illusions', 2, 'stun', '#e59af0'], ['Stone skin', 2, 'ward', '#b59a78'],
   ['Fire', 3, 'burn', '#ff6a2a'], ['Ice', 3, 'stun', '#8fe4ff'], ['Shadow', 4, 'drain', '#6b4aa0'], ['Lightning', 4, 'stun', '#ffe94a'], ['Blood magic', 5, 'drain', '#d42646'], ['Gravity', 5, 'stun', '#8a6cff'],
-  ['Holy light', 6, 'burn', '#fff0a0'], ['Soul command', 6, 'drain', '#5fe0b0'], ['Time', 7, 'stun', '#4ac8d8'], ['Reality', 7, 'ward', '#ff7ad0']
+  ['Holy light', 6, 'burn', '#fff0a0'], ['Soul command', 6, 'drain', '#5fe0b0'], ['Time', 7, 'stun', '#4ac8d8'], ['Reality', 7, 'ward', '#ff7ad0'],
+  ['Glitter', 0, 'none', '#ffb8f0'], ['Loud sneeze', 0, 'none', '#c8e07a'], ['Squirrel speech', 0, 'none', '#b87a4c'], ['Mild itching', 0, 'burn', '#f08a7a'], ['Warm hands', 0, 'drain', '#ffa07a'],
+  ['Vines', 1, 'stun', '#4f9a3a'], ['Sticky webs', 1, 'stun', '#eef0f8'], ['Night vision', 1, 'none', '#7aff6a'], ['Mage hand', 1, 'none', '#6a9af0'], ['Acid spit', 1, 'burn', '#b8e02a'],
+  ['Invisibility', 2, 'ward', '#d8ecff'], ['Sonic scream', 2, 'stun', '#ffd0a0'], ['Poison', 2, 'burn', '#8a4ac0'], ['Beast form', 2, 'drain', '#a8703a'], ['Water bending', 2, 'drain', '#3a8af0'],
+  ['Magnetism', 3, 'ward', '#c03a5a'], ['Telekinesis', 3, 'stun', '#c08aff'], ['Sand control', 3, 'ward', '#e0c07a'], ['Explosions', 3, 'burn', '#ff8a1a'], ['Chi blast', 3, 'none', '#7af0ff'],
+  ['The Force', 4, 'stun', '#5a8aff'], ['Rasengan', 4, 'none', '#4ac0ff'], ['Necromancy', 4, 'drain', '#6aff9a'], ['Regeneration', 4, 'drain', '#ff6a8a'], ['Heat vision', 4, 'burn', '#ff2a2a'],
+  ['Kamehameha', 5, 'none', '#8ad8ff'], ['Bankai', 5, 'burn', '#e03a4a'], ['Devil Fruit', 5, 'stun', '#a04ad0'], ['Dragon breath', 5, 'burn', '#ff5a1a'], ['Absolute barrier', 5, 'ward', '#ffe08a'],
+  ['Amaterasu', 6, 'burn', '#3a2a4a'], ['Limitless', 6, 'ward', '#4a5aff'], ['Chaos magic', 6, 'stun', '#ff2a6a'], ['Black holes', 6, 'stun', '#2a1a5a'],
+  ['Spirit Bomb', 7, 'burn', '#9ae8ff'], ['The Snap', 7, 'drain', '#ffb02a'], ['Death itself', 7, 'drain', '#4a4a5a'], ['Omnipotence', 7, 'ward', '#fffbe0']
 ].map(([name, g, fx, c]) => ({ name, g, fx, c }));
 const FX_TEXT = { none: 'No side effect', burn: 'Burns for two turns', stun: 'May cost the enemy a turn', drain: 'Heals you for part of the damage', ward: 'Shields you from the next blow' };
 
@@ -72,7 +80,7 @@ function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
   const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : null;
   if (list) {
-    const odds = gradeOdds(muOf(race, key), key === 'wpn' ? 1.2 : 1.5), byGrade = list.map((_, i) => i).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
+    const odds = gradeOdds(muOf(race, key), 1.2), byGrade = list.map((_, i) => i).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
     const out = shuffleOrder(list.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
     out.forEach(x => x.p = lift(x.p / s, out.length)); return out;
   }
