@@ -2,7 +2,7 @@
 
 A mobile idle game: start out panhandling in a doorway, finish as a billionaire trading stocks. Open `index.html` in any browser; there is no build step.
 
-Days run on their own (12 seconds at 1x). Each night you can take promotions, buy businesses, homes, schooling and upgrades, and trade stocks.
+Days run on their own (12 seconds at 1x). Each night you can take promotions, buy businesses, homes, schooling and upgrades, and trade stocks. Auto play starts each day for you and pauses for an evening question or a newly available job.
 
 Spoilers: there are also eight hidden trees. The way into each (odds are in `SECRET_CHANCE` in `core.js`):
 

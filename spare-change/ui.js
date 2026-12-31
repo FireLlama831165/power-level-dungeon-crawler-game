@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id), KEY = 'spare-change-save';
-let tab = 'today', openInd = null, qty = 1, autoWait = 0, saveAt = 0, taken = false;
+let tab = 'today', openInd = null, qty = 1, autoWait = 0, why = '', saveAt = 0, taken = false;
 
 const UNITS = ['', '', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No'];
 function money(n) {
@@ -117,6 +117,7 @@ function frame(full) { // cheap per-tick text updates
   $('jobname').textContent = j.name; $('jobinfo').textContent = done(j) ? (IND[j.ind].top === j ? 'Top of the industry' : 'Ready to move up') : `${plural(daysLeft(j), 'day')} to master`;
   $('jobfill').style.width = Math.min(100, (S.xp[j.id] || 0) / j.need * 100) + '%';
   $('start').textContent = night ? (S.auto && autoWait > 0 ? 'Starting day ' + (S.day + 1) : 'Start day ' + (S.day + 1)) : 'Day in progress'; $('start').disabled = !night;
+  $('auto').textContent = S.auto ? 'Auto play on' : 'Auto play'; $('auto').setAttribute('aria-pressed', S.auto); $('why').textContent = night ? why : '';
   $('hint').textContent = night ? '' : S.taps < TAPS ? `Tap to hustle, ${TAPS - S.taps} left` : ''; $('hustle').disabled = night; $('hustle').style.background = 'none';
   $('hustle').setAttribute('aria-label', 'Hustle for a little extra');
 }
@@ -138,7 +139,6 @@ const secretBit = id => `<div class="card row" style="background:var(--bg)">${ic
 function contact() { S.seen.contact = 1; save(); sheet(`<h2>They were listening</h2><p>You run every space programme on Earth, so the reply comes to your phone. A green light fills the window. “We have reviewed your career,” says a voice. “We are hiring.”</p>${secretBit('alien')}<button class="main" data-a="close">Carry on</button>`); }
 function settings() {
   sheet(`<h2>Settings</h2><p class="s">Day speed</p><div class="seg">${[1, 2, 4].map(s => `<button data-a="speed:${s}" aria-pressed="${S.speed === s}">${s}&times;</button>`).join('')}</div>
-    <label class="sw" for="auto"><span><b>Autopilot</b><br><span class="s">Starts each day for you, and stops when something new is in reach</span></span><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}></label>
     ${S.up.manager ? `<label class="sw" for="reinv"><span><b>Portfolio manager</b><br><span class="s">Puts a quarter of your cash into businesses each night</span></span><input type="checkbox" id="reinv" ${S.reinvest ? 'checked' : ''}></label>` : ''}
     <p class="s">The game saves itself in this browser. While you are away, a day passes every five minutes for up to eight hours. To move to another device, copy your save code and load it there.</p>
     <textarea id="code" aria-label="Save code" spellcheck="false"></textarea><div class="btns"><button class="ghost" data-a="copy">Copy save code</button><button class="ghost" data-a="load">Load this code</button></div>
@@ -147,15 +147,17 @@ function settings() {
 
 function save() { if (taken) return; S.at = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }
 window.addEventListener('storage', e => { if (e.key === KEY && e.newValue && document.hidden) taken = true; }); // another tab is playing
+const newJobs = () => JOB_LIST.filter(j => !S.xp[j.id] && !S.seen['job:' + j.id] && canTake(j));
 function nightfall() {
   save(); tab = tab === 'market' || tab === 'biz' ? tab : 'today'; openInd = null;
   const st = stageOf(netWorth()); if (st > S.stage) { S.stage = st; toast(`New standing: ${STAGES[st][1]}`); }
   if (S.newTop) { toast(`You topped ${IND[S.newTop].name.toLowerCase()}`); S.newTop = null; }
-  const fresh = offers().filter(o => !S.seen[o.k]); fresh.forEach(o => S.seen[o.k] = 1);
-  autoWait = S.auto && !fresh.length && S.event == null ? 1.6 : 0;
-  render(tab === 'today'); if (S.event != null) eventSheet(); else if (S.topped.science && !S.seen.contact) contact();
+  const jobs = newJobs(); // auto play stops for these and for questions, nothing else
+  why = !S.auto || S.event != null ? '' : jobs.length === 1 ? `Auto play paused: you can now be ${jobs[0].name}` : jobs.length ? `Auto play paused: ${jobs.length} new jobs are open to you` : '';
+  autoWait = S.auto && !jobs.length && S.event == null ? 1.6 : 0;
+  render(tab === 'today'); if (S.event != null) eventSheet(); else if (S.topped.science && !S.seen.contact) { autoWait = 0; contact(); }
 }
-function begin() { if (S.phase !== 'night') return; close(); autoWait = 0; startDay(); save(); render(tab === 'today'); }
+function begin() { if (S.phase !== 'night') return; close(); autoWait = 0; why = ''; newJobs().forEach(j => S.seen['job:' + j.id] = 1); startDay(); save(); render(tab === 'today'); }
 
 const ACT = {
   found:k => { close(); tab = 'jobs'; ACT.ind(k); },
@@ -173,8 +175,9 @@ const ACT = {
 function after() { S.peak = Math.max(S.peak, netWorth()); autoWait = 0; const st = stageOf(netWorth()); if (st > S.stage) S.stage = st; save(); render(); }
 
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const [k, ...a] = b.dataset.a.split(':'); ACT[k]?.(...a); });
-document.addEventListener('change', e => { if (e.target.id === 'auto') S.auto = e.target.checked; else if (e.target.id === 'reinv') S.reinvest = e.target.checked; else return; save(); });
-$('start').onclick = begin; $('menu').onclick = settings;
+document.addEventListener('change', e => { if (e.target.id === 'reinv') S.reinvest = e.target.checked; else return; save(); });
+$('start').onclick = begin;
+$('auto').onclick = () => { S.auto = !S.auto; autoWait = 0; why = ''; save(); if (S.auto && S.phase === 'night') begin(); else frame(true); }; $('menu').onclick = settings;
 $('page').addEventListener('scroll', () => { if (autoWait > 0 && autoWait < 1.4) { autoWait = 0; frame(true); } }, { passive:true });
 $('hustle').onclick = e => { const c = hustle(), r = $('hustle').getBoundingClientRect(); if (!c) return; pop('+' + money(c), e.clientX ? e.clientX - r.left - 14 : 120, e.clientY ? e.clientY - r.top - 24 : 90); if (tab === 'today' && $('tapsum')) $('tapsum').textContent = money(S.today.tap); frame(true); };
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close(); });
