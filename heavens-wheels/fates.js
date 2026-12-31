@@ -2,29 +2,33 @@
 const TIERS = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
 // Where each tier's stat wheels are centred, on the 0-7 grade scale. Raise a number to make that tier luckier.
 const TIER_MU = [1.1, 2.1, 3.1, 4.4, 5.5, 6.6];
-// w: share of the race wheel in percent. lean: per-stat nudge on top of the tier (str, spd, dur, skl, mas, wpn, pow)
+// Each race's share of the race wheel, in percent, by tier. The rarest is 1%. With the 52 races below they add up to 100.
+const TIER_SHARE = [2.7, 2.2, 1.8, 1.5, 1.2, 1];
+// [id, name, lean]. lean: per-stat nudge on top of the tier (str, spd, dur, skl, mas, wpn, pow)
 const RACES = [
-  { id: 'human', name: 'Human', t: 0, w: 14, lean: { skl: .4, wpn: .3 } },
-  { id: 'goblin', name: 'Goblin', t: 0, w: 14, lean: { spd: .3, str: -.4 } },
-  { id: 'kobold', name: 'Kobold', t: 0, w: 12, lean: { spd: .2, dur: -.3 } },
-  { id: 'halfling', name: 'Halfling', t: 0, w: 10, lean: { skl: .3, str: -.5 } },
-  { id: 'skeleton', name: 'Skeleton', t: 0, w: 9, lean: { wpn: .3, dur: -.4, pow: .3 } },
-  { id: 'elf', name: 'Elf', t: 1, w: 6.5, lean: { spd: .5, mas: .5, str: -.4 } },
-  { id: 'dwarf', name: 'Dwarf', t: 1, w: 6.5, lean: { dur: .5, wpn: .5, spd: -.4 } },
-  { id: 'orc', name: 'Orc', t: 1, w: 6, lean: { str: .6, dur: .3, mas: -.4 } },
-  { id: 'wolfkin', name: 'Wolfkin', t: 1, w: 5, lean: { spd: .6, str: .2, mas: -.3 } },
-  { id: 'vampire', name: 'Vampire', t: 2, w: 3, lean: { spd: .5, mas: .4, dur: -.2 } },
-  { id: 'giant', name: 'Giant', t: 2, w: 3, lean: { str: .7, dur: .6, spd: -.5 } },
-  { id: 'djinn', name: 'Djinn', t: 2, w: 2.4, lean: { pow: .8, mas: .7, wpn: -.4 } },
-  { id: 'naga', name: 'Naga', t: 2, w: 2, lean: { skl: .5, spd: .2 } },
-  { id: 'demon', name: 'Demon', t: 3, w: 1.6, lean: { str: .3, spd: .4, pow: .3 } },
-  { id: 'angel', name: 'Angel', t: 3, w: 1.5, lean: { spd: .4, skl: .3, wpn: .3 } },
-  { id: 'dragonborn', name: 'Dragonborn', t: 3, w: 1.4, lean: { str: .4, dur: .5 } },
-  { id: 'titan', name: 'Titan', t: 4, w: .7, lean: { str: .8, dur: .8, spd: -.3 } },
-  { id: 'seraph', name: 'Seraph', t: 4, w: .6, lean: { spd: .5, mas: .5, pow: .4 } },
-  { id: 'dragon', name: 'Elder Dragon', t: 4, w: .5, lean: { str: .5, pow: .5, dur: .4 } },
-  { id: 'god', name: 'God', t: 5, w: .3, lean: {} }
-];
+  [ // common
+    ['human', 'Human', { skl: .4, wpn: .3 }], ['goblin', 'Goblin', { spd: .3, str: -.4 }], ['kobold', 'Kobold', { spd: .2, dur: -.3 }], ['halfling', 'Halfling', { skl: .3, str: -.5 }],
+    ['skeleton', 'Skeleton', { wpn: .3, dur: -.4, pow: .3 }], ['gnome', 'Gnome', { mas: .4, str: -.4 }], ['zombie', 'Zombie', { dur: .5, spd: -.5 }], ['ratfolk', 'Ratfolk', { spd: .4, dur: -.3 }],
+    ['myconid', 'Myconid', { dur: .3, spd: -.4, pow: .3 }], ['slime', 'Slime', { dur: .5, wpn: -.4 }], ['ewok', 'Ewok', { skl: .3, str: -.3 }], ['murloc', 'Murloc', { spd: .3, mas: -.3 }]
+  ], [ // uncommon
+    ['elf', 'Elf', { spd: .5, mas: .5, str: -.4 }], ['dwarf', 'Dwarf', { dur: .5, wpn: .5, spd: -.4 }], ['orc', 'Orc', { str: .6, dur: .3, mas: -.4 }], ['wolfkin', 'Wolfkin', { spd: .6, str: .2, mas: -.3 }],
+    ['catfolk', 'Catfolk', { spd: .6, skl: .3, dur: -.3 }], ['lizardfolk', 'Lizardfolk', { dur: .4, str: .2 }], ['satyr', 'Satyr', { spd: .4, mas: .2 }], ['merfolk', 'Merfolk', { mas: .4, pow: .3 }],
+    ['darkelf', 'Dark Elf', { skl: .4, mas: .4, dur: -.3 }], ['fairy', 'Fairy', { spd: .5, pow: .5, str: -.6 }], ['vulcan', 'Vulcan', { skl: .3, mas: .5, str: .2 }], ['klingon', 'Klingon', { skl: .5, str: .4, mas: -.3 }]
+  ], [ // rare
+    ['vampire', 'Vampire', { spd: .5, mas: .4, dur: -.2 }], ['giant', 'Giant', { str: .7, dur: .6, spd: -.5 }], ['djinn', 'Djinn', { pow: .8, mas: .7, wpn: -.4 }], ['naga', 'Naga', { skl: .5, spd: .2 }],
+    ['minotaur', 'Minotaur', { str: .7, dur: .4, mas: -.4 }], ['cyclops', 'Cyclops', { str: .8, dur: .4, skl: -.4 }], ['wookiee', 'Wookiee', { str: .6, wpn: .4, mas: -.4 }], ['gorgon', 'Gorgon', { pow: .6, mas: .5 }],
+    ['cyborg', 'Cyborg', { wpn: .6, dur: .4, pow: -.3 }], ['ent', 'Ent', { dur: .8, str: .5, spd: -.6 }]
+  ], [ // epic
+    ['demon', 'Demon', { str: .3, spd: .4, pow: .3 }], ['angel', 'Angel', { spd: .4, skl: .3, wpn: .3 }], ['dragonborn', 'Dragonborn', { str: .4, dur: .5 }], ['lich', 'Lich', { pow: .8, mas: .7, str: -.4 }],
+    ['oni', 'Oni', { str: .7, dur: .4, mas: -.3 }], ['yautja', 'Yautja', { skl: .6, wpn: .6, pow: -.4 }], ['xenomorph', 'Xenomorph', { spd: .7, str: .3, mas: -.3 }], ['namekian', 'Namekian', { dur: .5, mas: .4 }]
+  ], [ // legendary
+    ['titan', 'Titan', { str: .8, dur: .8, spd: -.3 }], ['seraph', 'Seraph', { spd: .5, mas: .5, pow: .4 }], ['dragon', 'Elder Dragon', { str: .5, pow: .5, dur: .4 }],
+    ['saiyan', 'Saiyan', { str: .5, spd: .5, skl: .5 }], ['asgardian', 'Asgardian', { wpn: .6, dur: .4, skl: .3 }], ['cybertronian', 'Cybertronian', { dur: .7, str: .5, mas: -.2 }]
+  ], [ // mythic
+    ['god', 'God', {}], ['kryptonian', 'Kryptonian', { str: .5, spd: .4, dur: .4, wpn: -.3 }], ['oldone', 'Great Old One', { pow: .5, mas: .4 }], ['primordial', 'Primordial', { pow: .4, dur: .4 }]
+  ]
+].flatMap((l, t) => l.map(([id, name, lean]) => ({ id, name, t, w: TIER_SHARE[t], lean })));
+const FLOOR = .01; // no weapon's slice is ever thinner than this
 const STATS = {
   str: ['Feeble', 'Average', 'Strong', 'Mighty', 'Monstrous', 'Colossal', 'Earthshaking', 'World-breaking'],
   spd: ['Sluggish', 'Steady', 'Quick', 'Swift', 'Blurring', 'Sonic', 'Lightning', 'Light speed'],
@@ -32,12 +36,21 @@ const STATS = {
   skl: ['Flailing', 'Brawler', 'Trained', 'Seasoned', 'Veteran', 'Master', 'Grandmaster', 'War saint'],
   mas: ['Clueless', 'Novice', 'Apprentice', 'Adept', 'Expert', 'Master', 'Archmage', 'Transcendent']
 };
-// g: grade 0-7, k: the shape the sprite holds
+// [name, grade 0-7, the shape the sprite holds, {a: that shape's settings, n: true for a proper name}]
+// Saves store a weapon by its place in this list, so only ever add at the end.
 const WEAPONS = [
   ['Bare fists', 0, 'fist'], ['Rusty dagger', 0, 'dagger'], ['Wooden club', 1, 'club'], ['Short sword', 1, 'sword'], ['Iron spear', 2, 'spear'], ['Hunting bow', 2, 'bow'],
   ['Battle axe', 3, 'axe'], ['Warhammer', 3, 'hammer'], ['Moon katana', 4, 'katana'], ['Runed greatsword', 4, 'great'], ['Reaper scythe', 5, 'scythe'], ['Flame sword', 5, 'flame'],
-  ['Storm trident', 6, 'trident'], ['Dragonbone axe', 6, 'boneaxe'], ['Lance of dawn', 7, 'lance'], ['Godslayer', 7, 'godslayer']
-].map(([name, g, k]) => ({ name, g, k }));
+  ['Storm trident', 6, 'trident'], ['Dragonbone axe', 6, 'boneaxe'], ['Lance of dawn', 7, 'lance'], ['Godslayer', 7, 'godslayer', { n: 1 }],
+  ['Kitchen knife', 0, 'blade', { a: [8, 3, '#dfe6f0', 0, '#2a2228'] }], ['Frying pan', 0, 'pan'], ['Soup ladle', 0, 'ladle'], ['Broken bottle', 0, 'bottle'], ['Wet fish', 0, 'fish'], ['Garden rake', 0, 'rake'],
+  ['Pitchfork', 1, 'trident', { a: ['#8a5a34', '#9aa4b4'] }], ['Slingshot', 1, 'sling'], ['Baseball bat', 1, 'bat'], ['Shovel', 1, 'shovel'], ['Crowbar', 1, 'crowbar'], ['Walking staff', 1, 'staff', { a: ['#8a5a34'] }],
+  ['Cutlass', 2, 'katana', { a: [16, '#dfe6f0', '#6a4630', 3] }], ['Bullwhip', 2, 'whip'], ['Nunchaku', 2, 'nunchaku'], ['Throwing stars', 2, 'star'], ['Crossbow', 2, 'xbow'],
+  ['Halberd', 3, 'axe'], ['Morning star', 3, 'mace'], ['Rapier', 3, 'blade', { a: [23, 1, '#e6f0ff'] }], ['Flintlock pistol', 3, 'gun', { a: ['#8a5a34', '#9aa4b4', 8] }], ['Chainsaw', 3, 'chainsaw'],
+  ['Sting', 4, 'blade', { n: 1, a: [15, 3, '#8fe4ff', '#2a62d8'] }], ['Plasma rifle', 4, 'gun', { a: ['#4a4f66', '#5fe0b0', 15] }], ["Wizard's staff", 4, 'staff', { a: ['#6a4630', '#a878e0'] }], ['Obsidian glaive', 4, 'spear', { a: ['#3a2a34', '#4a3a6a'] }],
+  ['Buster Sword', 5, 'buster', { n: 1 }], ['Lightsaber', 5, 'saber'], ['Durandal', 5, 'blade', { n: 1, a: [23, 4, '#f4ecd8', '#a86f12'] }], ['Blades of Chaos', 5, 'chaos', { n: 1 }], ['Kusanagi', 5, 'katana', { n: 1, a: [25, '#b8f0cc', '#2c6067', 5] }],
+  ['Frostmourne', 6, 'blade', { n: 1, a: [27, 5, '#9fdcff', '#2a4a9a', '#6a7a9a'] }], ['Andúril', 6, 'blade', { n: 1, a: [27, 3, '#ffffff', '#5a8ad8'] }], ['Elder Wand', 6, 'wand', { n: 1 }], ['Master Sword', 6, 'blade', { n: 1, a: [25, 4, '#e6f0ff', '#2a62d8', '#4a5ad8'] }],
+  ['Excalibur', 7, 'blade', { n: 1, a: [30, 5, '#fffbe0', '#c98a1a', '#ffd45a'] }], ['Mjolnir', 7, 'mjolnir', { n: 1 }], ['Infinity Gauntlet', 7, 'gauntlet'], ['Gungnir', 7, 'spear', { n: 1, a: ['#ffd45a', '#fff0a8'] }]
+].map(([name, g, k, o = {}]) => ({ name, g, k, a: o.a || [], said: o.n ? name : 'the ' + name.toLowerCase() }));
 // fx: what it does in a fight, c: its colour
 const POWERS = [
   ['Bubbles', 0, 'none', '#7fd8f0'], ['Candlelight', 0, 'burn', '#ffc860'], ['Breeze', 1, 'none', '#a8e6cf'], ['Healing touch', 1, 'drain', '#6fdc8c'], ['Illusions', 2, 'stun', '#e59af0'], ['Stone skin', 2, 'ward', '#b59a78'],
@@ -58,8 +71,9 @@ function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
   const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : null;
   if (list) {
-    const odds = gradeOdds(muOf(race, key), 1.5), out = shuffleOrder(list.length).filter(i => !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g], g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
-    out.forEach(x => x.p /= s); return out;
+    const odds = gradeOdds(muOf(race, key), key === 'wpn' ? 1.2 : 1.5), byGrade = list.map((_, i) => i).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
+    const out = shuffleOrder(list.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0), min = key === 'wpn' ? FLOOR : 0;
+    out.forEach(x => x.p = min + (1 - min * out.length) * x.p / s); return out;
   }
   const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: odds[i], g: i, val: i }));
 }
@@ -85,8 +99,8 @@ function act(a, b, move, rnd = Math.random) {
   if (move === 'guard') { const h = Math.min(a.max - a.hp, Math.round(a.max * .07)); a.hp += h; a.guard = true; a.cd = a.cd.map(x => Math.max(0, x - 1)); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
   else if (move === 'strike') {
     const w = WEAPONS[A.wpn];
-    if (rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98)) ev.push({ type: 'miss', text: `${B.name} slips past the ${w.name.toLowerCase()}.` });
-    else { const crit = rnd() < .04 + A.skl / 450, n = hurt((8 + (A.str * .45 + gs(w.g) * .25 + A.skl * .3) * .35) * (crit ? 1.6 : 1), crit ? 'crit' : 'hit'); ev[0].text = `${A.name} ${crit ? 'lands a perfect blow' : 'strikes'} with ${w.k === 'fist' ? 'bare fists' : 'the ' + w.name.toLowerCase()} for ${n}.`; }
+    if (rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98)) ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` });
+    else { const crit = rnd() < .04 + A.skl / 450, n = hurt((8 + (A.str * .45 + gs(w.g) * .25 + A.skl * .3) * .35) * (crit ? 1.6 : 1), crit ? 'crit' : 'hit'); ev[0].text = `${A.name} ${crit ? 'lands a perfect blow' : 'strikes'} with ${w.k === 'fist' ? 'bare fists' : w.said} for ${n}.`; }
   } else {
     const i = +move, p = POWERS[A.pow[i]]; a.cd[i] = 3;
     if (rnd() < clamp((40 - A.mas) / 110, 0, .32)) ev.push({ type: 'fizzle', text: `${A.name} loses control of ${p.name}. It fizzles.` });
