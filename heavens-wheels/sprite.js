@@ -28,10 +28,11 @@ const LOOK = {
   namekian: { size: 'l', skin: '#62b24c', antenna: 1, ears: 'elf', cape: '#ffffff', suit: '#6a3aa0' }, saiyan: { size: 'l', skin: '#f6cfa8', hair: 'spiky', hairc: '#ffe04a', suit: '#f07a24', tail: 1, tailc: '#7a4e2c', eye: '#2fb0a0' },
   asgardian: { size: 'l', skin: '#f6cfa8', hair: 'long', hairc: '#e8bc50', beard: 1, cape: '#c02a34', helm: '#cfd6e6', suit: '#3a4a6a' }, cybertronian: { size: 'xl', skin: '#aab4c2', helm: '#2f5fd0', visor: '#5fe0ff', suit: '#d03434', legs: '#2f5fd0', badge: '#ffd45a' },
   kryptonian: { size: 'l', skin: '#f6cfa8', hair: 'slick', cape: '#d02a34', suit: '#2a5ad0', legs: '#2a5ad0', badge: '#ffd45a', eye: '#4aa0ff' }, oldone: { size: 'xl', skin: '#4f9270', tent: 1, wings: 'bat', wingc: '#2f6a58', eye: '#ff4a3a', suit: '#4f9270', legs: '#3f7a5c', bare: 1 },
+  oneabove: { size: 'xl', skin: '#fff3d0', hair: 'long', hairc: '#ffffff', beard: 1, halo: 3, wings: 'six', cape: '#ffd45a', suit: '#ffffff', legs: '#f4ecff', eye: '#ffffff', glow: 1, badge: '#ffd45a' },
   primordial: { size: 'xl', skin: '#3a2f80', cracks: '#9fe8ff', halo: 3, eye: '#ffffff', glow: 1, stars: 1 }
 };
 const SIZE = { s: [7, 9, 11, 7], m: [10, 11, 12, 7], l: [11, 13, 16, 7], xl: [12, 16, 19, 7.5] };
-const METAL = ['#8a6a4a', '#8a6a4a', '#9a7a50', '#aab4c2', '#c3ccd8', '#8fe0f0', '#ffd45a', '#fff6e0'];
+const METAL = ['#8a6a4a', '#8a6a4a', '#9a7a50', '#aab4c2', '#c3ccd8', '#8fe0f0', '#ffd45a', '#fff6e0', '#e6d4ff'];
 
 function pixels(c) {
   const main = new Array(SW * SH).fill(null), r = seeded(c.seed), k = LOOK[c.race]; let buf;
@@ -164,6 +165,7 @@ function pixels(c) {
     saber() { part(() => R(hx, y - 4, 2, 8, '#8a94a6')); part(() => R(hx - 1, y - 29, 4, 25, '#4aff7a'), '#c8ffd8'); raw(() => R(hx, y - 28, 2, 24, '#ffffff')); }, chaos() { for (const d of [0, 7]) part(() => poly([[hx + d - 1, y - 2 - d], [hx + d + 2, y - 2 - d], [hx + d + 5, y - 12 - d], [hx + d + 1, y - 21 - d], [hx + d - 2, y - 13 - d], [hx + d + 1, y - 9 - d]], d ? '#ff6a2a' : '#ffa03a'), '#7a1a1a'); raw(() => { for (let i = 0; i < 6; i++) put(hx - 1 + i % 2, y + 2 + i, '#dfe6f0'); }); },
     mjolnir() { pole(9); part(() => { R(hx - 7, y - 20, 16, 10, '#aab4c2'); }); raw(() => { R(hx - 5, y - 18, 1, 6, '#6a7080'); R(hx + 6, y - 18, 1, 6, '#6a7080'); R(hx, y - 17, 3, 3, '#5fe0ff'); L(hx - 8, y - 24, hx - 4, y - 21, '#fff27a'); L(hx + 5, y - 22, hx + 9, y - 27, '#fff27a'); L(hx + 1, y - 28, hx - 1, y - 23, '#8fe4ff'); }); },
     gauntlet() { part(() => { R(hx - 4, y - 5, 8, 7, gold); R(hx - 3, y - 10, 2, 5, gold); R(hx, y - 11, 2, 6, gold); R(hx + 3, y - 9, 2, 5, gold); O(hx - 1, y + 3, 4, 3, gold); }, '#8f5e0c'); },
+    ultima() { part(() => poly([[hx - 4, y - 5], [hx - 6, y - 18], [hx + 1, y - 40], [hx + 8, y - 18], [hx + 6, y - 5]], '#8ad8ff'), '#5a2ad0'); raw(() => { L(hx + 1, y - 7, hx + 1, y - 35, '#ffffff'); L(hx - 3, y - 10, hx - 1, y - 26, '#d0a8ff'); L(hx + 4, y - 10, hx + 3, y - 26, '#ffb8f0'); }); part(() => { poly([[hx - 8, y - 9], [hx + 1, y - 2], [hx + 10, y - 9], [hx + 6, y], [hx - 4, y]], gold); R(hx, y - 1, 2, 6, '#5a2ad0'); }); },
     lance() { pole(12, gold); part(() => poly([[hx - 3, y - 11], [hx + 1, y - 38], [hx + 5, y - 11]], '#fff6d0'), '#c98a1a'); part(() => R(hx - 4, y - 11, 10, 3, gold)); },
     godslayer() { blade(29, 5, '#2c2440', '#ff4a7a'); raw(() => { L(hx, y - 6, hx, y - 27, '#ff7aa8'); }); part(() => { poly([[hx - 7, y - 7], [hx, y - 3], [hx + 8, y - 7], [hx + 5, y - 1], [hx - 4, y - 1]], gold); }); }
   })[w]();

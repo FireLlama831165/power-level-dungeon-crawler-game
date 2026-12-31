@@ -1,9 +1,10 @@
 // Rules only, no drawing: races, wheels, odds, power level and combat. Also runs in Node (see fates.test.js).
-const TIERS = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'];
+const TIERS = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Supreme'];
 // Where each tier's stat wheels are centred, on the 0-7 grade scale. Raise a number to make that tier luckier.
-const TIER_MU = [1.1, 2.1, 3.1, 4.4, 5.5, 6.6];
-// Each race's share of the race wheel, in percent, by tier. The rarest is 1%. With the 52 races below they add up to 100.
-const TIER_SHARE = [2.7, 2.2, 1.8, 1.5, 1.2, 1];
+const TIER_MU = [1.1, 2.1, 3.1, 4.4, 5.5, 6.6, 7.4];
+// Each race's share of the race wheel, in percent, by tier. With the races below they add up to 100.
+// The last is the one supreme race, held at the same 0.5% as the best slice of every other wheel.
+const TIER_SHARE = [31.9 / 12, 2.2, 1.8, 1.5, 1.2, 1, .5];
 // [id, name, lean]. lean: per-stat nudge on top of the tier (str, spd, dur, skl, mas, wpn, pow)
 const RACES = [
   [ // common
@@ -26,16 +27,19 @@ const RACES = [
     ['saiyan', 'Saiyan', { str: .5, spd: .5, skl: .5 }], ['asgardian', 'Asgardian', { wpn: .6, dur: .4, skl: .3 }], ['cybertronian', 'Cybertronian', { dur: .7, str: .5, mas: -.2 }]
   ], [ // mythic
     ['god', 'God', {}], ['kryptonian', 'Kryptonian', { str: .5, spd: .4, dur: .4, wpn: -.3 }], ['oldone', 'Great Old One', { pow: .5, mas: .4 }], ['primordial', 'Primordial', { pow: .4, dur: .4 }]
+  ], [ // supreme
+    ['oneabove', 'One Above All', {}]
   ]
 ].flatMap((l, t) => l.map(([id, name, lean]) => ({ id, name, t, w: TIER_SHARE[t], lean })));
-const FLOOR = .01; // no slice on any wheel is ever thinner than this (the race wheel's own minimum is in TIER_SHARE)
-const lift = (p, n) => FLOOR + (1 - FLOOR * n) * p; // gives each of n slices the floor, then shares out the rest by p
+const BEST = 8, BEST_ODDS = .005; // the single best slice of each wheel: grade 8, the same chance for every race
+const FLOOR = .01; // no other slice is ever thinner than this (the race wheel's own minimum is in TIER_SHARE)
+const lift = (p, n, all = 1) => FLOOR + (all - FLOOR * n) * p; // gives each of n slices the floor, then shares out the rest of `all` by p
 const STATS = {
-  str: ['Feeble', 'Average', 'Strong', 'Mighty', 'Monstrous', 'Colossal', 'Earthshaking', 'World-breaking'],
-  spd: ['Sluggish', 'Steady', 'Quick', 'Swift', 'Blurring', 'Sonic', 'Lightning', 'Light speed'],
-  dur: ['Paper-thin', 'Sturdy', 'Tough', 'Ironclad', 'Stoneborn', 'Diamond', 'Unbreakable', 'Immortal'],
-  skl: ['Flailing', 'Brawler', 'Trained', 'Seasoned', 'Veteran', 'Master', 'Grandmaster', 'War saint'],
-  mas: ['Clueless', 'Novice', 'Apprentice', 'Adept', 'Expert', 'Master', 'Archmage', 'Transcendent']
+  str: ['Feeble', 'Average', 'Strong', 'Mighty', 'Monstrous', 'Colossal', 'Earthshaking', 'World-breaking', 'Infinite'],
+  spd: ['Sluggish', 'Steady', 'Quick', 'Swift', 'Blurring', 'Sonic', 'Lightning', 'Light speed', 'Beyond time'],
+  dur: ['Paper-thin', 'Sturdy', 'Tough', 'Ironclad', 'Stoneborn', 'Diamond', 'Unbreakable', 'Immortal', 'Invincible'],
+  skl: ['Flailing', 'Brawler', 'Trained', 'Seasoned', 'Veteran', 'Master', 'Grandmaster', 'War saint', 'Unrivalled'],
+  mas: ['Clueless', 'Novice', 'Apprentice', 'Adept', 'Expert', 'Master', 'Archmage', 'Transcendent', 'Absolute']
 };
 // [name, grade 0-7, the shape the sprite holds, {a: that shape's settings, n: true for a proper name}]
 // Saves store a weapon by its place in this list, so only ever add at the end.
@@ -50,7 +54,8 @@ const WEAPONS = [
   ['Sting', 4, 'blade', { n: 1, a: [15, 3, '#8fe4ff', '#2a62d8'] }], ['Plasma rifle', 4, 'gun', { a: ['#4a4f66', '#5fe0b0', 15] }], ["Wizard's staff", 4, 'staff', { a: ['#6a4630', '#a878e0'] }], ['Obsidian glaive', 4, 'spear', { a: ['#3a2a34', '#4a3a6a'] }],
   ['Buster Sword', 5, 'buster', { n: 1 }], ['Lightsaber', 5, 'saber'], ['Durandal', 5, 'blade', { n: 1, a: [23, 4, '#f4ecd8', '#a86f12'] }], ['Blades of Chaos', 5, 'chaos', { n: 1 }], ['Kusanagi', 5, 'katana', { n: 1, a: [25, '#b8f0cc', '#2c6067', 5] }],
   ['Frostmourne', 6, 'blade', { n: 1, a: [27, 5, '#9fdcff', '#2a4a9a', '#6a7a9a'] }], ['Andúril', 6, 'blade', { n: 1, a: [27, 3, '#ffffff', '#5a8ad8'] }], ['Elder Wand', 6, 'wand', { n: 1 }], ['Master Sword', 6, 'blade', { n: 1, a: [25, 4, '#e6f0ff', '#2a62d8', '#4a5ad8'] }],
-  ['Excalibur', 7, 'blade', { n: 1, a: [30, 5, '#fffbe0', '#c98a1a', '#ffd45a'] }], ['Mjolnir', 7, 'mjolnir', { n: 1 }], ['Infinity Gauntlet', 7, 'gauntlet'], ['Gungnir', 7, 'spear', { n: 1, a: ['#ffd45a', '#fff0a8'] }]
+  ['Excalibur', 7, 'blade', { n: 1, a: [30, 5, '#fffbe0', '#c98a1a', '#ffd45a'] }], ['Mjolnir', 7, 'mjolnir', { n: 1 }], ['Infinity Gauntlet', 7, 'gauntlet'], ['Gungnir', 7, 'spear', { n: 1, a: ['#ffd45a', '#fff0a8'] }],
+  ['Ultima Weapon', 8, 'ultima', { n: 1 }]
 ].map(([name, g, k, o = {}]) => ({ name, g, k, a: o.a || [], said: o.n ? name : 'the ' + name.toLowerCase() }));
 // [name, grade 0-7, what it does in a fight, colour]. Saved by place in the list, like weapons: only add at the end.
 const POWERS = [
@@ -64,9 +69,10 @@ const POWERS = [
   ['The Force', 4, 'stun', '#5a8aff'], ['Rasengan', 4, 'none', '#4ac0ff'], ['Necromancy', 4, 'drain', '#6aff9a'], ['Regeneration', 4, 'drain', '#ff6a8a'], ['Heat vision', 4, 'burn', '#ff2a2a'],
   ['Kamehameha', 5, 'none', '#8ad8ff'], ['Bankai', 5, 'burn', '#e03a4a'], ['Devil Fruit', 5, 'stun', '#a04ad0'], ['Dragon breath', 5, 'burn', '#ff5a1a'], ['Absolute barrier', 5, 'ward', '#ffe08a'],
   ['Amaterasu', 6, 'burn', '#3a2a4a'], ['Limitless', 6, 'ward', '#4a5aff'], ['Chaos magic', 6, 'stun', '#ff2a6a'], ['Black holes', 6, 'stun', '#2a1a5a'],
-  ['Spirit Bomb', 7, 'burn', '#9ae8ff'], ['The Snap', 7, 'drain', '#ffb02a'], ['Death itself', 7, 'drain', '#4a4a5a'], ['Omnipotence', 7, 'ward', '#fffbe0']
+  ['Spirit Bomb', 7, 'burn', '#9ae8ff'], ['The Snap', 7, 'drain', '#ffb02a'], ['Death itself', 7, 'drain', '#4a4a5a'], ['Omnipotence', 7, 'ward', '#fffbe0'],
+  ["The Author's Will", 8, 'all', '#ffd84a']
 ].map(([name, g, fx, c]) => ({ name, g, fx, c }));
-const FX_TEXT = { none: 'No side effect', burn: 'Burns for two turns', stun: 'May cost the enemy a turn', drain: 'Heals you for part of the damage', ward: 'Shields you from the next blow' };
+const FX_TEXT = { none: 'No side effect', burn: 'Burns for two turns', stun: 'May cost the enemy a turn', drain: 'Heals you for part of the damage', ward: 'Shields you from the next blow', all: 'Burns, heals, stuns and shields at once' };
 
 const raceOf = id => RACES.find(r => r.id === id);
 const muOf = (race, key) => TIER_MU[race.t] + (race.lean[key] || 0);
@@ -80,19 +86,20 @@ function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
   const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : null;
   if (list) {
-    const odds = gradeOdds(muOf(race, key), 1.2), byGrade = list.map((_, i) => i).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
-    const out = shuffleOrder(list.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
-    out.forEach(x => x.p = lift(x.p / s, out.length)); return out;
+    const odds = gradeOdds(muOf(race, key), 1.2), best = list.findIndex(x => x.g === BEST), all = taken.includes(best) && key === 'pow' ? 1 : 1 - BEST_ODDS, byGrade = list.map((_, i) => i).filter(i => i !== best).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
+    const out = shuffleOrder(byGrade.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
+    out.forEach(x => x.p = lift(x.p / s, out.length, all)); if (all < 1) out.push({ label: list[best].name, p: BEST_ODDS, g: BEST, val: best }); return out;
   }
-  const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: lift(odds[i], 8), g: i, val: i }));
+  const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: lift(odds[i], 8, 1 - BEST_ODDS), g: i, val: i })).concat({ label: STATS[key][BEST], p: BEST_ODDS, g: BEST, val: BEST });
 }
 const pick = (sl, r = Math.random()) => { for (let i = 0; i < sl.length; i++) if ((r -= sl[i].p) < 0) return i; return sl.length - 1; };
 const powerCount = race => race.t >= 3 ? 2 : 1; // epic races and above get a second power
 const steps = race => ['race', 'str', 'spd', 'dur', 'skl', 'wpn', ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas'];
 
-const gradeToValue = (g, r = Math.random()) => g * 12 + 5 + Math.floor(r * 12); // 5-100
-const gradeOf = v => Math.min(7, Math.max(0, Math.floor((v - 5) / 12)));
-const gs = g => (g + 1) * 12.5, bestPower = c => Math.max(...c.pow.map(i => POWERS[i].g));
+const MAX = 125; // what the best slice of a stat wheel is worth; everything else is 5-100
+const gradeToValue = (g, r = Math.random()) => g === BEST ? MAX : g * 12 + 5 + Math.floor(r * 12);
+const gradeOf = v => v > 100 ? BEST : Math.min(7, Math.max(0, Math.floor((v - 5) / 12)));
+const gs = g => g === BEST ? MAX : (g + 1) * 12.5, bestPower = c => Math.max(...c.pow.map(i => POWERS[i].g));
 function powerLevel(c) {
   const s = c.str * .2 + c.spd * .16 + c.dur * .2 + c.skl * .14 + c.mas * .09 + gs(WEAPONS[c.wpn].g) * .12 + gs(bestPower(c)) * .09;
   return Math.round(100 * 100 ** (s / 100));
@@ -114,11 +121,11 @@ function act(a, b, move, rnd = Math.random) {
     const i = +move, p = POWERS[A.pow[i]]; a.cd[i] = 3;
     if (rnd() < clamp((40 - A.mas) / 110, 0, .32)) ev.push({ type: 'fizzle', text: `${A.name} loses control of ${p.name}. It fizzles.` });
     else {
-      const n = hurt(14 + (gs(p.g) * .5 + A.mas * .5) * .48, 'power'); let t = `${A.name} unleashes ${p.name} for ${n}.`; ev[0].c = p.c;
-      if (p.fx === 'burn') { b.burn = 2; b.burnD = Math.max(2, Math.round(n * .2)); t += ' It keeps burning.'; }
-      if (p.fx === 'drain') { const h = Math.min(a.max - a.hp, Math.round(n * .4)); a.hp += h; if (h) t += ` ${h} health returns.`; }
-      if (p.fx === 'ward') { a.ward = true; t += ' A ward rises.'; }
-      if (p.fx === 'stun' && rnd() < .2 + A.mas / 300) { b.stun = true; t += ` ${B.name} is stunned.`; }
+      const n = hurt(14 + (gs(p.g) * .5 + A.mas * .5) * .48, 'power'); let t = `${A.name} unleashes ${p.name} for ${n}.`; ev[0].c = p.c; const has = q => p.fx === q || p.fx === 'all';
+      if (has('burn')) { b.burn = 2; b.burnD = Math.max(2, Math.round(n * .2)); t += ' It keeps burning.'; }
+      if (has('drain')) { const h = Math.min(a.max - a.hp, Math.round(n * .4)); a.hp += h; if (h) t += ` ${h} health returns.`; }
+      if (has('ward')) { a.ward = true; t += ' A ward rises.'; }
+      if (has('stun') && rnd() < .2 + A.mas / 300) { b.stun = true; t += ` ${B.name} is stunned.`; }
       ev[0].text = t;
     }
   }
@@ -141,7 +148,7 @@ const GATEKEEPER = { id: 'gate', name: 'Ostiar the Gatekeeper', race: 'human', s
 function cleanChampion(c) {
   if (!c || typeof c !== 'object' || !raceOf(c.race) || !WEAPONS[c.wpn] || !Array.isArray(c.pow) || !c.pow.length || !c.pow.every(i => POWERS[i])) return null;
   const o = { id: String(c.id), name: String(c.name || 'Nameless').slice(0, 24), race: c.race, seed: c.seed >>> 0, at: +c.at || 0, wpn: +c.wpn, pow: c.pow.slice(0, 2).map(Number), wins: Math.max(0, c.wins | 0), losses: Math.max(0, c.losses | 0) };
-  for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) o[k] = clamp(Math.round(+c[k]) || 5, 5, 100);
+  for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) o[k] = clamp(Math.round(+c[k]) || 5, 5, MAX);
   if (c.synced) o.synced = true; return /^[\w-]{1,40}$/.test(o.id) ? o : null;
 }
 if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, slices, pick, steps, raceOf, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, cleanChampion, GATEKEEPER, newName };

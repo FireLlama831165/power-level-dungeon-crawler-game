@@ -7,7 +7,7 @@ Two browser games. Neither needs a build step: open the HTML file.
 
 ## Heaven's Wheels
 
-- `fates.js`: races, weapons, powers, odds and combat. To rebalance, change `TIER_SHARE` (each race's share of the race wheel), `FLOOR` (the thinnest slice on every other wheel) and `TIER_MU` (how lucky each tier is on the other wheels).
+- `fates.js`: races, weapons, powers, odds and combat. To rebalance, change `TIER_SHARE` (each race's share of the race wheel), `FLOOR` (the thinnest ordinary slice on every other wheel), `BEST_ODDS` (each wheel's single best slice, the same for every race) and `TIER_MU` (how lucky each tier is on the other wheels).
 - `sprite.js`: draws a champion from its results. `effects.js`: the effect around each wheel. `game.js`: screens and saving.
 - Champions are saved in the browser's localStorage.
 - Tests: `node --test heavens-wheels/fates.test.js`
