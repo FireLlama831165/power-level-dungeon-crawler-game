@@ -1,7 +1,7 @@
 {
 const $ = i => document.getElementById(i), cv = $('view'), X = cv.getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SUF = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
-const fmt = n => { n = Math.floor(n); if (n < 1e4) return n.toLocaleString('en-US'); const k = Math.floor(Math.log10(n) / 3 + 1e-9); if (k >= SUF.length) return n.toExponential(2).replace('e+', 'e'); const v = n / 1000 ** k, d = v < 10 ? 2 : v < 100 ? 1 : 0; return (Math.floor(v * 10 ** d + 1e-6) / 10 ** d).toFixed(d) + SUF[k]; };
+const fmt = n => { n = Math.floor(n); if (n < 1e4) return n.toLocaleString('en-US'); const k = Math.floor(Math.log10(n) / 3 + 1e-9); const u = SUF[k] ?? String.fromCharCode(65 + Math.floor((k - SUF.length) / 26), 65 + (k - SUF.length) % 26), v = n / 1000 ** k, d = v < 10 ? 2 : v < 100 ? 1 : 0; return (Math.floor(v * 10 ** d + 1e-6) / 10 ** d).toFixed(d) + u; }; // after Dc the suffixes run AA, AB, AC...
 
 const HERO = {
   mage: { name: 'Ysolde', job: 'mage', about: 'Attunement: every weapon and armor she finds multiplies by an extra 0.25.' },
@@ -30,10 +30,26 @@ const FLOORS = [
   ['Hall of Judgement', 'anubis', 'Anubis', [['skeleton'], ['spider', '#a86a2a'], ['ghost', '#f0dca0'], ['golem', '#c9a86a']], '#d2b078', '#b08f58', '#234a63', '#2f7690', '#0a1720', '#ffe08a'],
   ['Roots of the World', 'jormungandr', 'Jörmungandr', [['golem', '#6a7f8a'], ['goblin', '#5a9a8a'], ['gazer', '#8a5ac0'], ['bat', '#3f6f9a']], '#7c8ba0', '#617086', '#2c3350', '#4a5a80', '#0b0d1a', '#a8e0ff'],
   ['The Rimehold', 'frost', 'Rime Dragon', [['golem', '#8fc4dc'], ['ghost', '#e8f8ff'], ['slime', '#9fe0f0'], ['spider', '#4a6a9a']], '#b8d0dc', '#93b0c0', '#41688c', '#6f9cc0', '#0c1c2c', '#d8f8ff'],
-  ['The Last Hoard', 'dragon', 'Elder Dragon', [['mimic'], ['imp', '#c22f5a'], ['gazer', '#c2455c'], ['golem', '#6a4a50']], '#9a6a4c', '#7c5038', '#2e1016', '#5e1f28', '#120407', '#ffc04a'],
-  ["The Lich's Sanctum", 'lich', 'Mordrath the Lich', [['skeleton'], ['ghost', '#b8f0cc'], ['gazer', '#6a4a9a'], ['bat', '#5a3a7a']], '#8f8498', '#70667c', '#2a1b38', '#4d3560', '#0c0613', '#7dffb0']
+  ["The Dragon's Hoard", 'dragon', 'Elder Dragon', [['mimic'], ['imp', '#c22f5a'], ['gazer', '#c2455c'], ['golem', '#6a4a50']], '#9a6a4c', '#7c5038', '#2e1016', '#5e1f28', '#120407', '#ffc04a']
 ];
-const TH = f => { const [place, boss, bname, mons, fl, fe, wt, wf, vo, li] = FLOORS[(f - 1) % FLOORS.length]; return { place, boss, bname, mons, fl, fe, wt, wf, vo, li }; };
+// how each of the first ten floors, and the lich's, is dressed: ground props, wall dressing, drift, arrival line
+const DRESS = {
+  minotaur: [[['bones'], ['coins', '#ffcf4a'], ['roots', '#6a4a34']], ['banner', '#8f1f2e'], 'dust', 'Every corridor looks the same. Something with hooves is pacing them.'],
+  medusa: [[['statue', '#a8aca0'], ['flowers', '#ffe0a0'], ['statue', '#a8aca0']], ['vines', '#5a8a5a'], 'leaf', 'The garden is full of statues, and all of them look afraid.'],
+  kraken: [[['shell', '#f0b8a0'], ['puddle', '#3f8a90'], ['coins', '#ffcf4a']], ['weed', '#3f9a78'], 'bubble', 'Seawater drips through the ceiling. The treasure down here was never lost.'],
+  cerberus: [[['bones'], ['lava', '#ff6a2a'], ['bones']], ['chain'], 'ember', 'Three heads, one gate, and nobody leaves.'],
+  phoenix: [[['nest', '#ffb04a'], ['feathers', '#ff7a24'], ['lava', '#ff9a2a']], ['banner', '#d8602a'], 'ember', 'The ashes underfoot are still warm.'],
+  hydra: [[['reeds', '#7a9a4a'], ['puddle', '#5a7a3a'], ['shroom', '#a07ac0']], ['vines', '#6a8a3a'], 'spore', 'Five pairs of eyes blink in the swamp mist.'],
+  anubis: [[['urn', '#d08a4a'], ['sand', '#ecd8a0'], ['coins', '#ffcf4a']], ['glyph', '#ffe08a'], 'dust', 'The scales are waiting, and so is the judge.'],
+  jormungandr: [[['roots', '#5a4a5a'], ['rune', '#8fe0ff'], ['puddle', '#3f6a8a']], ['vines', '#5a8a8a'], 'spark', 'The serpent that circles the world has to rest its head somewhere.'],
+  frost: [[['snow'], ['crystal', '#a8e8ff'], ['snow']], ['ice'], 'snow', 'Your breath freezes. So did the last hero.'],
+  dragon: [[['coins', '#ffcf4a'], ['coins', '#ffe08a'], ['bones']], ['banner', '#c22f2a'], 'ember', 'A mountain of gold, and it is breathing.'],
+  lich: [[['bones'], ['rune', '#7dffb0'], ['crystal', '#7dffb0']], ['chain'], 'spark', '“You followed me all this way? Good. I was getting hungry.”']
+};
+const tone_ = (c, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+for (const [place, boss, bname, mons, fl, wt, wf, li, ...dress] of BEAST_FLOORS) { DRESS[boss] = dress; FLOORS.push([place, boss, bname, mons, fl, tone_(fl, .8), wt, wf, tone_(wt, .28), li]); }
+FLOORS.push(["The Lich's Sanctum", 'lich', 'Mordrath the Lich', [['skeleton'], ['ghost', '#b8f0cc'], ['gazer', '#6a4a9a'], ['bat', '#5a3a7a']], '#8f8498', '#70667c', '#2a1b38', '#4d3560', '#0c0613', '#7dffb0']);
+const TH = f => { const [place, boss, bname, mons, fl, fe, wt, wf, vo, li] = FLOORS[(f - 1) % FLOORS.length], [props, hang, drift, lore] = DRESS[boss]; return { place, boss, bname, mons, fl, fe, wt, wf, vo, li, props, hang, drift, lore }; };
 
 // ---------- save ----------
 const KEY = 'depths-of-might-1'; let mem = null;
@@ -95,8 +111,16 @@ function paint() {
       }
     }
   }
+  // themed props along the room edges, dressing on the wall faces
+  const old = g; g = k; const deco = (f, x, y, z) => { k.save(); k.translate(x, y); k.scale(z / 100, z / 100); f(); k.restore(); };
+  for (let y = 1; y < L.H; y++) for (let x = 1; x < L.W - 1; x++) {
+    const v = R(), [kind, col] = th.props[Math.floor(R() * th.props.length)];
+    if (fl(x, y)) { const w = !fl(x - 1, y), e = !fl(x + 1, y), n = !fl(x, y - 1), s = !fl(x, y + 1); if (v < .4 && (w || e || n || s) && !(w && e) && !(n && s) && !L.ents.some(o => o.x === x && o.y === y) && !(y < 7 && Math.abs(x - L.boss.x) < 3 && y < 5) && !(y < 7 && Math.abs(x - L.boss.x) === 4 && y < 6)) { k.fillStyle = 'rgba(20,4,16,.22)'; k.beginPath(); k.ellipse(x + .5, y + .8, .32, .09, 0, 0, 7); k.fill(); deco(() => PROP[kind](col), x + .12, y + .12, .76); } }
+    else if (fl(x, y + 1) && T_(x, y) !== 2 && v < .45 && !L.torch.some(t => t.x === x && t.y === y)) deco(() => HANG[th.hang[0]](th.hang[1]), x + .17, y + .35, .66);
+  }
+  g = old;
   const gx = L.gate.x + .5, bx = L.boss.x; // boss carpet and portal
-  k.fillStyle = '#8f1f2e'; k.fillRect(gx - .34, 5.7, .68, 2.9); k.fillStyle = '#e0b04a'; k.fillRect(gx - .34, 5.7, .06, 2.9); k.fillRect(gx + .28, 5.7, .06, 2.9);
+  k.fillStyle = mix(th.wt, .18); k.fillRect(gx - .34, 5.7, .68, 2.9); k.fillStyle = th.li; k.fillRect(gx - .34, 5.7, .06, 2.9); k.fillRect(gx + .28, 5.7, .06, 2.9);
   const gl = k.createRadialGradient(bx, 3.4, .2, bx, 3.4, 3.4); gl.addColorStop(0, th.li + '66'); gl.addColorStop(1, th.li + '00'); k.fillStyle = gl; k.fillRect(bx - 4, 1, 9, 6);
   k.strokeStyle = th.li + '88'; k.lineWidth = .07; k.beginPath(); k.ellipse(bx + .5, 4.6, 2.1, .95, 0, 0, 7); k.stroke();
   for (const sx of [-4, 4]) for (const sy of [2, 5]) { const x = bx + sx, y = sy; k.fillStyle = 'rgba(20,4,16,.35)'; k.beginPath(); k.ellipse(x + .55, y + .92, .42, .13, 0, 0, 7); k.fill(); k.fillStyle = mix(th.wf, .1); k.fillRect(x + .24, y - .5, .52, 1.35); k.fillStyle = 'rgba(20,4,16,.3)'; k.fillRect(x + .56, y - .5, .2, 1.35); k.fillStyle = mix(th.wt, .35); k.fillRect(x + .14, y - .66, .72, .2); k.fillRect(x + .14, y + .74, .72, .2); }
@@ -122,18 +146,19 @@ function fog(dt) {
 
 // ---------- starting ----------
 function start(o) {
+  for (const k in cache) if (k[0] !== 'h') delete cache[k]; // last floor's sprites are done with
   S = { ...o, seen: new Set(o.seen), open: new Set(o.open) }; L = generate(S.f, S.p0, S.seed, S.hero); th = TH(S.f);
   const R = rng(S.seed + 9); L.ents.filter(e => e.kind === 'mon').forEach(e => e.art = th.mons[Math.floor(R() * th.mons.length)]);
   if (S.x == null) { S.x = L.rooms[0].x; S.y = L.rooms[0].y; }
   if (S.hero === 'rogue') L.secrets.forEach(s => S.seen.add(s.room));
-  carve(); fogA = null; reveal(true); paint(); path = []; goal = warned = hintE = fight = null; busy = false; tweens = []; parts = []; pops = []; shown = S.p; Object.assign(H, { ox: 0, oy: 0, a: 1, rot: 0 }); setMap(false); cam.free = false; follow(1);
+  carve(); fogA = null; reveal(true); paint(); path = []; goal = warned = hintE = fight = null; busy = false; tweens = []; parts = []; pops = []; shown = S.p; Object.assign(H, { ox: 0, oy: 0, a: 1, rot: 0 }); setMap(false); cam.free = false; follow(1); if (!S.mask) say(th.lore, 4500);
   $('title').hidden = true; $('hud').hidden = false; $('sheet').hidden = true;
   const f = $('face').getContext('2d'); f.clearRect(0, 0, 156, 156); f.drawImage(bossSprite(th.boss, 126), 0, 0, 156, 156); hud(); save();
 }
 const newFloor = (hero, f, p0, w, a, best) => start({ hero, f, p0, p: p0, seed: Math.random() * 1e9 | 0, mask: 0, x: null, y: null, w, a, seen: [], open: [], hist: [], rew: hero === 'rogue' ? 5 : 3, ora: 1, best });
 const retry = () => { const h = S.hist[0]; start({ ...S, p: S.p0, mask: 0, x: null, y: null, w: h ? h.w : S.w, a: h ? h.a : S.a, hist: [], rew: S.hero === 'rogue' ? 5 : 3, ora: 1 }); say('The floor resets. You remember the map.'); };
 function hud() {
-  $('fl').innerHTML = `Floor ${S.f}<small>${th.place}</small>`; $('boss').innerHTML = `${th.bname}<b>${fmt(L.boss.n)}</b>`;
+  $('fl').innerHTML = `Floor ${S.f}<small>${th.place}</small>`; $('boss').innerHTML = `${th.bname.split(',')[0]}<b>${fmt(L.boss.n)}</b>`;
   const r = Math.min(1, S.p / L.boss.n); $('bar').firstChild.style.transform = `scaleX(${r})`; const k = keysIn(L, S.mask);
   $('bar').lastChild.textContent = (S.p > L.boss.n ? 'You can beat the boss' : `Your power is ${r < .01 ? 'under 1' : Math.floor(r * 100)}% of the boss`) + (k ? `, ${k} key held` : '');
   $('bRew').lastChild.textContent = `Rewind ${S.rew}`; $('bRew').disabled = !S.rew || !S.hist.length; $('bOra').lastChild.textContent = `Oracle ${S.ora}`; $('bOra').disabled = !S.ora;
@@ -206,12 +231,12 @@ async function boss() {
   if (S.p <= b.n) { SFX.roar(); await fall(b.n, `${th.bname} was stronger.`); fight = null; return; }
   SFX.roar(); await wait(900, t => { fight.a = 1 - t; if (Math.random() < .5) burst(b.x + Math.random() * 3 - 1, 1.5 + Math.random() * 3, th.li, 5, 5); shake = 8; });
   S.won = true; const add = absorb(S.hero, b.n); orbs(b.x + .5, 3, '#46d6bd', 36); S.p += add; pop('+' + fmt(add), S.x + .5, S.y - .6, '#7ff0da', 1.6); SFX.win(); hud(); await wait(1300); fight = null;
-  const f = S.f, best = Math.max(S.best || 0, f), last = f % FLOORS.length === 0;
+  const f = S.f, best = Math.max(S.best || 0, f), last = f % FLOORS.length === 0, p0 = f % 100 ? S.p : 10; // every second time round, start small again so the numbers never overflow
   // save the next floor straight away, so closing the page here loses nothing
   const go = () => start(S.next);
-  sheet(`<canvas id="won" width="380" height="380"></canvas><h2>${last ? 'The lich is dust' : th.bname + ' slain'}</h2><p>You absorbed <b class="n">${fmt(add)}</b> and now stand at <b class="n">${fmt(S.p)}</b></p><p>${last ? `${HERO[S.hero].name} takes back the ${LOOT[S.hero].name}. But the stairs keep going, and every guardian is stirring again, far stronger.` : `Next floor: ${TH(f + 1).place}. Its guardian: ${TH(f + 1).bname}.${f + 1 < FLOORS.length ? ' Mordrath has fled deeper still.' : f + 1 === FLOORS.length ? ' He has nowhere left to run.' : ''}`}</p>`, [[`Descend to floor ${f + 1}`, 'go', go]]);
+  sheet(`<canvas id="won" width="380" height="380"></canvas><h2>${last ? 'The lich is dust' : th.bname + ' slain'}</h2><p>You absorbed <b class="n">${fmt(add)}</b> and now stand at <b class="n">${fmt(S.p)}</b></p><p>${last ? `${HERO[S.hero].name} takes back the ${LOOT[S.hero].name}. But the stairs keep going, and every guardian is stirring again${f % 100 ? ', far stronger.' : '. The dark drinks your power back down to 10.'}` : `Next floor: ${TH(f + 1).place}. Its guardian: ${TH(f + 1).bname}.${f + 1 < FLOORS.length ? f % 5 === 1 ? ' Mordrath has fled deeper still.' : '' : f + 1 === FLOORS.length ? ' He has nowhere left to run.' : ''}`}</p>`, [[`Descend to floor ${f + 1}`, 'go', go]]);
   const k = $('won').getContext('2d'); k.drawImage(heroSprite(S.hero, S.w, S.a, 307), 0, 0, 380, 380);
-  S.next = { hero: S.hero, f: f + 1, p0: S.p, p: S.p, seed: Math.random() * 1e9 | 0, mask: 0, x: null, y: null, w: S.w, a: S.a, seen: [], open: [], hist: [], rew: S.hero === 'rogue' ? 5 : 3, ora: 1, best, snd };
+  S.next = { hero: S.hero, f: f + 1, p0, p: p0, seed: Math.random() * 1e9 | 0, mask: 0, x: null, y: null, w: S.w, a: S.a, seen: [], open: [], hist: [], rew: S.hero === 'rogue' ? 5 : 3, ora: 1, best, snd };
 }
 function rewind() {
   if (!S.rew || !S.hist.length || (busy && $('sheet').hidden && H.rot === 0)) return; const h = S.hist.pop(); Object.assign(S, h); S.rew--; Object.assign(H, { ox: 0, oy: 0, rot: 0, a: 1 }); path = []; goal = warned = hintE = fight = null; SFX.rew(); burst(S.x + .5, S.y + .4, '#46d6bd', 24); hud(); save(); say('Time turns back one step.', 1500);
@@ -293,7 +318,7 @@ function poster() {
   q = k.createLinearGradient(0, gy - z * .3, 0, gy + 30); q.addColorStop(0, '#3a0f1c00'); q.addColorStop(1, '#3a0f1c'); k.fillStyle = q; k.fillRect(0, gy - z * .3, w, h); k.fillStyle = '#3a0f1c'; k.fillRect(0, gy + 28, w, h);
 }
 let armed = false;
-$('bNew').onclick = () => { wake(); const s = load(); if (s?.f > 1 && !armed) { armed = true; $('bNew').textContent = `Tap again to replace your floor ${s.f} run`; return; } const h = pick; cutscene(h, () => { newFloor(h, 1, 10, 0, 0, s?.best); help(() => { close(); say('Tap a creature with a teal number.', 4500); }); }); };
+$('bNew').onclick = () => { wake(); const s = load(); if (s?.f > 1 && !armed) { armed = true; $('bNew').textContent = `Tap again to replace your floor ${s.f} run`; return; } const h = pick; cutscene(h, () => { newFloor(h, 1, 10, 0, 0, s?.best); help(() => { close(); say('Tap a creature with a teal number.', 6000); }); }); };
 $('bCont').onclick = () => { wake(); start(load()); };
 $('bMap').onclick = () => setMap(!mapMode); $('bRew').onclick = () => { if (!busy) rewind(); }; $('bOra').onclick = oracle; $('bMenu').onclick = () => { wake(); if (!busy) menu(); };
 
@@ -301,7 +326,8 @@ $('bMap').onclick = () => setMap(!mapMode); $('bRew').onclick = () => { if (!bus
 const near = () => Math.max(44, Math.min(74, VW / 7.4, VH / 9));
 function setMap(v) { mapMode = v; $('bMap').setAttribute('aria-pressed', v); cam.free = false; cam.tz = v ? Math.min(VW / (L.W + .4), (VH - 215) / L.H) : near(); if (v) { cam.tx = L.W / 2; cam.ty = L.H / 2; } }
 function follow(k) {
-  cam.z += (cam.tz - cam.z) * k; if (!cam.free) { let x = mapMode ? L.W / 2 : S.x + H.ox + .5, y = mapMode ? L.H / 2 : S.y + H.oy + .3; if (fight) { x = L.boss.x + .5; y = 4.4; } if (!mapMode) { const hw = VW / 2 / cam.z; x = L.W > hw * 2 ? Math.max(hw - .3, Math.min(L.W - hw + .3, x)) : L.W / 2; } cam.x += (x - cam.x) * k; cam.y += (y - cam.y) * k; }
+  cam.z += (cam.tz - cam.z) * k; if (!cam.free) { let x = mapMode ? L.W / 2 : S.x + H.ox + .5, y = mapMode ? L.H / 2 : S.y + H.oy + .3; if (!mapMode && S.y <= 7) y -= 1.7; if (fight) { x = L.boss.x + .5; y = 3.3; } // keep the boss's number clear of the top bar
+    if (!mapMode) { const hw = VW / 2 / cam.z; x = L.W > hw * 2 ? Math.max(hw - .3, Math.min(L.W - hw + .3, x)) : L.W / 2; } cam.x += (x - cam.x) * k; cam.y += (y - cam.y) * k; }
 }
 const midY = () => VH / 2 + 8, sx = x => (x - cam.x) * cam.z + VW / 2, sy = y => (y - cam.y) * cam.z + midY();
 let dn = null;
@@ -341,6 +367,7 @@ function draw(dt) {
   for (const t of L.torch) if (lit(t.x, t.y)) { const x = sx(t.x + .5), y = sy(t.y + .52), f = calm ? 1 : 1 + Math.sin(now / 90 + t.x * 3) * .12, r = z * 1.7 * f, q = X.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, th.li + '66'); q.addColorStop(1, th.li + '00'); X.fillStyle = q; X.fillRect(x - r, y - r, r * 2, r * 2); X.fillStyle = INK; X.fillRect(x - z * .05, y, z * .1, z * .26); X.fillStyle = th.li; X.beginPath(); X.moveTo(x, y - z * .26 * f); X.quadraticCurveTo(x + z * .16, y, x, y + z * .06); X.quadraticCurveTo(x - z * .16, y, x, y - z * .26 * f); X.fill(); X.fillStyle = '#fffbe0'; X.beginPath(); X.ellipse(x, y - z * .02, z * .04, z * .07, 0, 0, 7); X.fill(); }
   fog(dt); X.drawImage(fogC, sx(0), sy(0), L.W * z, L.H * z);
   if (!mapMode && !cam.free) { const x = sx(hx), y = sy(hy - .4), q = X.createRadialGradient(x, y, z * 2.2, x, y, z * 7); q.addColorStop(0, 'transparent'); q.addColorStop(1, th.vo + 'b0'); X.fillStyle = q; X.fillRect(-20, -20, VW + 40, VH + 40); }
+  if (!calm && !mapMode) { const [c, vx, vy, r] = DRIFT[th.drift]; X.fillStyle = c; for (let i = 0; i < 26; i++) { const k = .6 + i % 5 * .2, t = now / 1000, w = (v, m) => ((v % m) + m) % m, x = w(i * 97.3 + t * vx * k + Math.sin(t + i) * 9 - cam.x * cam.z * .6, VW + 20) - 10, y = w(i * 61.7 + t * vy * k - cam.y * cam.z * .6, VH + 20) - 10; X.globalAlpha = .28 + .3 * Math.abs(Math.sin(t * .9 + i * 2)); X.beginPath(); X.ellipse(x, y, r * k, r * k * (th.drift === 'leaf' || th.drift === 'petal' || th.drift === 'feather' ? .45 : 1), t * k + i, 0, 7); X.fill(); } X.globalAlpha = 1; }
   parts = parts.filter(p => { const s = dt / 1000; if (p.home) { if ((p.d -= dt) > 0) return true; p.x += (hx - p.x) * Math.min(1, s * 9); p.y += (hy - .5 - p.y) * Math.min(1, s * 9); p.l -= s * 1.7; } else { p.vy += p.g * s; p.x += p.vx * s; p.y += p.vy * s; p.l -= s * 1.8; } if (p.l <= 0) return false; X.globalAlpha = Math.min(1, p.l * 2); X.fillStyle = p.c; X.beginPath(); X.arc(sx(p.x), sy(p.y), p.r * z, 0, 7); X.fill(); X.globalAlpha = 1; return true; });
   if (hintE) { const big = hintE === L.boss ? 1.8 : .7, r = z * (big + (calm ? 0 : Math.sin(now / 160) * .09)); X.strokeStyle = '#ffcf4a'; X.lineWidth = Math.max(3, z * .08); X.beginPath(); X.arc(sx(hintE.x + .5), sy(hintE.y + .5), r, 0, 7); X.stroke(); }
   // numbers sit above everything
