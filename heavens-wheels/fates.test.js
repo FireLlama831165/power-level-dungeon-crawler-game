@@ -36,6 +36,12 @@ test('auto fight picks better moves than the ordinary opponent, and picks them q
   for (let g = 0; g < n; g++) { const f = [F.fighter(F1), F.fighter(F1)]; let t = g % 2; for (;;) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) { const m = t ? F.foeMove(a, b) : (calls++, F.bestMove(a, b, 60)); assert.ok(F.movesOf(a).includes(m)); F.act(a, b, m); } if (a.hp <= 0 || b.hp <= 0) break; if (!F.extraTurn(a, b)) t = 1 - t; } w += f[0].hp > 0; }
   console.log('auto beats the ordinary opponent', (w / n * 100).toFixed(0) + '%', 'at 60 tries', ((Date.now() - t0) / calls).toFixed(1), 'ms a move'); assert.ok(w / n > .54);
 });
+test('rebalanced forces sit between the grades around them', () => {
+  const B = [[55, 55, 60, 55, 60, 4, [6, 3]], [85, 30, 85, 50, 40, 12, [0]], [40, 90, 35, 70, 75, 20, [9, 14]], [30, 40, 50, 35, 30, 2, [1]], [95, 90, 95, 90, 95, 30, [20, 30]]].map(([str, spd, dur, skl, mas, wpn, pow]) => ({ ...F.GATEKEEPER, str, spd, dur, skl, mas, wpn, pow }));
+  const win = F.FORCES.map((_, frc) => { let w = 0, n = 1500; for (const b of B) for (let i = 0; i < n; i++) w += duel(i % 2 ? { ...b, abs: 4, frc } : b, i % 2 ? b : { ...b, abs: 4, frc })[0] === (i % 2 ? 0 : 1); return w / n / B.length; });
+  const avg = g => { const l = win.filter((_, i) => F.FORCES[i].g === g); return l.reduce((a, x) => a + x, 0) / l.length; };
+  for (const n of ['Event Horizon', 'Hollow Star', 'Dying Universe', 'Aurora Mantle']) { const i = F.FORCES.findIndex(f => f.name === n), g = F.FORCES[i].g; console.log(n, (win[i] * 100).toFixed(0) + '%, grade below', (avg(g - 1) * 100).toFixed(0) + '%, above', (avg(g + 1) * 100).toFixed(0) + '%'); assert.ok(win[i] > avg(g - 1) && win[i] < avg(g + 1), n); }
+});
 test('nobody can guard two turns running', () => {
   const a = F.fighter(F.GATEKEEPER), b = F.fighter(F.GATEKEEPER); a.hp = 5; F.act(a, b, 'guard'); assert.ok(!F.movesOf(a).includes('guard')); for (let i = 0; i < 300; i++) assert.notEqual(F.foeMove(a, b), 'guard');
   F.act(a, b, 'strike'); assert.ok(F.movesOf(a).includes('guard'));
