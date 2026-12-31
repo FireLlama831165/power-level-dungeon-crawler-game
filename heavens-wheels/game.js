@@ -5,16 +5,16 @@ const btn = (txt, fn, cls = '') => { const b = el('button', cls, txt); b.onclick
 const fmt = n => n.toLocaleString('en-US'), pct = p => p * 100 >= 10 ? (p * 100).toFixed(0) + '%' : (p * 100).toFixed(1) + '%';
 // one entry per wheel: name, short name, sky top, sky bottom, slice colour, question, 24x24 icon
 const W = {
-  race: ['Race', '#2f7cc4', '#bfe3fb', '#2f7cc4', 'What are you? The mightiest bloodlines have the thinnest slices.', 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M4 21q0-8 8-8t8 8'],
-  str: ['Strength', '#9c3127', '#f9c89c', '#b8352a', 'How hard do you hit?', 'M2 20L9 5l4 8 3-5 6 12zM9 5l-1 7 3 3-2 5'],
-  spd: ['Speed', '#26368c', '#a4cdff', '#2a62d8', 'How fast are you? Speed dodges blows and steals extra turns.', 'M13 2L5 14h6l-1 8 9-13h-6z'],
-  dur: ['Durability', '#2c6067', '#cbe6de', '#3c7a80', 'How much can you take?', 'M12 2l8 3q1 11-8 17Q3 16 4 5z'],
-  skl: ['Fighting skill', '#8a2c50', '#fad0da', '#b03a6c', 'How well do you fight? Skill lands blows and finds weak points.', 'M4 3l13 13M20 3L7 16M14 19l5-5M10 19l-5-5M18 18l3 3M6 18l-3 3'],
-  wpn: ['Weapon', '#a34a14', '#ffdc96', '#c65f1c', 'What does the forge hand you?', 'M20 3l-1 5-9 9-3-3 9-9zM5 12l7 7M8 16l-5 5'],
-  pow: ['Power', '#54309a', '#e6caf7', '#7440bf', 'Which power answers you?', 'M12 2q7 7 6 13a6 6 0 0 1-12 0q0-4 3-6 0 3 2 3 2-4 1-10'],
-  mas: ['Power mastery', '#161f4f', '#8593da', '#35479e', 'How well do you wield it? Low mastery can fizzle.', 'M12 2l2.500 7H22l-6 4.500 2.300 7.500L12 16.500 5.700 21 8 13.500 2 9h7.500z']
+  race: ['Race', '#2a1450', '#0d0718', '#9a5cff', 'What are you? The mightiest bloodlines have the thinnest slices.', 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M4 21q0-8 8-8t8 8'],
+  str: ['Strength', '#4a1030', '#12060f', '#d0386a', 'How hard do you hit?', 'M2 20L9 5l4 8 3-5 6 12zM9 5l-1 7 3 3-2 5'],
+  spd: ['Speed', '#1c1a66', '#080818', '#5a7cff', 'How fast are you? Speed dodges blows and steals extra turns.', 'M13 2L5 14h6l-1 8 9-13h-6z'],
+  dur: ['Durability', '#1c2f52', '#080b18', '#4a9ac0', 'How much can you take?', 'M12 2l8 3q1 11-8 17Q3 16 4 5z'],
+  skl: ['Fighting skill', '#521048', '#130614', '#d84ab8', 'How well do you fight? Skill lands blows and finds weak points.', 'M4 3l13 13M20 3L7 16M14 19l5-5M10 19l-5-5M18 18l3 3M6 18l-3 3'],
+  wpn: ['Weapon', '#4a1c3a', '#140810', '#d0607a', 'What does the forge hand you?', 'M20 3l-1 5-9 9-3-3 9-9zM5 12l7 7M8 16l-5 5'],
+  pow: ['Power', '#3c1280', '#0e0620', '#9a4dff', 'Which power answers you?', 'M12 2q7 7 6 13a6 6 0 0 1-12 0q0-4 3-6 0 3 2 3 2-4 1-10'],
+  mas: ['Power mastery', '#17104a', '#05040f', '#7a6aff', 'How well do you wield it? Low mastery can fizzle.', 'M12 2l2.500 7H22l-6 4.500 2.300 7.500L12 16.500 5.700 21 8 13.500 2 9h7.500z']
 };
-const TCOL = ['#d9d6e4', '#9fd0a0', '#6aaef0', '#a878e0', '#f0a83a', '#ffe14a', '#1b1140'];
+const TCOL = ['#352c4c', '#453c8c', '#6440c4', '#9440d4', '#c850cc', '#ff8ae4', '#f6eeff'];
 const aRace = r => (/^[AEIO]/.test(r.name) ? 'an ' : 'a ') + r.name;
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${W[k][5]}"/></svg>`;
 const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
@@ -65,62 +65,77 @@ function setWheel() {
 }
 const label = () => { $('bSpin').textContent = won === null ? spinning ? 'Hurry it along' : 'Spin the wheel' : D.i >= steps(raceOf(D.race)).length ? 'Meet your champion' : `On to ${(W[steps(raceOf(D.race))[D.i]][0]).toLowerCase()}`; };
 const buttons = label;
-const colour = s => s.g === BEST ? TCOL[6] : key === 'race' ? TCOL[s.g] : s.g === 7 ? '#ffd84a' : mixc('#ffffff', W[key][3], .1 + s.g * .15);
+const colour = s => s.g === BEST ? TCOL[6] : key === 'race' ? TCOL[s.g] : s.g === 7 ? '#d9a8ff' : mixc('#1c122e', W[key][3], .08 + s.g * .13);
 function sides() {
   const race = raceOf(D.race), st = steps(race), ol = $('ledger').querySelector('ol'); let pn = 0;
   ol.replaceChildren(...st.map((k, i) => { const li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'); li.innerHTML = icon(k); const d = el('div'), n = k === 'pow' ? pn++ : 0; d.append(el('small', '', n ? 'Second power' : W[k][0]), el('b', '', i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); li.append(d); return li; }));
   $('odds').querySelector('h3').textContent = key === 'race' ? 'Your odds' : `Odds for ${aRace(race)}`;
-  const top = Math.max(...sl.map(s => s.p)); $('odds').querySelector('ul').replaceChildren(...sl.map((s, i) => ({ s, i })).sort((a, b) => b.s.g - a.s.g || a.s.p - b.s.p).map(({ s, i }) => { const li = el('li', i === won ? 'hit' : ''); li.append(el('span', '', s.label), el('span', '', pct(s.p))); const b = el('i'); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', key === 'race' ? TCOL[s.g] : s.g === BEST ? TCOL[6] : s.g === 7 ? '#e3ac35' : W[key][3]); li.append(b); return li; }));
+  const top = Math.max(...sl.map(s => s.p)); $('odds').querySelector('ul').replaceChildren(...sl.map((s, i) => ({ s, i })).sort((a, b) => b.s.g - a.s.g || a.s.p - b.s.p).map(({ s, i }) => { const li = el('li', i === won ? 'hit' : ''); li.append(el('span', '', s.label), el('span', '', pct(s.p))); const b = el('i'); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', key === 'race' ? TCOL[s.g] : s.g === BEST ? TCOL[6] : s.g === 7 ? '#d9a8ff' : W[key][3]); li.append(b); return li; }));
   const ul = $('odds').querySelector('ul'), hit = ul.querySelector('.hit'); ul.scrollTop = hit ? hit.offsetTop - ul.clientHeight / 2 : 0;
 }
 function build() { // paint the turning disc once; every frame after that only rotates it
   const n = $('stage').clientWidth, dpr = Math.min(2, devicePixelRatio || 1); if (!n) return; const px = Math.round(n * dpr); cv.width = cv.height = px; fx.width = fx.height = Math.round(px * 1.5);
   disc = el('canvas'); disc.width = disc.height = px; const x = disc.getContext('2d'), r = px / 2 * .9; x.translate(px / 2, px / 2); const stars = [];
   for (const s of sl) {
-    const a0 = s.a - TAU / 4, a1 = a0 + s.p * TAU, c = colour(s); x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, r, a0, a1); x.closePath(); x.fillStyle = c; x.fill(); x.strokeStyle = '#b8811c'; x.lineWidth = s.p < .01 ? dpr * .5 : dpr * 1.5; x.stroke();
+    const a0 = s.a - TAU / 4, a1 = a0 + s.p * TAU, c = colour(s); x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, r, a0, a1); x.closePath(); x.fillStyle = c; x.fill(); x.strokeStyle = '#8a5ae0'; x.lineWidth = s.p < .01 ? dpr * .5 : dpr * 1.5; x.stroke();
     if (s.g === (key === 'race' ? 6 : BEST)) { const m = (a0 + a1) / 2; x.save(); x.translate(Math.cos(m) * r * .9, Math.sin(m) * r * .9); x.scale(dpr * 1.1, dpr * 1.1); stars.push([x.getTransform(), STAR]); x.restore(); }
     const size = Math.min(17 * dpr, s.p * TAU * r * .76); if (size < 6.5 * dpr) continue;
-    x.save(); x.rotate((a0 + a1) / 2); x.font = `800 ${size}px "Alegreya Sans",sans-serif`; x.textAlign = 'right'; x.textBaseline = 'middle'; const q = rgb(c); x.fillStyle = q[0] * .3 + q[1] * .59 + q[2] * .11 > 135 ? '#2b2440' : '#fff'; x.fillText(s.label, r * .95, 0, r * .66); x.restore();
+    x.save(); x.rotate((a0 + a1) / 2); x.font = `800 ${size}px "Alegreya Sans",sans-serif`; x.textAlign = 'right'; x.textBaseline = 'middle'; const q = rgb(c); x.fillStyle = q[0] * .3 + q[1] * .59 + q[2] * .11 > 135 ? '#1a0b33' : '#fff'; x.fillText(s.label, r * .95, 0, r * .66); x.restore();
   }
-  const sh = x.createRadialGradient(0, 0, r * .2, 0, 0, r); sh.addColorStop(0, '#fff6'); sh.addColorStop(.5, '#fff0'); sh.addColorStop(.93, '#fff0'); sh.addColorStop(1, '#2a104038'); x.fillStyle = sh; x.beginPath(); x.arc(0, 0, r, 0, TAU); x.fill();
-  for (const [m, p] of stars) { x.save(); x.setTransform(m); x.fillStyle = '#ffd84a'; x.strokeStyle = '#1b1140'; x.lineWidth = 2; x.stroke(p); x.fill(p); x.restore(); } // marks the best slice, too thin for its name
+  const sh = x.createRadialGradient(0, 0, r * .2, 0, 0, r); sh.addColorStop(0, '#c090ff30'); sh.addColorStop(.5, '#fff0'); sh.addColorStop(.93, '#fff0'); sh.addColorStop(1, '#00000070'); x.fillStyle = sh; x.beginPath(); x.arc(0, 0, r, 0, TAU); x.fill();
+  for (const [m, p] of stars) { x.save(); x.setTransform(m); x.fillStyle = '#ffffff'; x.strokeStyle = '#5a1ad0'; x.lineWidth = 2; x.stroke(p); x.fill(p); x.restore(); } // marks the best slice, too thin for its name
   hub = new Path2D(W[key][5]);
 }
 function paint() {
   const n = cv.width, h = n / 2, g = (a, b) => { const l = X.createLinearGradient(0, -h, 0, h); l.addColorStop(0, a); l.addColorStop(1, b); return l; }; X.setTransform(1, 0, 0, 1, h, h); X.clearRect(-h, -h, n, n);
-  X.fillStyle = '#1a104030'; X.beginPath(); X.arc(0, h * .02, h * .975, 0, TAU); X.fill();
-  X.fillStyle = g('#fff3c0', '#b87a18'); X.beginPath(); X.arc(0, 0, h * .97, 0, TAU); X.fill(); X.fillStyle = '#fff'; X.beginPath(); X.arc(0, 0, h * .955, 0, TAU); X.fill(); X.fillStyle = g('#c98a1a', '#ffe48a'); X.beginPath(); X.arc(0, 0, h * .915, 0, TAU); X.fill();
-  X.save(); X.rotate(rot); X.drawImage(disc, -h, -h); for (let i = 0; i < 24; i++) { X.rotate(TAU / 24); X.fillStyle = i % 2 ? '#e3ac35' : '#fffdf4'; X.strokeStyle = '#a86f12'; X.lineWidth = n / 500; X.beginPath(); X.arc(0, -h * .936, h * .013, 0, TAU); X.fill(); X.stroke(); } X.restore();
+  X.fillStyle = '#00000080'; X.beginPath(); X.arc(0, h * .02, h * .975, 0, TAU); X.fill();
+  X.fillStyle = g('#a66bff', '#2a0f5e'); X.beginPath(); X.arc(0, 0, h * .97, 0, TAU); X.fill(); X.fillStyle = '#0c0616'; X.beginPath(); X.arc(0, 0, h * .955, 0, TAU); X.fill(); X.fillStyle = g('#35127a', '#a66bff'); X.beginPath(); X.arc(0, 0, h * .915, 0, TAU); X.fill();
+  X.save(); X.rotate(rot); X.drawImage(disc, -h, -h); for (let i = 0; i < 24; i++) { X.rotate(TAU / 24); X.fillStyle = i % 2 ? '#8a4dff' : '#ecdcff'; X.strokeStyle = '#1a0b33'; X.lineWidth = n / 500; X.beginPath(); X.arc(0, -h * .936, h * .013, 0, TAU); X.fill(); X.stroke(); } X.restore();
   if (won !== null && !spinning) { const s = sl[won]; X.save(); X.rotate(rot); X.strokeStyle = `rgba(255,255,255,${.65 + .35 * Math.sin(lit * 6)})`; X.lineWidth = h * .025; X.beginPath(); X.moveTo(0, 0); X.arc(0, 0, h * .9, s.a - TAU / 4, s.a - TAU / 4 + s.p * TAU); X.closePath(); X.stroke(); X.restore(); }
-  X.fillStyle = g('#ffe9a0', '#a86f12'); X.beginPath(); X.arc(0, 0, h * .2, 0, TAU); X.fill(); X.fillStyle = '#fff'; X.beginPath(); X.arc(0, 0, h * .17, 0, TAU); X.fill();
+  X.fillStyle = g('#b88aff', '#35127a'); X.beginPath(); X.arc(0, 0, h * .2, 0, TAU); X.fill(); X.fillStyle = '#0c0616'; X.beginPath(); X.arc(0, 0, h * .17, 0, TAU); X.fill();
   X.save(); X.scale(h * .0095, h * .0095); X.translate(-12, -12); X.strokeStyle = W[key][3]; X.lineWidth = 2; X.lineJoin = X.lineCap = 'round'; X.stroke(hub); X.restore();
-  X.save(); X.translate(0, -h * .985); X.rotate(-kick * .35); X.beginPath(); X.moveTo(0, h * .17); X.quadraticCurveTo(-h * .075, h * .06, -h * .06, 0); X.lineTo(h * .06, 0); X.quadraticCurveTo(h * .075, h * .06, 0, h * .17); X.fillStyle = g('#fff', '#ffcf4a'); X.fill(); X.strokeStyle = '#8f5e0c'; X.lineWidth = h * .012; X.stroke(); X.fillStyle = W[key][3]; X.beginPath(); X.arc(0, h * .05, h * .024, 0, TAU); X.fill(); X.restore();
+  X.save(); X.translate(0, -h * .985); X.rotate(-kick * .35); X.beginPath(); X.moveTo(0, h * .17); X.quadraticCurveTo(-h * .075, h * .06, -h * .06, 0); X.lineTo(h * .06, 0); X.quadraticCurveTo(h * .075, h * .06, 0, h * .17); X.fillStyle = g('#f0e2ff', '#8a4dff'); X.fill(); X.strokeStyle = '#1a0b33'; X.lineWidth = h * .012; X.stroke(); X.fillStyle = W[key][3]; X.beginPath(); X.arc(0, h * .05, h * .024, 0, TAU); X.fill(); X.restore();
 }
 const under = () => { const a = ((-rot % TAU) + TAU) % TAU; let i = sl.findIndex(s => a >= s.a && a < s.a + s.p * TAU); return i < 0 ? sl.length - 1 : i; };
 function spin() {
   wake(); if (spinning) { spinning.rush = true; return; }
   if (won !== null) { if (D.i >= steps(raceOf(D.race)).length) crown(); else setWheel(); return; }
   const i = pick(sl), s = sl[i], aim = s.a + s.p * TAU * rnd(.08, .92), base = ((-aim - rot) % TAU + TAU) % TAU;
-  spinning = { i, from: rot, to: rot + base + TAU * (calm ? 0 : 7), t: 0, ms: calm ? 500 : 5600 }; $('plaque').className = ''; $('note').textContent = 'The heavens are deciding.'; label();
+  spinning = { i, from: rot, to: rot + base + TAU * (calm ? 0 : 7), t: 0, ms: calm ? 500 : 5600 }; $('plaque').className = ''; $('note').textContent = 'The abyss is deciding.'; label();
 }
 function settle() {
   const { i, to } = spinning, s = sl[i]; rot = to; spinning = null; won = i; kick = 0;
   if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'wpn' ? s.val : gradeToValue(s.g);
   D.i++; S.draft = D; save(); const race = raceOf(D.race), chance = `${pct(s.p)} chance`;
   $('plaque').textContent = s.label; $('plaque').className = 'won';
-  $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'Heaven itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await.'][race.t]}`
+  $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'The abyss itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await.'][race.t]}`
     : key === 'pow' ? `${chance}. ${FX_TEXT[POWERS[s.val].fx]}.` : key === 'wpn' ? `${chance}. ${s.g === BEST ? 'No finer weapon exists.' : 'It is yours now.'}` : s.g === BEST ? `${D[key]}, past the limit of 100. ${chance}, the best there is.` : `${D[key]} out of 100, ${chance}.`;
   label(); sides(); harp(key === 'race' ? s.g + 1 : Math.max(0, s.g - 1), W[key] === W.mas ? 330 : 392); lit = 0;
 }
 $('bSpin').onclick = spin; cv.onclick = () => { if (won === null) spin(); };
+// Tendrils and lightning from the pillars, on one canvas behind the panels. Drawn at about 30 frames a second.
+const ab = $('abyss'), A = ab.getContext('2d'); let abAt = -99, bolts = [], boltAt = 1200;
+function abyss(t) {
+  if (t - abAt < 32 || (calm && abAt > 0 && ab.width === innerWidth && ab.height === innerHeight && ab.top === scrollY)) return; abAt = Math.max(1, t); ab.top = scrollY;
+  const w = innerWidth, h = innerHeight, col = document.querySelector('.col').offsetWidth, top = document.querySelector('.col').offsetTop - scrollY, s = calm ? 1 : t / 1000; if (ab.width !== w || ab.height !== h) { ab.width = w; ab.height = h; } A.clearRect(0, 0, w, h);
+  const step = 150, i0 = Math.max(0, Math.floor((-top - 200) / step)), i1 = Math.ceil((h - top) / step);
+  for (const d of [1, -1]) { const at = x => d > 0 ? x : w - x;
+    for (let i = i0; i <= i1; i++) { const y = top + 70 + i * step, q = i * 2.7 + d; tendril(A, at(col * .6), y + 34, (d > 0 ? 0 : Math.PI) + Math.sin(q) * .5, Math.min(w * .2, 230) * (.75 + .25 * Math.sin(q * 3)), Math.max(5, col * .13), s, q, d * (i % 2 ? 1 : -1)); coil(A, at(col * .5), y, col * .4, step, s, q); } }
+  if (calm) return; if (t > boltAt) {
+    boltAt = t + rnd(500, 1900); const d = Math.random() < .5 ? 1 : -1, at = x => d > 0 ? x : w - x, y = rnd(Math.max(60, top + 40), h * .85);
+    if (Math.random() < .45) bolts.push({ l: .3, p: zap(at(col * rnd(.2, .8)), y - 130, at(col * rnd(.2, .8)), y + 130, 12, 9) });
+    else { const r = (view === 'spin' ? $('stage') : document.querySelector('main')).getBoundingClientRect(), a = rnd(-.6, .6); bolts.push({ l: .32, p: zap(at(col * .85), y, r.left + r.width / 2 - d * r.width * .46 * Math.cos(a), r.top + r.height / 2 + r.height * .46 * Math.sin(a), 16, 20) }); }
+  }
+  bolts = bolts.filter(b => (b.l -= .033) > 0); for (const b of bolts) drawBolt(A, b.p, Math.min(1, b.l * 5));
+}
 let last = 0;
 function loop(t) {
-  const dt = Math.min(.05, (t - last) / 1000); last = t; requestAnimationFrame(loop); if (view !== 'spin' || !disc) return; lit += dt; kick *= .86;
+  const dt = Math.min(.05, (t - last) / 1000); last = t; requestAnimationFrame(loop); abyss(t); if (view !== 'spin' || !disc) return; lit += dt; kick *= .86;
   if (spinning) {
     const s = spinning; s.t = Math.min(1, s.t + dt * 1000 / s.ms * (s.rush ? 9 : 1)); rot = s.from + (s.to - s.from) * (1 - (1 - s.t) ** 3.6); energy += (1 - s.t - energy) * .15;
     const i = under(); if (i !== lastI) { lastI = i; $('plaque').textContent = sl[i].label; kick = 1; tone(900 + sl[i].g * 60, 0, .04, 'triangle', .06); } if (s.t >= 1) settle();
   } else { energy *= .95; if (won === null) { if (!calm) rot += dt * .05; const i = under(); if (i !== lastI) { lastI = i; $('plaque').textContent = sl[i].label; } } }
-  paint(); const n = fx.width; Y.setTransform(1, 0, 0, 1, 0, 0); Y.clearRect(0, 0, n, n); Y.setTransform(n / 3 * .97, 0, 0, n / 3 * .97, n / 2, n / 2); FXS[key](Y, calm ? 1 : t / 1000, calm ? 0 : Math.min(1, energy), P, calm ? 0 : dt);
+  paint(); const n = fx.width; Y.setTransform(1, 0, 0, 1, 0, 0); Y.clearRect(0, 0, n, n); Y.setTransform(n / 3 * .97, 0, 0, n / 3 * .97, n / 2, n / 2); rimTendrils(Y, calm ? 1 : t / 1000, calm ? 0 : Math.min(1, energy)); FXS[key](Y, calm ? 1 : t / 1000, calm ? 0 : Math.min(1, energy), P, calm ? 0 : dt);
 }
 const ro = new ResizeObserver(() => { if (view === 'spin') build(); }); ro.observe($('stage')); document.fonts?.ready.then(() => { if (view === 'spin') build(); });
 document.fonts?.load('800 16px "Alegreya Sans"').then(() => { if (view === 'spin') build(); }).catch(() => { });
@@ -159,7 +174,7 @@ let duel = null; const wait = ms => new Promise(r => setTimeout(r, calm ? ms * .
 function fight(c, foe) {
   show('arena', 'spd'); const G = duel = { f: [fighter(c), fighter(foe)], ui: [], busy: true, done: false }, ring = el('div', 'ring');
   G.f.forEach((f, i) => { const s = el('div', 'side' + (i ? ' foe' : '')), pose = el('div', 'pose'), tag = el('div', 'marble tag'), hp = el('div', 'hp'), bar = el('i'), txt = el('span'), mv = el('div'); mv.style.cssText = 'width:100%;display:grid;justify-items:center'; mv.append(sprite(f.c)); pose.append(mv); hp.append(bar); tag.append(el('h3', '', f.c.name), hp, txt); s.append(pose, tag); ring.append(s); G.ui.push({ pose, mv, hp, bar, txt }); });
-  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'); mv.id = 'moves'; $('arena').replaceChildren(el('h2', '', 'The cloud arena'), ring, log, mv); G.log = log; G.mv = mv; scrollTo(0, 0);
+  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'); mv.id = 'moves'; $('arena').replaceChildren(el('h2', '', 'The abyssal arena'), ring, log, mv); G.log = log; G.mv = mv; scrollTo(0, 0);
   G.turn = c.spd >= foe.spd ? 0 : 1; bars(G); moves(G); log.textContent = G.turn ? `${foe.name} is faster and moves first.` : `${c.name} is faster and moves first.`; wait(1100).then(() => next(G));
 }
 const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
