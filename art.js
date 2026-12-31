@@ -53,6 +53,12 @@ const T = (d, c, w) => { const m = g.getTransform(), k = px(); L_(d, tint(c, -.7
 const eye = (x, y, r, c = '#fff', pu = INK) => { D(x, y, r + .9, r + .9, SOFT); const q = g.createRadialGradient(x, y - r * .3, r * .2, x, y, r); q.addColorStop(0, c); q.addColorStop(1, tint(c, -.3)); D(x, y, r, r, q); D(x + r * .15, y + r * .15, r * .52, r * .64, pu); D(x - r * .28, y - r * .32, r * .27, r * .27, '#fff'); D(x + r * .35, y + r * .45, r * .13, r * .13, '#ffffffaa'); };
 const glow = (x, y, r, c) => { g.dirty = 1; const v = rgb(c), a = c.length > 7 ? parseInt(c.slice(7), 16) / 255 : 1, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(${v},${a})`); q.addColorStop(.5, `rgba(${v},${a * .3})`); q.addColorStop(1, `rgba(${v},0)`); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); };
 const mirror = (cx, f) => { f(); const m = g.getTransform(); g.translate(cx * 2, 0); g.scale(-1, 1); f(); g.setTransform(m); };
+// Draws f, then melts it away toward (x0, y0), so a sleeve grows out of a robe with no seam. It is solid again at (x1, y1).
+const melt = (x0, y0, x1, y1, f) => {
+  const old = g, el = document.createElement('canvas'), m = g.getTransform(); el.width = old.canvas.width; el.height = old.canvas.height; g = el.getContext('2d'); g.setTransform(m); f();
+  const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, '#000'); q.addColorStop(.08, '#000'); q.addColorStop(.35, 'rgba(0,0,0,.85)'); q.addColorStop(.75, 'rgba(0,0,0,.18)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.globalCompositeOperation = 'destination-out'; g.fillStyle = q; g.fillRect(-500, -500, 1200, 1200);
+  g = old; g.dirty = 1; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(el, 0, 0); g.setTransform(m);
+};
 
 // ---- moving parts ----
 // part() marks a piece of a boss that moves by itself. A plain sprite just draws it; a rig gives it its own layer and joint.
@@ -102,10 +108,10 @@ const HEROES = {
     P('M39 54 L61 54 Q72 74 79 92 Q50 100 21 92 Q28 74 39 54Z', '#2f6fb8');
     P('M45 56 L55 56 L60 96 L40 96Z', a ? m : '#f0e2c0', 2);
     P('M36 67 L64 67 L65 73 L35 73Z', '#6e3a22', 2); D(50, 70, 4, 4, m);
-    part('arm', 38, 59, () => { P('M39 56 Q26 62 22 77 L32 81 Q37 70 43 64Z', '#2f6fb8'); E(26, 80, 5, 5, '#f7c9a4', 2.5); });
-    part('weapon', 64, 61, () => { T('M80 95 L80 30', '#8a5a35', 4); glow(80, 20, 22, w ? o + 'aa' : '#ffd9a066');
+    part('arm', 38, 59, () => { E(25.5, 80.5, 4.6, 5, '#f7c9a4', 2); E(29.4, 79.5, 1.9, 3.2, '#f7c9a4', 1.6, -.5); melt(44, 0, 35, 0, () => P('M47 55 L39 55 Q26 61 20 76 Q26 81 34 81 Q38 72 47 68Z', '#2f6fb8')); });
+    part('weapon', 64, 61, () => { E(77.5, 70, 4.4, 5.2, '#f7c9a4', 2); melt(56, 0, 65, 0, () => P('M53 55 L61 55 Q72 58 77 64 Q76 72 70 77 Q63 70 53 68Z', '#2f6fb8')); T('M80 95 L80 30', '#8a5a35', 4); glow(80, 20, 22, w ? o + 'aa' : '#ffd9a066');
     P('M70 30 Q66 14 80 12 Q94 14 90 30 Q86 22 80 34 Q74 22 70 30Z', w ? o : '#8a5a35', 2.5); E(80, 20, 6 + w, 6 + w, w ? '#fff' : '#7fe0d0', 2.5);
-    P('M61 56 Q74 60 82 66 L77 75 Q66 70 58 65Z', '#2f6fb8'); E(80, 70, 5, 5, '#f7c9a4', 2.5); });
+    for (const y of [66.8, 70, 73.2]) E(80.4, y, 3.7, 2, '#f7c9a4', 1.6, .08); });
     if (a) mirror(50, () => P('M36 52 Q26 52 26 62 Q35 64 42 58Z', m, 2.5));
     part('head', 50, 56, () => { E(50, 42, 17, 16, '#fbd3b0');
     mirror(50, () => { D(43, 44, 3.6, 5, INK); D(42.2, 42.4, 1.4, 1.8, '#fff'); L_('M39 40 Q38 38 36.5 38', INK, 1.8); D(38, 50, 3, 2, '#f08a7a88'); });
@@ -232,9 +238,13 @@ const BOSSES = {
     mirror(100, () => { D(91, 70, 3.4, 4, INK); glow(84, 44, 16, e + 'aa'); F('M70 38 Q86 32 95 50 Q82 54 70 38Z', e); D(84, 44, 2.2, 6, INK); L_('M66 30 L95 42', INK, 5); }); P('M92 16 L100 -6 L108 16 L100 30Z', w, 3); });
   },
   lich() {
-    const c = '#4a2a5e', b = '#ece3cc', G = '#7dffb0'; glow(100, 100, 108, '#7dffb044'); T('M168 196 L160 30', '#5a4636', 6); glow(160, 18, 34, '#7dffb0cc'); P('M144 34 Q136 6 150 2 Q148 16 160 16 Q172 16 170 2 Q184 6 176 34 Q160 44 144 34Z', '#c9a13b', 3.5); E(160, 18, 9, 10, G, 3);
+    const c = '#4a2a5e', b = '#ece3cc', G = '#7dffb0'; glow(100, 100, 108, '#7dffb044');
     P('M62 82 Q100 60 138 82 Q152 130 166 176 L150 170 L142 192 L126 176 L112 196 L98 178 L84 196 L70 176 L56 192 L50 170 L34 178 Q48 130 62 82Z', c, 4); P('M84 84 L116 84 L122 180 L112 194 L98 178 L86 194 L78 178Z', '#2a1638', 3.5); for (const y of [100, 114, 128]) T(`M88 ${y} Q100 ${y + 7} 112 ${y}`, b, 4); D(100, 146, 6, 7, G); glow(100, 146, 20, '#7dffb099');
-    part('arm', 64, 90, () => { P('M64 84 Q30 96 18 128 L34 150 Q50 124 74 112Z', c, 4); T('M26 134 L20 146 M20 146 L10 156 M20 146 L19 160 M20 146 L30 158', b, 4); }); P('M136 84 Q164 88 178 108 L166 126 Q150 112 128 112Z', c, 4); E(164, 108, 9, 8, b, 3.5);
+    part('arm', 64, 90, () => { melt(83, 0, 62, 0, () => P('M90 82 L64 82 Q30 94 15 128 Q24 144 37 151 Q52 128 90 118Z', c, 4)); E(26, 140, 4.6, 14.5, '#1d0e28', 2.5, -.72); T('M28 137 L21 147', b, 4.5); for (const f of ['M20 147 Q12 148 7 155', 'M20 148 Q13 153 11 162', 'M21 149 Q19 156 19 164', 'M22 148 Q27 153 27 160']) T(f, b, 3); E(21, 147, 4.6, 4.4, b, 2); });
+    // the staff arm: sleeve, wrist and palm behind the shaft, fingers closed around the front of it
+    melt(118, 0, 137, 0, () => P('M110 82 L136 82 Q152 88 158 105 Q154 124 141 137 Q132 120 110 118Z', c, 4)); E(149, 121, 4.8, 16, '#1d0e28', 2.5, .5); T('M149 118 L157 111', b, 5); E(158, 110, 6, 8, b, 2);
+    T('M165 196 L160 30', '#5a4636', 6); glow(160, 18, 34, '#7dffb0cc'); P('M144 34 Q136 6 150 2 Q148 16 160 16 Q172 16 170 2 Q184 6 176 34 Q160 44 144 34Z', '#c9a13b', 3.5); E(160, 18, 9, 10, G, 3);
+    for (const y of [103, 108, 113, 118]) T(`M157 ${y} Q164 ${y - 3} 168 ${y + 1}`, b, 3.2);
     part('head', 100, 88, () => { P('M48 92 Q50 66 100 66 Q150 66 152 92 Q126 84 100 98 Q74 84 48 92Z', '#c9a13b', 4); P('M100 8 Q146 10 140 60 Q134 84 100 92 Q66 84 60 60 Q54 10 100 8Z', c, 4); P('M100 20 Q130 20 128 50 Q126 62 118 66 L117 80 L83 80 L82 66 Q74 62 72 50 Q70 20 100 20Z', b, 4);
     mirror(100, () => { D(87, 50, 9, 10, INK); glow(87, 50, 15, '#7dffb0dd'); D(87, 50, 3.6, 4, '#eafff2'); L_('M75 39 L95 44', INK, 3.5); }); F('M100 56 L95 65 L105 65Z', INK); L_('M88 70 L112 70 M92 70 L92 79 M100 70 L100 80 M108 70 L108 79', INK, 2.5); L_('M110 24 L106 32 L112 37', '#8a7f68', 2.5);
     P('M70 24 L64 -8 L82 8 L100 -14 L118 8 L136 -8 L130 24 Q100 12 70 24Z', '#ffd24d', 4); E(100, 9, 5, 6, G, 2.5); });
