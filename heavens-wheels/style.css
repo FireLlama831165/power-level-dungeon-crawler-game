@@ -102,3 +102,4 @@ main{flex:1;position:relative;z-index:2;width:100%;max-width:1240px;margin:auto;
 #quit{justify-content:center;align-items:center}#quit[hidden]{display:none}#quit p{flex-basis:100%;text-align:center}#quit .danger{border-color:#ff6a8a;color:#ffb3c4}
 #oddsDlg label[hidden]{display:none}
 @media(max-width:480px){#oddsDlg label{flex-basis:125px}}
+.sort{gap:8px}.sort[hidden]{display:none}.sort span{color:var(--dim)}.sort button{padding:0 12px}.sort [aria-pressed=true]{background:#4a1fa0;border-color:var(--deep);box-shadow:0 0 14px #8a4dff80}@media(max-width:480px){.sort span{flex-basis:100%;text-align:center}.sort button{font-size:15px;padding:0 9px}}

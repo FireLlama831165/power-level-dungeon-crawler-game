@@ -27,7 +27,7 @@ const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'va
 
 // ---------- save ----------
 const KEY = 'heavens-wheels-1'; let mem = {};
-const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false, auto: o.auto === true, fast: o.fast === true }; })();
+const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false, auto: o.auto === true, fast: o.fast === true, sort: typeof o.sort === 'string' ? o.sort : 'new' }; })();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
 const byId = id => S.champs.find(c => c.id === id), me = () => byId(S.cur) || S.champs.at(-1);
 // On claude.ai the hall also lives in the player's private storage, so it follows them between devices. Elsewhere this stays idle.
@@ -199,6 +199,8 @@ function portrait(c, fresh) {
 }
 
 // ---------- hall ----------
+// The hall's order is only how it is shown: the saved list itself stays oldest to newest
+const SORTS = { new: ['Newest', (a, b) => b.at - a.at], old: ['Oldest', (a, b) => a.at - b.at], strong: ['Strongest', (a, b) => powerLevel(b) - powerLevel(a)], weak: ['Weakest', (a, b) => powerLevel(a) - powerLevel(b)] };
 function hall() {
   show('hall'); const cur = me(), box = $('hall'), cards = el('div', 'cards');
   const card = c => {
@@ -206,9 +208,11 @@ function hall() {
     if (c === cur) row.append(btn('View', () => portrait(c))); else { if (cur) row.append(btn('Challenge', () => fight(cur, c))); if (c !== GATEKEEPER) row.append(btn('Play as', () => { S.cur = c.id; save(); hall(); })); }
     if (c !== GATEKEEPER) { const b = btn('Release', () => { if (b.dataset.sure) { drop(c); hall(); } else { b.dataset.sure = 1; b.textContent = 'Delete for good?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Release'; } }, 3500); } }); row.append(b); } d.append(row); return d;
   };
-  cards.append(...[...S.champs].reverse().map(card), card(GATEKEEPER));
+  const by = Object.hasOwn(SORTS, S.sort) ? S.sort : 'new'; cards.append(...[...S.champs].reverse().sort(SORTS[by][1]).map(card), card(GATEKEEPER));
+  const sort = el('div', 'row sort'); sort.setAttribute('role', 'group'); sort.setAttribute('aria-label', 'Sort champions'); sort.hidden = S.champs.length < 2;
+  sort.append(el('span', '', 'Sort by'), ...Object.keys(SORTS).map(k => { const b = btn(SORTS[k][0], () => { S.sort = k; save(); hall(); $('hall').querySelector('.sort [aria-pressed=true]').focus({ preventScroll: true }); }); b.setAttribute('aria-pressed', k === by); return b; }));
   const row = el('div', 'row'); row.append(btn(cleanDraft(S.draft) ? 'Continue your spin' : 'Spin a new character', () => { begin(); scrollTo(0, 0); }, 'gold'));
-  box.replaceChildren(el('h2', '', 'Hall of champions'), el('p', '', cur ? `You are playing as ${cur.name}. Pick anyone here to challenge.` : 'Nobody has been crowned yet. Spin a character and they will stand here.'), row, cards);
+  box.replaceChildren(el('h2', '', 'Hall of champions'), el('p', '', cur ? `You are playing as ${cur.name}. Pick anyone here to challenge.` : 'Nobody has been crowned yet. Spin a character and they will stand here.'), row, sort, cards);
 }
 
 // ---------- arena ----------
