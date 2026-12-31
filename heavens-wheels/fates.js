@@ -32,7 +32,8 @@ const RACES = [
   ]
 ].flatMap((l, t) => l.map(([id, name, lean]) => ({ id, name, t, w: TIER_SHARE[t], lean })));
 const BEST = 8, BEST_ODDS = .005, SUPREME_ODDS = .1; // the single best slice of each wheel: grade 8, the same chance for every race but the supreme one
-const bestOdds = race => race.t === 6 ? SUPREME_ODDS : BEST_ODDS;
+const forgeTier = race => race.id === 'dwarf' ? 6 : race.t; // at the enchanting wheel, Dwarves are the equal of the One Above All
+const bestOdds = (race, key) => (key === 'enc' || key === 'enc2' ? forgeTier(race) : race.t) === 6 ? SUPREME_ODDS : BEST_ODDS;
 const FLOOR = .01; // no other slice is ever thinner than this (the race wheel's own minimum is in TIER_SHARE)
 const lift = (p, n, all = 1) => FLOOR + (all - FLOOR * n) * p; // gives each of n slices the floor, then shares out the rest of `all` by p
 const STATS = {
@@ -183,17 +184,40 @@ const pc = n => Math.round(n * 100) + '%', SAYS = {
   power: n => `powers hit ${pc(n)} harder`, armor: n => `you take ${pc(n)} less damage`, dodge: n => `enemy strikes miss ${pc(n)} more often`, thorns: n => `attackers suffer ${pc(n)} of their own strikes`, regen: n => `you heal ${(n * 100).toFixed(1).replace('.0', '')}% each turn`, life: n => `you rise again once a fight with ${pc(n)} health`, ward: () => 'shields you'
 };
 const GIFT_SAYS = { ...SAYS, burn: () => 'strikes burn for two turns', drain: n => `strikes heal you for ${pc(n)} of the damage`, sunder: n => `strikes break ${pc(n)} of durability`, stun: n => `strikes have ${/^(8|11|18)/.test(pc(n)) ? 'an' : 'a'} ${pc(n)} chance to stun`, double: n => `strikes have ${/^(8|11|18)/.test(pc(n)) ? 'an' : 'a'} ${pc(n)} chance to land twice`, again: n => `strikes have ${/^(8|11|18)/.test(pc(n)) ? 'an' : 'a'} ${pc(n)} chance to let you move again`, ward: () => 'you start each fight with a shield' };
-const says = (X, how = SAYS) => { const l = Object.keys(SAYS).filter(k => X[k]).map(k => how[k](X[k])), s = l.join(', ').replace(/, ([^,]*)$/, ' and $1'); return s[0].toUpperCase() + s.slice(1); };
-// The three rarest results on a personal wheel (size and height aside) grant a lasting gift, stronger the rarer it is. Dwarves have three of their own.
+Object.assign(GIFT_SAYS, { // effects only enchantments have
+  combo: n => `each strike you land makes the next ${pc(n)} harder, up to five times, until you miss`, sure: () => 'strikes never miss', opener: n => `your first strike of a fight hits ${pc(n)} harder`, finish: n => `strikes hit ${pc(n)} harder when the enemy is below 40% health`,
+  gamble: n => `strikes hit anywhere from ${pc(n / 2)} weaker to ${pc(n)} harder`, swift: n => `the faster you are, the harder strikes hit, up to ${pc(n)}`, bulk: n => `the tougher you are, the harder strikes hit, up to ${pc(n)}`, gut: n => `strikes also tear away ${pc(n)} of the health the enemy has left`,
+  chill: n => `each strike weakens the enemy by ${pc(n)}`, hex: n => `strikes have a ${pc(n)} chance to delay their powers by a turn`, ready: n => `strikes have a ${pc(n)} chance to bring your powers a turn closer`, grow: n => `each strike makes you ${pc(n)} stronger for the rest of the fight`,
+  echo: n => `${pc(n)} of each strike lands again on their next turn`, star: n => `every third strike calls down a star and hits ${pc(n)} harder`
+});
+const says = (X, how = SAYS) => { const l = Object.keys(how).filter(k => X[k]).map(k => how[k](X[k])), s = l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l.at(-1) : l[0]; return s[0].toUpperCase() + s.slice(1); };
+// The three rarest results on a personal wheel (size and height aside) grant a lasting gift, stronger the rarer it is. Dwarves instead get a second spin of the enchanting wheel.
 const GIFT_FROM = 6, GIFT_SCALE = [1, 1.3, 1.8], GIFTS = Object.fromEntries(Object.entries({
   skeleton: ['Grave-Cold Blade', { drain: .2, crit: .05 }], zombie: ['Plague Bite', { burn: .25, drain: .1 }], elf: ['Memory of the First Forest', { power: .2, again: .1 }],
-  dwarf: [['Rune of Sundering', { sunder: .3 }], ['Rune of Eternal Flame', { burn: .3, sunder: .2 }], ['Masterwork of the Ancestors', { edge: .2, burn: .3, sunder: .35, stun: .25 }]],
   wolfkin: ['Blood Moon Howl', { edge: .15, again: .12 }], catfolk: ['Borrowed Life', { life: .08 }], satyr: ['Wild Music', { stun: .15, dodge: .05 }], merfolk: ['Crushing Tide', { pierce: .3, power: .1 }], darkelf: ['Spider Queen Venom', { burn: .3, crit: .05 }], fairy: ['Glamour Dust', { dodge: .12, power: .1 }],
   vulcan: ['Nerve Pinch', { stun: .2 }], klingon: ['Song of Glory', { edge: .15, crit: .1 }], vampire: ['Elder Blood', { drain: .25, regen: .01 }], djinn: ['Unspent Wishes', { power: .1, ward: 1 }], gorgon: ['Petrifying Gaze', { stun: .22 }], cyborg: ['Overclocked Core', { double: .15, armor: .05 }],
   ent: ['Heartwood', { regen: .015, armor: .08 }], demon: ['Legion Within', { drain: .15, power: .15 }], angel: ['Sheltering Wings', { shield: .25, dodge: .05 }], lich: ['Phylactery', { life: .08, power: .05 }], yautja: ['Plasma Caster', { bolt: .35 }], xenomorph: ['Acid Blood', { thorns: .2, armor: .05 }],
   namekian: ['Regrowth', { regen: .025 }], seraph: ['Gaze of Fire', { burn: .3, pierce: .2 }], dragon: ['Ancient Hoardfire', { burn: .3, armor: .08 }], saiyan: ['Limit Breaker', { rage: .5 }], asgardian: ['Odinforce', { bolt: .25, edge: .1 }], god: ['Chorus of the Faithful', { regen: .015, power: .15 }],
   kryptonian: ['Solar Surge', { edge: .15, armor: .08 }], oldone: ['Maddening Dream', { stun: .15, power: .1 }], primordial: ['Weight of Aeons', { sunder: .2, armor: .1 }], oneabove: ['Let There Be', { power: .2, regen: .01, ward: 1 }]
-}).map(([id, g]) => [id, GIFT_SCALE.map((q, i) => { const own = Array.isArray(g[0]), [name, X] = own ? g[i] : g, fx = {}; for (const k in X) fx[k] = own || k === 'ward' ? X[k] : Math.round(X[k] * q * 1000) / 1000; return { name, fx, t: says(fx, GIFT_SAYS) }; })]));
+}).map(([id, g]) => [id, GIFT_SCALE.map((q, i) => { const [name, X] = g, fx = {}; for (const k in X) fx[k] = k === 'ward' ? X[k] : Math.round(X[k] * q * 1000) / 1000; return { name, fx, t: says(fx, GIFT_SAYS) }; })]));
+GIFTS.dwarf = [{ name: 'Twin Runes', fx: {}, t: 'Your weapon takes a second enchantment' }, { name: 'Master Runes', fx: {}, t: 'Your weapon takes a second enchantment, with better luck' }, { name: 'Masterwork of the Ancestors', fx: { edge: .2 }, t: 'Your weapon takes a second enchantment, with far better luck, and strikes hit 20% harder' }];
+const TWIN_LUCK = [0, .5, 1.2], twin = c => c.race === 'dwarf' && c.trt >= GIFT_FROM;
+// Weapon enchantments: [name, grade, colour, effects]. Saved by place: only add at the end. The first sixteen after Unenchanted are runes only Dwarves can carve; everyone else draws from the twenty below them.
+const ENCHANTS = [
+  ['Unenchanted', 0, '', {}], ['Honed Edge', 1, '#dfe6f0', { edge: .08 }], ['Steady Grip', 1, '#c8a878', { crit: .1 }], ['Ember Kiss', 2, '#ff9a4a', { burn: .18 }], ['Frostbite', 2, '#a8e4ff', { stun: .09 }],
+  ['Leeching Mark', 3, '#e05a7a', { drain: .15 }], ['Warding Sigil', 3, '#8ab8ff', { shield: .2 }], ['Rune of Haste', 4, '#b8ffd0', { again: .15, edge: .05 }], ['Piercing Light', 4, '#fff6c0', { pierce: .4, edge: .1 }],
+  ['Thunder Brand', 5, '#8fb8ff', { bolt: .4, edge: .08 }], ['Venomous Soul', 5, '#9aff4a', { burn: .28, crit: .05 }], ['Soulreaver', 6, '#c06aff', { drain: .28, edge: .12 }], ['Stoneheart Rune', 6, '#c8b89a', { armor: .1, shield: .25 }],
+  ['Phoenix Fire', 7, '#ff6a2a', { burn: .3, regen: .01, edge: .1 }], ['Worldsplitter', 7, '#ff4a6a', { sunder: .4, edge: .28, pierce: .2 }], ['Edge of Eternity', 7, '#8affea', { double: .35, again: .15, crit: .12, edge: .08 }],
+  ['Heart of the Abyss', 8, '#f0d0ff', { edge: .3, burn: .25, drain: .25, stun: .15 }],
+  ['Moth\'s Blessing', 1, '#d8d0e8', { dodge: .06 }], ['Stubborn Grudge', 1, '#c88a6a', { combo: .06 }],
+  ['Whispering Steel', 2, '#cfe0f0', { sure: 1 }], ['Opening Gambit', 2, '#ffd88a', { opener: .4 }], ['Chill of the Grave', 2, '#9ad0e0', { chill: .03 }],
+  ['Executioner\'s Oath', 3, '#b04a5a', { finish: .6 }], ['Bramble Vow', 3, '#6ac06a', { thorns: .15 }], ['Gambler\'s Edge', 3, '#ffe04a', { gamble: .7 }],
+  ['Windrunner\'s Mark', 4, '#a0ffd8', { swift: .35 }], ['Hexing Script', 4, '#d06aff', { hex: .55, edge: .08 }], ['Bloodbound Pact', 4, '#ff3a4a', { rage: .5 }],
+  ['Mountain\'s Weight', 5, '#b8a08a', { bulk: .5 }], ['Mana Spring', 5, '#5a9aff', { ready: .75, power: .16 }], ['Giantsbane', 5, '#ff8a4a', { gut: .11 }],
+  ['Growing Hunger', 6, '#ff5aa0', { grow: .18 }], ['Twilight Veil', 6, '#8a7aff', { dodge: .15, shield: .35 }],
+  ['Echo of Ages', 7, '#8affd0', { echo: .55 }], ['Starfall Covenant', 7, '#fff0a0', { star: 1.6, edge: .22 }], ['Undying Ember', 7, '#ff9a3a', { life: .08, edge: .15 }],
+  ['Crown of the Void', 8, '#e8b8ff', { edge: .3, chill: .04, grow: .06, echo: .3 }]
+].map(([name, g, c, fx], i) => ({ dwarf: i > 0 && i < 17, name, g, c, fx, t: g ? says(fx, GIFT_SAYS) : 'A plain weapon, but an honest one' }));
 const giftOf = c => GIFTS[c.race]?.[c.trt - GIFT_FROM] || null;
 // The three rarest variants of a race bring a move of their own: [name, colour, effects], from the 11% variant to the best
 const OWN = {
@@ -214,8 +238,9 @@ const OWN = {
 for (const id in OWN) OWN[id].forEach(([name, c, fx], i) => { VARIANTS[id][i + 3].own = { name, c, fx, t: says(fx) }; });
 const ownOf = c => VARIANTS[c.race]?.[c.var]?.own || null;
 // The race as its wheels see it: a trait adds luck to the wheels it favours, and a variant adds its luck to every wheel and .3 more to the ones it favours
-function raceFor(c) { let r = raceOf(c.race); const T = r && TRAITS[r.id]; if (T?.list[c.trt]) r = { ...r, lean: { ...r.lean, ...Object.fromEntries(T.best.map(k => [k, (r.lean[k] || 0) + TRAIT_LUCK[c.trt]])) } }; const v = r && VARIANTS[r.id]?.[c.var]; return v ? { ...r, name: v.name, v, luck: v.luck, lean: { ...r.lean, ...Object.fromEntries(v.best.map(k => [k, (r.lean[k] || 0) + .3])) } } : r; }
-const muOf = (race, key) => TIER_MU[race.t] + (race.lean[key] || 0) + (race.luck || 0);
+function raceFor(c) { let r = raceOf(c.race); if (r && WEAPONS[c.wpn]) r = { ...r, wg: WEAPONS[c.wpn].g, first: c.enc, twin: twin(c) ? TWIN_LUCK[c.trt - GIFT_FROM] : 0 }; const T = r && TRAITS[r.id]; if (T?.list[c.trt]) r = { ...r, lean: { ...r.lean, ...Object.fromEntries(T.best.map(k => [k, (r.lean[k] || 0) + TRAIT_LUCK[c.trt]])) } }; const v = r && VARIANTS[r.id]?.[c.var]; return v ? { ...r, name: v.name, v, luck: v.luck, lean: { ...r.lean, ...Object.fromEntries(v.best.map(k => [k, (r.lean[k] || 0) + .3])) } } : r; }
+// Enchanting luck is just over half the race and the rest the weapon's own grade (race.wg)
+const muOf = (race, key) => key === 'enc2' ? muOf(race, 'enc') + (race.twin || 0) : key === 'enc' ? TIER_MU[forgeTier(race)] * .55 + (race.wg || 0) * .45 + (race.luck || 0) * .5 : TIER_MU[race.t] + (race.lean[key] || 0) + (race.luck || 0);
 // chance of each grade: a bell curve around the race's centre
 const gradeOdds = (mu, sd = 1.35) => { const w = Array.from({ length: 8 }, (_, i) => Math.exp(-((i - mu) ** 2) / (2 * sd * sd))), s = w.reduce((a, b) => a + b); return w.map(x => x / s); };
 // spreads neighbours apart so that good and bad slices alternate round the wheel
@@ -224,30 +249,31 @@ const shuffleOrder = n => { const h = Math.ceil(n / 2), o = []; for (let i = 0; 
 // The slices of one wheel: [{label, p, g, val}], where p sums to 1 and is also the slice's true size
 function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
-  const top = bestOdds(race);
+  const top = bestOdds(race, key);
   if (key === 'var') { const l = VARIANTS[race.id] || []; return [0, 3, 1, 4, 2, 5].filter(i => l[i]).map(i => ({ label: l[i].name, p: i < 5 ? VAR_SHARE[i] / 100 * (1 - top) : top, g: l[i].g, val: i })); }
   if (key === 'trt') return [0, 4, 1, 5, 2, 6, 3, 7, 8].map(i => ({ label: TRAITS[race.id].list[i], p: i < 8 ? TRAIT_SHARE[i] / 100 * (1 - top) : top, g: i, val: i }));
-  const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : key === 'frc' ? FORCES : null;
+  const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : key === 'frc' ? FORCES : key === 'enc' || key === 'enc2' ? ENCHANTS : null; const enc = key === 'enc' || key === 'enc2', ok = i => !enc || !list[i].g || list[i].dwarf === (race.id === 'dwarf'); // runes are for Dwarves alone
+  if (key === 'enc2') taken = [0, race.first]; // the second is always a real one, and never the same again
   if (key === 'abs') { // silence by tier, and the bell curve over whatever is left
     const o = gradeOdds(muOf(race, key)), up = 1 - o[0], q = SILENCE[race.t]; return shuffleOrder(8).map(i => ({ label: ABYSS[i], p: lift(i ? (1 - q) * o[i] / up : q, 8, 1 - top), g: i, val: i })).concat({ label: ABYSS[BEST], p: top, g: BEST, val: BEST });
   }
   if (list) {
-    const odds = gradeOdds(muOf(race, key), 1.2), best = list.findIndex(x => x.g === BEST), all = taken.includes(best) && key === 'pow' ? 1 : 1 - top, byGrade = list.map((_, i) => i).filter(i => i !== best).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
-    const out = shuffleOrder(byGrade.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
+    const odds = gradeOdds(muOf(race, key), 1.2), best = list.findIndex((x, i) => x.g === BEST && ok(i)), all = taken.includes(best) && (key === 'pow' || key === 'enc2') ? 1 : 1 - top, byGrade = list.map((_, i) => i).filter(i => i !== best && ok(i)).sort((a, b) => list[a].g - list[b].g || a - b), size = g => byGrade.filter(i => list[i].g === g).length;
+    const out = shuffleOrder(byGrade.length).map(n => byGrade[n]).filter(i => key !== 'pow' && key !== 'enc2' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
     out.forEach(x => x.p = lift(x.p / s, out.length, all)); if (all < 1) out.push({ label: list[best].name, p: top, g: BEST, val: best }); return out;
   }
   const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: lift(odds[i], 8, 1 - top), g: i, val: i })).concat({ label: STATS[key][BEST], p: top, g: BEST, val: BEST });
 }
 const pick = (sl, r = Math.random()) => { for (let i = 0; i < sl.length; i++) if ((r -= sl[i].p) < 0) return i; return sl.length - 1; };
 const powerCount = race => race.t >= 3 ? 2 : 1; // epic races and above get a second power
-const steps = (race, d) => ['race', ...(race && VARIANTS[race.id] ? ['var'] : []), 'trt', 'str', 'spd', 'dur', 'skl', 'wpn', ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas', 'abs', ...(d && d.abs > 0 ? ['frc'] : [])];
+const steps = (race, d) => ['race', ...(race && VARIANTS[race.id] ? ['var'] : []), 'trt', 'str', 'spd', 'dur', 'skl', 'wpn', 'enc', ...(race && d && twin({ race: race.id, trt: d.trt }) ? ['enc2'] : []), ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas', 'abs', ...(d && d.abs > 0 ? ['frc'] : [])];
 
 const MAX = 125; // what the best slice of a stat wheel is worth; everything else is 5-100
 const gradeToValue = (g, r = Math.random()) => g === BEST ? MAX : g * 12 + 5 + Math.floor(r * 12);
 const gradeOf = v => v > 100 ? BEST : Math.min(7, Math.max(0, Math.floor((v - 5) / 12)));
 const gs = g => g === BEST ? MAX : (g + 1) * 12.5, bestPower = c => Math.max(...c.pow.map(i => POWERS[i].g));
 function powerLevel(c) {
-  const s = c.str * .2 + c.spd * .16 + c.dur * .2 + c.skl * .14 + c.mas * .09 + gs(WEAPONS[c.wpn].g) * .12 + gs(bestPower(c)) * .09 + (c.abs ? (gs(c.abs) + gs(FORCES[c.frc].g)) * .03 : 0) + (ownOf(c) ? gs(VARIANTS[c.race][c.var].g) * .03 : 0) + (giftOf(c) ? gs(c.trt) * .02 : 0);
+  const s = c.str * .2 + c.spd * .16 + c.dur * .2 + c.skl * .14 + c.mas * .09 + gs(WEAPONS[c.wpn].g) * .12 + gs(bestPower(c)) * .09 + (c.abs ? (gs(c.abs) + gs(FORCES[c.frc].g)) * .03 : 0) + (ownOf(c) ? gs(VARIANTS[c.race][c.var].g) * .03 : 0) + (giftOf(c) ? gs(c.trt) * .02 : 0) + (c.enc ? gs(ENCHANTS[c.enc].g) * .03 : 0) + (c.enc2 ? gs(ENCHANTS[c.enc2].g) * .03 : 0);
   return Math.round(100 * 100 ** (s / 100));
 }
 
@@ -255,8 +281,8 @@ function powerLevel(c) {
 // Long fights must end: past TIRE turns each blow lands harder and healing fades, a little more every turn
 const TIRE = 12, weary = f => Math.max(0, f.turns - TIRE);
 // What a fighter carries into every blow: the weapon's own effect and any gift, added together
-function carried(c) { const w = WEAPONS[c.wpn], g = giftOf(c), W = { armor: 1, power: 1, heals: w.name, ...w.fx }; if (g) { for (const k in g.fx) { const n = g.fx[k]; if (k === 'armor') W.armor *= 1 - n; else if (k === 'power') W.power *= 1 + n; else if (k === 'ward') W.ward = true; else W[k] = Math.min(k === 'edge' ? 2 : 1, (W[k] || 0) + n); } if (g.fx.regen) W.heals = g.name; if (W.bolt) W.boltN ||= 12; if (!w.fx) { W.say = g.name; W.c = '#ffd98a'; } } return W; }
-const fighter = c => ({ c, W: carried(c), life: giftOf(c)?.fx.life || 0, vcd: 1, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!carried(c).ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, turns: 0, gcd: 0, fcd: 2 }); // an abyss force needs two turns to wake
+function carried(c) { const w = WEAPONS[c.wpn], W = { armor: 1, power: 1, heals: w.name, ...w.fx }; for (const g of [giftOf(c), c.enc ? ENCHANTS[c.enc] : null, c.enc2 ? ENCHANTS[c.enc2] : null]) if (g) { for (const k in g.fx) { const n = g.fx[k]; if (k === 'armor') W.armor *= 1 - n; else if (k === 'power') W.power *= 1 + n; else if (k === 'ward') W.ward = true; else W[k] = Math.min(k === 'edge' ? 2 : 1, (W[k] || 0) + n); } if (g.fx.regen) W.heals = g.name; if (g.fx.thorns) W.thornsBy = g.name; if (W.bolt) W.boltN ||= 12; if (!w.fx) { W.say = g.name; W.c = g.c || '#ffd98a'; } } return W; }
+const fighter = c => ({ c, W: carried(c), life: carried(c).life || 0, hits: 0, combo: 0, echo: 0, vcd: 1, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!carried(c).ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, turns: 0, gcd: 0, fcd: 2 }); // an abyss force needs two turns to wake
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // One action. Returns events for the screen to play: {who, type, n, text}
 function act(a, b, move, rnd = Math.random) {
@@ -265,11 +291,14 @@ function act(a, b, move, rnd = Math.random) {
   const hurt = (n, kind, X = {}) => { n *= (1 - B.dur * (1 - b.sunder) * (1 - (X.pierce || 0)) / 300) * (.88 + rnd() * .24) * (1 + a.might) * (1 - a.weak) * (1 + weary(a) * .12) * b.W.armor; if (!X.through) { if (b.ward) { n *= .35; b.ward = false; } if (b.guard) n *= .5; } n = Math.max(1, Math.round(n)); b.hp = Math.max(0, b.hp - n); ev.push({ type: kind, n }); return n; };
   if (move === 'guard') { const h = heal(a.max * .07); a.guard = true; a.gcd = 1; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); a.vcd = Math.max(0, a.vcd - 1); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
   else if (move === 'strike') {
-    if (!W.sure && rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98) - (b.W.dodge || 0)) ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` });
+    if (!W.sure && rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98) - (b.W.dodge || 0)) { a.combo = 0; ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` }); }
     else {
       const crit = rnd() < .04 + A.skl / 450 + (W.crit || 0), low = W.execute && b.hp < b.max * .4, slay = W.slay && raceOf(B.race).t >= 3, fresh = W.fresh && a.hp > a.max * .5, rage = W.rage ? 1 + W.rage * (1 - a.hp / a.max) : 1;
-      const base = (8 + (A.str * .45 + gs(w.g) * .25 + A.skl * .3) * .35) * (crit ? W.critx || 1.6 : 1) * (low ? W.execute : 1) * (slay ? W.slay : 1) * (fresh ? W.fresh : 1) * rage * (1 + (W.edge || 0));
-      let n = hurt(base, crit ? 'crit' : 'hit', W), t = '', on = low || slay || fresh || rage > 1.25 || (crit && W.crit) || W.pierce || W.edge; const more = x => { x = Math.min(b.hp, Math.round(x)); b.hp -= x; n += x; on = true; };
+      const star = W.star && a.hits % 3 === 2, end = W.finish && b.hp < b.max * .4, open = W.opener && !a.hits, mark = (star ? 1 + W.star : 1) * (end ? 1 + W.finish : 1) * (open ? 1 + W.opener : 1) * (1 + a.combo * (W.combo || 0)) * (W.gamble ? 1 - W.gamble / 2 + rnd() * W.gamble * 1.5 : 1) * (1 + (W.swift || 0) * Math.min(1, A.spd / 100)) * (1 + (W.bulk || 0) * Math.min(1, A.dur / 100)); a.hits++; if (W.combo) a.combo = Math.min(5, a.combo + 1);
+      const base = (8 + (A.str * .45 + gs(w.g) * .25 + A.skl * .3) * .35) * (crit ? W.critx || 1.6 : 1) * (low ? W.execute : 1) * (slay ? W.slay : 1) * (fresh ? W.fresh : 1) * rage * (1 + (W.edge || 0)) * mark;
+      let n = hurt(base, crit ? 'crit' : 'hit', W), t = '', on = low || slay || fresh || rage > 1.25 || (crit && W.crit) || W.pierce || W.edge || mark > 1.05; const more = x => { x = Math.min(b.hp, Math.round(x)); b.hp -= x; n += x; on = true; };
+      if (star) t += ' A star falls with it.';
+      if (W.gut && b.hp > 1) more(b.hp * W.gut);
       if (W.double && b.hp && rnd() < W.double) { n += hurt(base, 'hit', W); ev.pop(); on = true; t += ' The second blade follows.'; }
       if (W.bolt && b.hp && rnd() < W.bolt) { more(W.boltN); t += ' A storm bolt follows.'; }
       if (W.snap && b.hp > 1 && rnd() < W.snap) { more(b.hp / 2); t += ' With a snap, half of what was left is gone.'; }
@@ -279,7 +308,12 @@ function act(a, b, move, rnd = Math.random) {
       if (W.shield && rnd() < W.shield) { a.ward = on = true; t += ' A ward rises.'; }
       if (W.stun && b.hp && rnd() < W.stun && daze()) { on = true; t += ` ${B.name} is stunned.`; }
       if (W.again && b.hp && rnd() < W.again) { a.again = on = true; }
-      if (b.W.thorns && a.hp > 1) { const h = Math.min(a.hp - 1, Math.round(n * b.W.thorns)); if (h) { a.hp -= h; t += ` ${A.name} is burned for ${h} by ${giftOf(B).name}.`; } }
+      if (W.chill && b.hp && b.weak < .5) { b.weak = Math.min(.5, b.weak + W.chill); on = true; t += ` ${B.name} weakens.`; }
+      if (W.grow && a.might < .6) { a.might = Math.min(.6, a.might + W.grow); on = true; t += ` ${A.name} grows stronger.`; }
+      if (W.hex && b.hp && rnd() < W.hex) { b.cd = b.cd.map(x => x + 1); b.fcd++; b.vcd++; on = true; t += ` ${B.name}'s powers slip away.`; }
+      if (W.ready && rnd() < W.ready) { a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); a.vcd = Math.max(0, a.vcd - 1); on = true; t += ' Power wells up.'; }
+      if (W.echo && b.hp) { b.echo = Math.max(1, Math.round(n * W.echo)); on = true; t += ' The blow still echoes.'; }
+      if (b.W.thorns && a.hp > 1) { const h = Math.min(a.hp - 1, Math.round(n * b.W.thorns)); if (h) { a.hp -= h; t += ` ${A.name} is burned for ${h} by ${b.W.thornsBy}.`; } }
       ev[0].n = n; if (on && W.say) { ev[0].c = W.c; ev[0].say = W.say; }
       ev[0].text = `${A.name} ${crit ? 'lands a perfect blow' : 'strikes'} with ${w.k === 'fist' ? 'bare fists' : w.said} for ${n}.${t}`;
     }
@@ -311,10 +345,11 @@ function act(a, b, move, rnd = Math.random) {
   if (b.hp <= 0 && rise(b)) ev[0].text += ` ${B.name} rises again with ${b.hp} health.`;
   return ev;
 }
-const rise = f => { if (!f.life) return false; f.hp = Math.max(1, Math.round(f.max * f.life)); f.life = 0; f.burn = 0; return true; };
+const rise = f => { if (!f.life) return false; f.hp = Math.max(1, Math.round(f.max * f.life)); f.life = 0; f.burn = 0; f.echo = 0; return true; };
 // Called as a fighter's turn begins; false means the turn is lost
 function upkeep(f) {
-  const ev = []; if (f.burn > 0) { f.burn--; f.hp = Math.max(0, f.hp - f.burnD); ev.push({ type: 'burn', n: f.burnD, text: `${f.c.name} burns for ${f.burnD}.${f.hp <= 0 && rise(f) ? ` ${f.c.name} rises again with ${f.hp} health.` : ''}` }); }
+  const ev = []; if (f.echo) { const n = f.echo; f.echo = 0; f.hp = Math.max(0, f.hp - n); ev.push({ type: 'burn', n, text: `The blow echoes, and ${f.c.name} takes ${n}.${f.hp <= 0 && rise(f) ? ` ${f.c.name} rises again with ${f.hp} health.` : ''}` }); }
+  if (f.hp > 0 && f.burn > 0) { f.burn--; f.hp = Math.max(0, f.hp - f.burnD); ev.push({ type: 'burn', n: f.burnD, text: `${f.c.name} burns for ${f.burnD}.${f.hp <= 0 && rise(f) ? ` ${f.c.name} rises again with ${f.hp} health.` : ''}` }); }
   const R = f.W.regen, h = R && f.hp > 0 ? Math.min(f.max - f.hp, Math.round(f.max * R * Math.max(0, 1 - weary(f) * .12))) : 0; if (h) { f.hp += h; ev.push({ type: 'regen', n: h, text: `${f.W.heals} heals ${f.c.name} for ${h}.` }); }
   if (f.hp > 0 && f.stun) { f.stun = false; f.dazed = true; f.guard = false; ev.push({ type: 'stun', text: `${f.c.name} is stunned and loses the turn.` }); return { ev, go: false }; }
   f.dazed = false; return { ev, go: f.hp > 0 };
@@ -348,8 +383,19 @@ function cleanChampion(c) {
   const o = { id: String(c.id), name: String(c.name || 'Nameless').slice(0, 24), race: c.race, seed: c.seed >>> 0, at: +c.at || 0, wpn: +c.wpn, pow: c.pow.slice(0, 2).map(Number), wins: Math.max(0, c.wins | 0), losses: Math.max(0, c.losses | 0), cups: Math.max(0, c.cups | 0) };
   for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) o[k] = clamp(Math.round(+c[k]) || 5, 5, MAX);
   if (Number.isInteger(c.var) && VARIANTS[c.race]?.[c.var]) o.var = c.var; if (Number.isInteger(c.trt) && TRAITS[c.race].list[c.trt]) o.trt = c.trt; // champions from before variants keep their plain race
+  if (Number.isInteger(c.enc) && ENCHANTS[c.enc]) o.enc = c.enc; if (twin(o) && c.enc2 > 0 && ENCHANTS[c.enc2]) o.enc2 = c.enc2; // champions from before enchantments: see enchantOld
   o.abs = Number.isInteger(c.abs) && ABYSS[c.abs] && FORCES[c.frc] ? c.abs : 0; if (o.abs) o.frc = +c.frc; // champions from before the abyss simply have none
   if (c.synced) o.synced = true; return /^[\w-]{1,40}$/.test(o.id) ? o : null;
+}
+// Champions made before the enchanting wheel get their spin of it now, at the same odds as anyone of their race, gifts and weapon.
+// The spin is fixed by the champion's id, so reloading can't change it and every device agrees. Returns true if anything was spun.
+function enchantOld(c) {
+  let did = false;
+  for (const k of ['enc', ...(twin(c) ? ['enc2'] : [])]) if (!ENCHANTS[c[k]]) {
+    let h = 2166136261; for (const x of c.id + k) h = Math.imul(h ^ x.charCodeAt(0), 16777619); h = Math.imul(h ^ h >>> 15, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); h = (h ^ h >>> 16) >>> 0;
+    const s = slices(k, raceFor(c)); c[k] = s[pick(s, h / 2 ** 32)].val; did = true;
+  }
+  return did;
 }
 // ---------- tournaments ----------
 // Spins every wheel at once: used for the challengers who fill a bracket
@@ -376,4 +422,4 @@ function settleFight(f, t = f[0].c.spd >= f[1].c.spd ? 0 : 1) {
   for (let n = 0; n < 400; n++) { const a = f[t], b = f[1 - t]; if (upkeep(a).go) act(a, b, bestMove(a, b, 40)); if (a.hp <= 0) return 1 - t; if (b.hp <= 0) return t; if (!extraTurn(a, b)) t = 1 - t; }
   return f[0].hp / f[0].max >= f[1].hp / f[1].max ? 0 : 1;
 }
-if (typeof module !== 'undefined') module.exports = { GIFTS, giftOf, ownOf, rollChampion, CUP_SIZES, seedOrder, cupRounds, cupMatch, cleanCup, settleFight, TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, raceFor, VARIANTS, TRAITS, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };
+if (typeof module !== 'undefined') module.exports = { enchantOld, ENCHANTS, GIFTS, giftOf, ownOf, rollChampion, CUP_SIZES, seedOrder, cupRounds, cupMatch, cleanCup, settleFight, TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, raceFor, VARIANTS, TRAITS, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };

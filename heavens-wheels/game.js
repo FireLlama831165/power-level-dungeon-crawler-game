@@ -7,6 +7,8 @@ const fmt = n => n.toLocaleString('en-US'), pct = p => p * 100 >= 10 ? (p * 100)
 const traitRow = id => { const t = TRAITS[id], m = W[t ? t.kind : 'mark']; return [t ? t.title : 'Personal trait', m[1], m[2], m[3], t ? t.ask : '', m[5]]; }; // every race has its own
 const W = {
   get trt() { return traitRow(D && D.race); },
+  enc: ['Enchantment', '#0c2a4a', '#04060f', '#5ab8ff', 'What magic wakes in your weapon? Finer weapons hold finer spells.', 'M3 21l9-9M14 3l1.5 4.5L20 9l-4.5 1.5L14 15l-1.5-4.5L8 9l4.5-1.5zM20 15v4M18 17h4'],
+  get enc2() { return ['Second enchantment', ...W.enc.slice(1, 4), 'Your runes make room for one more. What joins the first?', W.enc[5]]; },
   age: ['', '#3a2c10', '#0c0806', '#ffc05a', '', 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20M12 6v6l4 3'], size: ['', '#0f3a34', '#040c0c', '#3ae0b0', '', 'M12 2v20M7 7l5-5 5 5M7 17l5 5 5-5M3 2h18M3 22h18'], mark: ['', '#3a1238', '#0c040c', '#ff7a6a', '', 'M5 3q2 9-1 18M12 2q2 10-1 20M19 3q2 9-1 18'],
   var: ['Variant', '#4a1038', '#0c0410', '#ff5ab8', 'Great bloodlines branch. Which one runs in you? The rarest are the luckiest.', 'M7 2q0 5 5 10t5 10M17 2q0 5-5 10t-5 10M8.5 6h7M8.5 18h7'],
   race: ['Race', '#2a1450', '#0d0718', '#9a5cff', 'What are you? The mightiest bloodlines have the thinnest slices.', 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M4 21q0-8 8-8t8 8'],
@@ -23,12 +25,15 @@ const W = {
 const TCOL = ['#352c4c', '#453c8c', '#6440c4', '#9440d4', '#c850cc', '#ff8ae4', '#f6eeff'];
 const aRace = r => r.t === 6 ? 'the ' + r.name : (/^[AEIO]/.test(r.name) ? 'an ' : 'a ') + r.name;
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${W[k][5]}"/></svg>`;
-const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'var' ? raceFor(c).name : k === 'trt' ? TRAITS[c.race].list[c.trt] : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : k === 'abs' ? ABYSS[c.abs] : k === 'frc' ? FORCES[c.frc].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
+const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'var' ? raceFor(c).name : k === 'trt' ? TRAITS[c.race].list[c.trt] : k === 'enc' || k === 'enc2' ? ENCHANTS[c[k]].name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : k === 'abs' ? ABYSS[c.abs] : k === 'frc' ? FORCES[c.frc].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
 
 // ---------- save ----------
 const KEY = 'heavens-wheels-1'; let mem = {};
 const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false, auto: o.auto === true, fast: o.fast === true, sort: typeof o.sort === 'string' ? o.sort : 'new', cup: cleanCup(o.cup), cupSize: CUP_SIZES.includes(o.cupSize) ? o.cupSize : 8, pace: [1, 3, 8].includes(o.pace) ? o.pace : 1 }; })();
+S.news = []; // champions whose weapons were just enchanted, told once in the hall
+const awaken = c => { if (enchantOld(c)) S.news.push(c.id); };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
+{ let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } if (Array.isArray(o?.news)) S.news = o.news.filter(x => typeof x === 'string'); S.champs.forEach(awaken); S.cup?.t.forEach(c => { if (c.id !== GATEKEEPER.id) enchantOld(c); }); if (S.news.length) save(); }
 const byId = id => S.champs.find(c => c.id === id), me = () => byId(S.cur) || S.champs.at(-1);
 // On claude.ai the hall also lives in the player's private storage, so it follows them between devices. Elsewhere this stays idle.
 let cloud = null, chain = Promise.resolve();
@@ -41,8 +46,8 @@ const drop = c => { S.champs = S.champs.filter(x => x !== c); if (S.cur === c.id
     const path = 'data/users/' + uid, snap = await db.collection(path).get(); cloud = { doc: p => db.doc(p), path };
     const there = new Map(snap.docs.map(d => [d.id, cleanChampion({ ...d.data(), id: d.id, synced: true })]).filter(x => x[1]));
     if (!snap.metadata?.fromCache) S.champs = S.champs.filter(c => !c.synced || there.has(c.id)); // released on another device
-    for (const [id, c] of there) { const mine = byId(id); if (!mine) S.champs.push(c); else { mine.synced = true; mine.wins = Math.max(mine.wins, c.wins); mine.losses = Math.max(mine.losses, c.losses); mine.cups = Math.max(mine.cups, c.cups); } }
-    S.champs.sort((a, b) => a.at - b.at); save(); S.champs.filter(c => !c.synced).forEach(push); nav(); if (view === 'hall') hall();
+    const old = new Set(S.news); for (const [id, c] of there) { if (enchantOld(c)) { old.add(id); if (!byId(id)) S.news.push(id); } const mine = byId(id); if (!mine) S.champs.push(c); else { mine.synced = true; mine.wins = Math.max(mine.wins, c.wins); mine.losses = Math.max(mine.losses, c.losses); mine.cups = Math.max(mine.cups, c.cups); } }
+    S.champs.sort((a, b) => a.at - b.at); save(); S.champs.filter(c => !c.synced || old.has(c.id)).forEach(push); nav(); if (view === 'hall') hall();
   } catch { }
 })();
 
@@ -63,7 +68,7 @@ $('bSnd').onclick = () => { S.snd = !S.snd; wake(); save(); nav(); if (S.snd) ha
 // ---------- wheels ----------
 let D, key, sl, rot = 0, spinning = null, won = null, disc = null, hub = null, lastI = -1, kick = 0, energy = 0, P = [], lit = 0, glint = 0;
 const cv = $('wheel'), X = cv.getContext('2d'), fx = $('fx'), Y = fx.getContext('2d');
-const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; if (d.i > 1 && VARIANTS[d.race] && !VARIANTS[d.race][d.var]) { d.var = 0; d.i++; } /* begun before variants existed */ if (d.i > (VARIANTS[d.race] ? 2 : 1) && !TRAITS[d.race].list[d.trt]) { d.trt = 2; d.i++; } /* or before traits */ const st = steps(R, d); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'trt' ? TRAITS[d.race].list[d.trt] : k === 'var' ? VARIANTS[d.race][d.var] : k === 'wpn' ? WEAPONS[d.wpn] : k === 'abs' ? Number.isInteger(d.abs) && ABYSS[d.abs] : k === 'frc' ? FORCES[d.frc] : d[k] >= 5 && d[k] <= MAX)) ? d : null; };
+const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; if (d.i > 1 && VARIANTS[d.race] && !VARIANTS[d.race][d.var]) { d.var = 0; d.i++; } /* begun before variants existed */ if (d.i > (VARIANTS[d.race] ? 2 : 1) && !TRAITS[d.race].list[d.trt]) { d.trt = 2; d.i++; } /* or before traits */ if (d.i > steps(R, d).indexOf('enc') && !ENCHANTS[d.enc]) { delete d.enc; delete d.enc2; const e = { ...d, id: 'draft' + d.seed }; enchantOld(e); d.enc = e.enc; if (e.enc2) d.enc2 = e.enc2; d.i += e.enc2 ? 2 : 1; } /* or before enchantments */ { const j = steps(R, d).indexOf('enc2'); if (j > 0 && d.i > j && !ENCHANTS[d.enc2]) { const e = { ...d, id: 'draft' + d.seed }; enchantOld(e); d.enc2 = e.enc2; d.i++; } } const st = steps(R, d); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'trt' ? TRAITS[d.race].list[d.trt] : k === 'var' ? VARIANTS[d.race][d.var] : k === 'enc' || k === 'enc2' ? ENCHANTS[d[k]] : k === 'wpn' ? WEAPONS[d.wpn] : k === 'abs' ? Number.isInteger(d.abs) && ABYSS[d.abs] : k === 'frc' ? FORCES[d.frc] : d[k] >= 5 && d[k] <= MAX)) ? d : null; };
 const stepsOf = () => steps(raceFor(D), D);
 function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], seed: Math.random() * 2 ** 31 | 0 }; const n = stepsOf().length; if (D.i >= n) return crown(); setWheel(); }
 function setWheel() {
@@ -91,18 +96,19 @@ function sides() {
   const ul = $('odds').querySelector('ul'), hit = ul.querySelector('.hit'); ul.scrollTop = hit ? hit.offsetTop - ul.clientHeight / 2 : 0;
 }
 // ---------- odds window: any wheel, for any race ----------
-const dlg = $('oddsDlg'), oW = $('oWheel'), oR = $('oRace'), oV = $('oVar'), oT = $('oTrt');
-oW.append(...['race', 'var', 'trt', 'str', 'spd', 'dur', 'skl', 'wpn', 'pow', 'mas', 'abs', 'frc'].map(k => new Option(k === 'trt' ? 'Personal trait' : W[k][0], k)));
+const dlg = $('oddsDlg'), oW = $('oWheel'), oR = $('oRace'), oV = $('oVar'), oT = $('oTrt'), oG = $('oWpn'); oG.append(...WEAPONS.map((x, i) => [x, i]).sort((a, b) => b[0].g - a[0].g).map(([x, i]) => new Option(x.name, i)));
+oW.append(...['race', 'var', 'trt', 'str', 'spd', 'dur', 'skl', 'wpn', 'enc', 'enc2', 'pow', 'mas', 'abs', 'frc'].map(k => new Option(k === 'trt' ? 'Personal trait' : W[k][0], k)));
 oR.append(...TIERS.map((t, i) => { const g = el('optgroup'); g.label = t; g.append(...RACES.filter(r => r.t === i).map(r => new Option(r.name, r.id))); return g; }).reverse());
-function showOdds(k, race, taken = []) { oW.value = k; oR.value = race || (k === 'var' ? 'primordial' : 'human'); fillVars(D.var, D.trt); fillOdds(taken); if (!dlg.open) dlg.showModal(); }
+function showOdds(k, race, taken = []) { oW.value = k; oR.value = race || (k === 'var' ? 'primordial' : 'human'); fillVars(D.var, D.trt); oG.value = WEAPONS[D.wpn] ? D.wpn : 4; fillOdds(taken); if (!dlg.open) dlg.showModal(); }
 const fillVars = (v, t) => { const T = TRAITS[oR.value]; $('oTrtName').textContent = T.title; oT.replaceChildren(new Option('Not counted', ''), ...T.list.map((x, i) => new Option(x, i))); oT.value = T.list[t] ? t : ''; oV.replaceChildren(new Option('No variant', ''), ...(VARIANTS[oR.value] || []).map((x, i) => new Option(x.name, i))); oV.value = VARIANTS[oR.value]?.[v] ? v : ''; };
 function fillOdds(taken = []) {
-  const k = oW.value, w = k === 'trt' ? traitRow(oR.value) : W[k], race = raceFor({ race: oR.value, trt: k === 'var' || oT.value === '' ? null : +oT.value, var: k === 'var' || k === 'trt' || oV.value === '' ? null : +oV.value }), list = slices(k, race, taken).sort((a, b) => b.g - a.g || a.p - b.p), top = Math.max(...list.map(s => s.p)), src = { wpn: WEAPONS, frc: FORCES }[k];
-  $('oTitle').textContent = `${w[0]} odds`; oT.parentNode.hidden = ['race', 'var', 'trt'].includes(k); oR.parentNode.hidden = k === 'race'; oV.parentNode.hidden = k === 'race' || k === 'var' || k === 'trt' || !VARIANTS[race.id];
-  $('oNote').textContent = !list.length ? `${race.name} has no variants. Angels, Demons and races from legendary up do.` : `${list.length} options, strongest first. ` + (k === 'race' ? 'These are the same for everyone.' : taken.length ? `For ${aRace(race)}, with your first power left out.` : k === 'frc' ? `For ${aRace(race)}, once the abyss has answered.` : `For ${aRace(race)}. Change the race to compare.`);
+  if (oW.value === 'enc2' && oR.value !== 'dwarf') { oR.value = 'dwarf'; fillVars(null, 6); }
+  const k = oW.value, w = k === 'trt' ? traitRow(oR.value) : W[k], race = raceFor({ race: oR.value, wpn: +oG.value, enc: D.race === 'dwarf' ? D.enc : 0, trt: k === 'var' || oT.value === '' ? null : +oT.value, var: k === 'var' || k === 'trt' || oV.value === '' ? null : +oV.value }), list = slices(k, race, taken).sort((a, b) => b.g - a.g || a.p - b.p), top = Math.max(...list.map(s => s.p)), src = { wpn: WEAPONS, frc: FORCES, enc: ENCHANTS, enc2: ENCHANTS }[k];
+  $('oTitle').textContent = `${w[0]} odds`; oT.parentNode.hidden = ['race', 'var', 'trt', 'enc'].includes(k); oG.parentNode.hidden = k !== 'enc' && k !== 'enc2'; oR.parentNode.hidden = k === 'race' || k === 'enc2'; oV.parentNode.hidden = k === 'race' || k === 'var' || k === 'trt' || !VARIANTS[race.id];
+  $('oNote').textContent = !list.length ? `${race.name} has no variants. Angels, Demons and races from legendary up do.` : `${list.length} options, strongest first. ` + (k === 'race' ? 'These are the same for everyone.' : taken.length ? `For ${aRace(race)}, with your first power left out.` : k === 'frc' ? `For ${aRace(race)}, once the abyss has answered.` : k === 'enc2' ? 'Only for Dwarves whose beard is 5\u20326\u2033 or longer. The longer the beard, the better the luck.' : k === 'enc' ? `For ${aRace(race)} with this weapon. Finer weapons take finer enchantments.` : `For ${aRace(race)}. Change the race to compare.`);
   $('oList').replaceChildren(...list.map(s => { const li = el('li'), t = k === 'race' ? TIERS[s.g] : k === 'trt' ? traitText(race.id, s.val) : k === 'var' ? varText(VARIANTS[race.id][s.val]) : k === 'pow' ? FX_TEXT[POWERS[s.val].fx] : k === 'wpn' ? WEAPONS[s.val].fx?.t : src?.[s.val].t, d = el('div'), b = el('i'); d.append(el('b', '', s.label)); if (t) d.append(el('small', '', t)); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', s.g === (k === 'race' ? 6 : BEST) ? TCOL[6] : k === 'race' ? TCOL[Math.max(1, s.g)] : s.g === 7 ? '#d9a8ff' : w[3]); li.append(d, el('strong', '', pct(s.p)), b); return li; })); $('oList').scrollTop = 0;
 }
-oW.onchange = oV.onchange = oT.onchange = () => fillOdds(); oR.onchange = () => { fillVars(); fillOdds(); }; $('oClose').onclick = () => dlg.close(); dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+oW.onchange = oV.onchange = oT.onchange = oG.onchange = () => fillOdds(); oR.onchange = () => { fillVars(); fillOdds(); }; $('oClose').onclick = () => dlg.close(); dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 function build() { // paint the turning disc once; every frame after that only rotates it
   const n = $('stage').clientWidth, dpr = Math.min(2, devicePixelRatio || 1); if (!n) return; const px = Math.round(n * dpr); cv.width = cv.height = px; fx.width = fx.height = Math.round(px * 1.5);
   disc = el('canvas'); disc.width = disc.height = px; const x = disc.getContext('2d'), r = px / 2 * .9; x.translate(px / 2, px / 2); const stars = [];
@@ -145,10 +151,11 @@ function spin() {
 }
 function settle() {
   const { i, to } = spinning, s = sl[i]; rot = to; spinning = null; won = i; kick = 0;
-  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'var' || key === 'trt' || key === 'wpn' || key === 'abs' || key === 'frc' ? s.val : gradeToValue(s.g);
+  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'var' || key === 'trt' || key === 'enc' || key === 'enc2' || key === 'wpn' || key === 'abs' || key === 'frc' ? s.val : gradeToValue(s.g);
   D.i++; S.draft = D; save(); const race = raceFor(D), chance = `${pct(s.p)} chance`;
   $('plaque').textContent = s.label; $('plaque').className = 'won';
   $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'The abyss itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await, and the best slice of every wheel is now 10%.'][race.t]}`
+    : key === 'enc' || key === 'enc2' ? `${chance}. ${ENCHANTS[s.val].t}.`
     : key === 'trt' ? `${chance}. ${giftOf(D) ? `You gain ${giftOf(D).name}. ${giftOf(D).t}` : traitText(D.race, s.val)}.`
     : key === 'var' ? `${chance}. ${race.v.own ? `You gain ${race.v.own.name}, a move of your own. ${race.v.own.t}` : varText(race.v)}.`
     : key === 'abs' ? `${chance}. ${s.g ? 'Something answers. One more wheel will name it.' : 'Nothing answers. You walk on alone.'}` : key === 'frc' ? `${chance}. ${FORCES[s.val].t}.`
@@ -190,7 +197,7 @@ function crown() {
   if (!c) return begin(true); S.champs.push(c); S.cur = c.id; keep(c); harp(6, 262); portrait(c, true);
 }
 const rivalFor = c => S.champs.filter(x => x !== c).at(-1) || GATEKEEPER;
-const statRows = c => { const dl = el('dl'); for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) { const d = el('div'); d.innerHTML = icon(k); const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, c[k]) + '%'; b.append(i); d.append(el('dt', '', W[k][0].replace('Fighting skill', 'Skill').replace('Power mastery', 'Mastery')), el('dd', '', STATS[k][gradeOf(c[k])]), el('dd', '', c[k]), b); dl.append(d); } const T = TRAITS[c.race], add = (k, t, v) => { const d = el('div'); d.innerHTML = icon(k); d.append(el('dt', '', t), el('dd', '', v)); dl.append(d); }; if (T.list[c.trt]) { add(T.kind, T.title, T.list[c.trt]); } const Gf = giftOf(c), O = ownOf(c); if (Gf) { add(T.kind, 'Gift', Gf.name); dl.lastChild.append(el('dd', 'wfx', Gf.t)); } if (O) { add('var', 'Own move', O.name); dl.lastChild.append(el('dd', 'wfx', O.t)); } add('wpn', 'Weapon', WEAPONS[c.wpn].name); if (WEAPONS[c.wpn].fx) { const e = el('dd', 'wfx', WEAPONS[c.wpn].fx.t); dl.lastChild.append(e); } add('pow', c.pow.length > 1 ? 'Powers' : 'Power', c.pow.map(i => POWERS[i].name).join(' and ')); if (c.abs) { add('frc', 'Abyss', `${FORCES[c.frc].name}, ${ABYSS[c.abs].toLowerCase()}`); dl.lastChild.append(el('dd', 'wfx', FORCES[c.frc].t)); } return dl; };
+const statRows = c => { const dl = el('dl'); for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) { const d = el('div'); d.innerHTML = icon(k); const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, c[k]) + '%'; b.append(i); d.append(el('dt', '', W[k][0].replace('Fighting skill', 'Skill').replace('Power mastery', 'Mastery')), el('dd', '', STATS[k][gradeOf(c[k])]), el('dd', '', c[k]), b); dl.append(d); } const T = TRAITS[c.race], add = (k, t, v) => { const d = el('div'); d.innerHTML = icon(k); d.append(el('dt', '', t), el('dd', '', v)); dl.append(d); }; if (T.list[c.trt]) { add(T.kind, T.title, T.list[c.trt]); } const Gf = giftOf(c), O = ownOf(c); if (Gf) { add(T.kind, 'Gift', Gf.name); dl.lastChild.append(el('dd', 'wfx', Gf.t)); } if (O) { add('var', 'Own move', O.name); dl.lastChild.append(el('dd', 'wfx', O.t)); } add('wpn', 'Weapon', WEAPONS[c.wpn].name); if (WEAPONS[c.wpn].fx) { const e = el('dd', 'wfx', WEAPONS[c.wpn].fx.t); dl.lastChild.append(e); } for (const e of [c.enc, c.enc2]) if (e) { add('enc', 'Enchantment', ENCHANTS[e].name); dl.lastChild.append(el('dd', 'wfx', ENCHANTS[e].t)); } add('pow', c.pow.length > 1 ? 'Powers' : 'Power', c.pow.map(i => POWERS[i].name).join(' and ')); if (c.abs) { add('frc', 'Abyss', `${FORCES[c.frc].name}, ${ABYSS[c.abs].toLowerCase()}`); dl.lastChild.append(el('dd', 'wfx', FORCES[c.frc].t)); } return dl; };
 function portrait(c, fresh) {
   show('crown'); const box = $('crown'), r = raceFor(c), th = el('div', 'throne'), m = el('div', 'marble'), rival = rivalFor(c); th.append(sprite(c));
   const name = el('input'); name.id = 'champName'; name.value = c.name; name.maxLength = 24; name.setAttribute('aria-label', 'Champion name'); const go = btn('', () => fight(c, rivalFor(c)), 'gold'); go.textContent = `Fight ${rival.name}`;
@@ -203,6 +210,7 @@ function portrait(c, fresh) {
 // ---------- hall ----------
 // The hall's order is only how it is shown: the saved list itself stays oldest to newest
 const SORTS = { new: ['Newest', (a, b) => b.at - a.at], old: ['Oldest', (a, b) => a.at - b.at], strong: ['Strongest', (a, b) => powerLevel(b) - powerLevel(a)], weak: ['Weakest', (a, b) => powerLevel(a) - powerLevel(b)] };
+const runes = c => [c.enc, c.enc2].filter(Boolean).map(e => ENCHANTS[e].name).join(' and ') || 'no enchantment took hold';
 function hall() {
   show('hall'); const cur = me(), box = $('hall'), cards = el('div', 'cards');
   const card = c => {
@@ -214,7 +222,9 @@ function hall() {
   const sort = el('div', 'row sort'); sort.setAttribute('role', 'group'); sort.setAttribute('aria-label', 'Sort champions'); sort.hidden = S.champs.length < 2;
   sort.append(el('span', '', 'Sort by'), ...Object.keys(SORTS).map(k => { const b = btn(SORTS[k][0], () => { S.sort = k; save(); hall(); $('hall').querySelector('.sort [aria-pressed=true]').focus({ preventScroll: true }); }); b.setAttribute('aria-pressed', k === by); return b; }));
   const row = el('div', 'row'); row.append(btn(cleanDraft(S.draft) ? 'Continue your spin' : 'Spin a new character', () => { begin(); scrollTo(0, 0); }, 'gold'));
-  box.replaceChildren(el('h2', '', 'Hall of champions'), el('p', '', cur ? `You are playing as ${cur.name}. Pick anyone here to challenge.` : 'Nobody has been crowned yet. Spin a character and they will stand here.'), row, sort, cards);
+  const told = S.news.map(byId).filter(Boolean), news = el('div', 'marble news'); news.hidden = !told.length;
+  if (told.length) { const ul = el('ul'); ul.append(...told.map(c => { const li = el('li'); li.append(el('b', '', c.name), ` ${WEAPONS[c.wpn].name}: `, el('span', '', runes(c))); return li; })); news.append(el('h3', '', 'The enchanting wheel has spun for your champions'), ul, btn('Got it', () => { S.news = []; save(); hall(); })); }
+  box.replaceChildren(el('h2', '', 'Hall of champions'), el('p', '', cur ? `You are playing as ${cur.name}. Pick anyone here to challenge.` : 'Nobody has been crowned yet. Spin a character and they will stand here.'), row, news, sort, cards);
 }
 
 // ---------- arena ----------
@@ -229,7 +239,7 @@ const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width =
 function moves(G) {
   if (G.cup) return;
   const f = G.f[0], c = f.c, mk = (t, s, m, off, cls) => { const b = btn(t, () => { if (!G.busy) go(G, m); }, cls); b.append(el('small', '', s)); b.disabled = G.busy || off; return b; };
-  G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name + (WEAPONS[c.wpn].fx ? '. ' + WEAPONS[c.wpn].fx.t : ''), 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), ...(c.abs ? [mk(FORCES[c.frc].name, f.fcd ? `Wakes in ${f.fcd} turn${f.fcd > 1 ? 's' : ''}` : FORCES[c.frc].t, 'abyss', f.fcd > 0, 'force')] : []), ...(ownOf(c) ? [mk(ownOf(c).name, f.vcd ? `Ready in ${f.vcd} turn${f.vcd > 1 ? 's' : ''}` : ownOf(c).t, 'own', f.vcd > 0, 'force')] : []), mk('Guard', f.gcd ? 'Ready in 1 turn' : 'Halve the next blows, recover', 'guard', f.gcd > 0));
+  G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name + [c.enc, c.enc2].map(e => e ? `, ${ENCHANTS[e].name}` : '').join('') + (WEAPONS[c.wpn].fx ? '. ' + WEAPONS[c.wpn].fx.t : ''), 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), ...(c.abs ? [mk(FORCES[c.frc].name, f.fcd ? `Wakes in ${f.fcd} turn${f.fcd > 1 ? 's' : ''}` : FORCES[c.frc].t, 'abyss', f.fcd > 0, 'force')] : []), ...(ownOf(c) ? [mk(ownOf(c).name, f.vcd ? `Ready in ${f.vcd} turn${f.vcd > 1 ? 's' : ''}` : ownOf(c).t, 'own', f.vcd > 0, 'force')] : []), mk('Guard', f.gcd ? 'Ready in 1 turn' : 'Halve the next blows, recover', 'guard', f.gcd > 0));
 }
 function autoBar(G) { // auto plays the best move for both sides; it can be switched at any moment and is remembered
   const a = btn(S.auto ? 'Auto fight is on' : 'Auto fight', () => { wake(); S.auto = !S.auto; save(); autoBar(G); if (S.auto && !G.busy) go(G, bestMove(G.f[0], G.f[1])); }), s = btn(S.fast ? 'Speed: fast' : 'Speed: normal', () => { S.fast = !S.fast; save(); autoBar(G); });

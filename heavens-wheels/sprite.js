@@ -140,7 +140,8 @@ function pixels(c) {
   if (k.halo === 1 || k.halo === 2) raw(() => { for (const [q, y] of k.halo === 2 ? [[8, 11], [5, 14]] : [[7, 11]]) for (let i = 0; i < 40; i++) { const a = i * Math.PI / 20; put(CX + Math.cos(a) * q, hy - y + Math.sin(a) * 1.8, Math.sin(a) > 0 ? '#ffc93a' : '#fff0a8'); } });
   if (k.crown || arm > 5 && !k.halo && !k.horns && !k.ears && !k.hat && !k.cap && !k.hood && !k.helm && !k.leaf && !k.snakes && !k.dome && k.hair !== 'spiky' && !k.antenna) part(() => { R(CX - 6, hy - 7, 13, 3, '#ffd45a'); for (const x of [-6, -1, 4]) R(CX + x, hy - 10, 2, 3, '#ffd45a'); });
 
-  // --- weapon, in the right hand
+  // --- weapon, in the right hand, wrapped in the light of its enchantment
+  const bare = main.slice();
   const { k: w, a: A } = WEAPONS[c.wpn], hx = Math.min(SW - 10, hand.x + 2), y = hand.y, wood = '#8a5a34', steel = '#dfe6f0', gold = '#ffd45a';
   const blade = (len, wd, col, ln, gd = gold) => { part(() => { L(hx, y - 2, hx, y - len, col, wd); put(hx, y - len - wd / 2, col); }, ln); part(() => { R(hx - 3, y - 3, 7, 2, gd); R(hx, y - 1, 1, 4, wood); }); };
   const pole = (len, col = wood) => part(() => L(hx, y + 7, hx, y - len, col, 2));
@@ -171,6 +172,7 @@ function pixels(c) {
     lance() { pole(12, gold); part(() => poly([[hx - 3, y - 11], [hx + 1, y - 38], [hx + 5, y - 11]], '#fff6d0'), '#c98a1a'); part(() => R(hx - 4, y - 11, 10, 3, gold)); },
     godslayer() { blade(29, 5, '#2c2440', '#ff4a7a'); raw(() => { L(hx, y - 6, hx, y - 27, '#ff7aa8'); }); part(() => { poly([[hx - 7, y - 7], [hx, y - 3], [hx + 8, y - 7], [hx + 5, y - 1], [hx - 4, y - 1]], gold); }); }
   })[w]();
+  if (c.enc || c.enc2) { const E = ENCHANTS[c.enc || c.enc2], E2 = c.enc && c.enc2 ? ENCHANTS[c.enc2] : E, at = []; for (let i = 0; i < main.length; i++) if (!main[i] && [1, -1, SW, -SW].some(d => main[i + d] && main[i + d] !== bare[i + d])) at.push(i); at.forEach((i, n) => { const e = n % 4 > 1 ? E2 : E; if (e.g > 4 || n % 2) main[i] = e.g > 6 && n % 4 === 0 ? '#ffffff' : e.c; }); }
   part(() => { L(lx + tw, top + 3, hand.x, hand.y, arm > 3 && !k.skull ? mixc(metal, skin, .3) : skin, aw); O(hand.x, hand.y + 1, 2, 2, skin); });
   if (w === 'gauntlet') raw(() => ['#a03ae0', '#2f7cf0', '#e0303a', '#ff8a2a', '#3fd05a'].forEach((q, i) => R(hx - 3 + i % 3 * 3, y - 4 + (i / 3 | 0) * 3, 2, 2, q)));
   if (arm > 2) both(s => part(() => O(CX + s * (tw / 2 + 1), top + 2, 3 + (arm > 5), 2.6, metal)));
@@ -185,7 +187,7 @@ function pixels(c) {
 const cache = new Map();
 // Returns a <canvas> with the champion on it; CSS decides how big it looks
 function sprite(c, cls = '') {
-  const key = [c.race, c.var, c.trt, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
+  const key = [c.race, c.var, c.trt, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.enc, c.enc2, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
   const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = SW; cv.height = SH; cv.className = 'sprite ' + cls; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${c.name}, ${raceFor(c).name}`);
   px.forEach((p, i) => { if (p) { x.fillStyle = p; x.fillRect(i % SW, i / SW | 0, 1, 1); } }); return cv;
 }

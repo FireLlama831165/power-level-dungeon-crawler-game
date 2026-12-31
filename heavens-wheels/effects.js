@@ -30,7 +30,7 @@ function rimTendrils(x, t, k) {
 }
 // ---------- landing on something strong ----------
 // lvl 1-4 by rarity. Particles take the wheel's own shape. s: seconds since landing, R: wheel radius in pixels.
-const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, var: STAR, age: STAR, size: ROCK[0], mark: FEATHER, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
+const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, var: STAR, age: STAR, size: ROCK[0], mark: FEATHER, enc: STAR, enc2: STAR, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
 const makeBurst = (lvl, key, c) => ({ lvl, key, c, s: 0, z: [], zAt: 0, p: Array.from({ length: 14 + lvl * 22 }, () => ({ a: rnd(TAU), v: rnd(.5, 1.2 + lvl * .45), r: rnd(TAU), w: rnd(-5, 5), k: rnd(.7, 1.5) * (1 + lvl * .12), d: rnd(0, lvl * .25), pale: Math.random() < .35 })) });
 function drawBurst(x, B, cx, cy, R, W, H, holes) {
   const { lvl, s, c } = B, T = BURST_TIME[lvl], q = s / T, ease = 1 - (1 - Math.min(1, s / .9)) ** 3, fade = Math.min(1, (1 - q) * 2.5), full = new Path2D(); full.rect(0, 0, W, H); full.arc(cx, cy, R, 0, TAU, true); full.closePath(); for (const h of holes) full.rect(h.left, h.top, h.width, h.height);
@@ -48,6 +48,11 @@ function drawBurst(x, B, cx, cy, R, W, H, holes) {
   x.restore(); x.globalAlpha = 1;
 }
 const FXS = {
+  enc(x, t, k, P, dt) { // a turning spell circle, with motes of every enchantment drawn in to the blade
+    const HUE = ['#5ab8ff', '#c06aff', '#ff6a2a', '#9aff4a', '#8affea', '#ff4a6a', '#fff6c0'];
+    for (const [r, n, s, q] of [[1.16, 7, .22, 3], [1.4, 9, -.14, 4]]) { const a0 = t * s * (1 + k * 5), p = i => [Math.cos(a0 + i * q / n * TAU) * r, Math.sin(a0 + i * q / n * TAU) * r]; x.strokeStyle = '#5ab8ff'; x.globalAlpha = .35 + k * .3; x.lineWidth = .009; x.beginPath(); for (let i = 0; i <= n; i++) x.lineTo(...p(i)); x.stroke(); x.beginPath(); x.arc(0, 0, r, 0, TAU); x.stroke(); x.globalAlpha = 1; for (let i = 0; i < n; i++) { const [u, v] = p(i), f = .5 + .5 * Math.sin(t * 2.4 + i * 1.9); x.fillStyle = HUE[i % 7]; x.save(); x.translate(u, v); x.rotate(t + i); x.scale(.011 + f * .008, .011 + f * .008); x.fill(STAR); x.restore(); } }
+    drift(P, 34 + Math.round(k * 40), () => ({ a: rnd(TAU), r: rnd(1.35, 1.5), c: HUE[Math.random() * 7 | 0], l: 5 }), (p, d) => { p.r -= d * (.09 + k * .5); p.a += d * (.35 + k); if (p.r < 1.02) p.l = 0; }, dt); for (const p of P) { x.fillStyle = p.c; x.beginPath(); x.arc(Math.cos(p.a) * p.r, Math.sin(p.a) * p.r, .011, 0, TAU); x.fill(); }
+  },
   age(x, t, k, P, dt) { // a great clock around the wheel: ticks, two sweeping hands and falling sand
     x.strokeStyle = '#ffc05a'; for (let i = 0; i < 60; i++) { const a = i / 60 * TAU, big = i % 5 === 0; x.globalAlpha = big ? .95 : .45; x.lineWidth = big ? .022 : .009; x.beginPath(); x.moveTo(Math.cos(a) * 1.12, Math.sin(a) * 1.12); x.lineTo(Math.cos(a) * (big ? 1.23 : 1.17), Math.sin(a) * (big ? 1.23 : 1.17)); x.stroke(); }
     for (const [r, s, w, c] of [[1.3, .9 + k * 9, .03, '#fff0c0'], [1.4, .12 + k * 1.4, .045, '#ff9a3a']]) { const a = t * s - TAU / 4; x.strokeStyle = c; x.lineCap = 'round'; for (let j = 0; j < 14; j++) { x.globalAlpha = (1 - j / 14) ** 2; x.lineWidth = w * (1 - j / 18); x.beginPath(); x.arc(0, 0, r, a - (j + 1) * .06, a - j * .06); x.stroke(); } x.globalAlpha = 1; x.fillStyle = c; x.beginPath(); x.arc(Math.cos(a) * r, Math.sin(a) * r, w * .9, 0, TAU); x.fill(); }
@@ -116,3 +121,4 @@ const FXS = {
     pts.forEach(([a, b], i) => { x.save(); x.translate(a, b); const s = (.0035 + (i % 5) * .0014) * (1 + .3 * Math.sin(t * 3 + i)); x.scale(s, s); x.fillStyle = i % 4 ? '#fff' : '#c79aff'; x.fill(STAR); x.restore(); });
   }
 };
+FXS.enc2 = FXS.enc;
