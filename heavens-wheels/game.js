@@ -64,10 +64,13 @@ function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], se
 function setWheel() {
   const race = raceOf(D.race), st = stepsOf(); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
   show('spin', key); const second = key === 'pow' && D.pow.length; $('wName').textContent = second ? 'Second power' : W[key][0];
-  $('note').textContent = second ? `${aRace(race).replace(/^./, c => c.toUpperCase())} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); buttons(); sides(); build();
+  $('note').textContent = second ? `${aRace(race).replace(/^./, c => c.toUpperCase())} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); quitBar(false); sides(); build();
 }
 const label = () => { $('bSpin').textContent = won === null ? spinning ? 'Hurry it along' : 'Spin the wheel' : D.i >= stepsOf().length ? 'Meet your champion' : `On to ${(W[stepsOf()[D.i]][0]).toLowerCase()}`; };
-const buttons = label;
+// Cancel run: asks once, in place, then throws the unfinished character away. Saved champions are never touched.
+function quitBar(ask) { const had = document.activeElement; $('quit').hidden = !D.i && !spinning; $('quitAsk').hidden = $('bKeep').hidden = !ask; $('bQuit').textContent = ask ? 'Scrap it' : 'Cancel run'; $('bQuit').classList.toggle('danger', !!ask); if (had === $('bKeep') && !ask) $('bQuit').focus(); }
+$('bQuit').onclick = () => { if ($('bKeep').hidden) return quitBar(true); spinning = burst = null; S.draft = null; save(); begin(true); $('bSpin').focus({ preventScroll: true }); };
+$('bKeep').onclick = () => quitBar(false);
 const colour = s => s.g === BEST ? TCOL[6] : key === 'race' ? TCOL[s.g] : s.g === 7 ? '#d9a8ff' : mixc('#1c122e', W[key][3], .08 + s.g * .13);
 function sides() {
   const race = raceOf(D.race), st = stepsOf(), ol = $('ledger').querySelector('ol'); let pn = 0;
@@ -122,14 +125,14 @@ const strong = s => Math.max(0, s.g - (key === 'race' ? 2 : 4)); // 0 for ordina
 const bu = $('burst'), Z = bu.getContext('2d'); let buOn = false;
 function showBurst(dt) {
   if (!burst) { if (buOn) { Z.clearRect(0, 0, bu.width, bu.height); buOn = false; } return; } if (bu.width !== innerWidth || bu.height !== innerHeight) { bu.width = innerWidth; bu.height = innerHeight; }
-  Z.clearRect(0, 0, bu.width, bu.height); buOn = true; burst.s += dt; if (burst.s >= BURST_TIME[burst.lvl]) { burst = null; return; } const r = $('stage').getBoundingClientRect(); drawBurst(Z, burst, r.left + r.width / 2, r.top + r.height / 2, r.width * .487, bu.width, bu.height, [$('plaque'), $('bSpin')].map(e => e.getBoundingClientRect()));
+  Z.clearRect(0, 0, bu.width, bu.height); buOn = true; burst.s += dt; if (burst.s >= BURST_TIME[burst.lvl]) { burst = null; return; } const r = $('stage').getBoundingClientRect(); drawBurst(Z, burst, r.left + r.width / 2, r.top + r.height / 2, r.width * .487, bu.width, bu.height, [$('plaque'), $('bSpin'), $('quit')].map(e => e.getBoundingClientRect()));
 }
 const under = () => { const a = ((-rot % TAU) + TAU) % TAU; let i = sl.findIndex(s => a >= s.a && a < s.a + s.p * TAU); return i < 0 ? sl.length - 1 : i; };
 function spin() {
   wake(); if (spinning) { spinning.rush = true; return; }
   if (won !== null) { if (D.i >= stepsOf().length) crown(); else setWheel(); return; }
   const i = pick(sl), s = sl[i], aim = s.a + s.p * TAU * rnd(.08, .92), base = ((-aim - rot) % TAU + TAU) % TAU;
-  spinning = { i, from: rot, to: rot + base + TAU * (calm ? 0 : 7), t: 0, ms: calm ? 500 : 5600 }; $('plaque').className = ''; $('note').textContent = 'The abyss is deciding.'; label();
+  spinning = { i, from: rot, to: rot + base + TAU * (calm ? 0 : 7), t: 0, ms: calm ? 500 : 5600 }; $('plaque').className = ''; $('note').textContent = 'The abyss is deciding.'; label(); quitBar(!$('bKeep').hidden);
 }
 function settle() {
   const { i, to } = spinning, s = sl[i]; rot = to; spinning = null; won = i; kick = 0;
