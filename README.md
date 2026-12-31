@@ -3,9 +3,9 @@
 Two browser games. Neither needs a build step: open the HTML file.
 
 - `index.html`: **Depths of Might**, a power-number dungeon crawler.
-- `heavens-wheels/index.html`: **Heaven's Wheels**. Spin wheels for race, strength, speed, durability, fighting skill, weapon, powers and mastery. Each finished character gets a pixel sprite, joins the hall of champions and can be fought by later ones.
+- `heavens-wheels/index.html`: **Wheels of the Abyss**. Spin wheels for race, strength, speed, durability, fighting skill, weapon, powers and mastery. Each finished character gets a pixel sprite, joins the hall of champions and can be fought by later ones.
 
-## Heaven's Wheels
+## Wheels of the Abyss
 
 - `fates.js`: races, weapons, powers, odds and combat. To rebalance, change `TIER_SHARE` (each race's share of the race wheel), `FLOOR` (the thinnest ordinary slice on every other wheel), `BEST_ODDS` (each wheel's single best slice, the same for every race) and `TIER_MU` (how lucky each tier is on the other wheels).
 - `sprite.js`: draws a champion from its results. `effects.js`: the effect around each wheel. `game.js`: screens and saving.
