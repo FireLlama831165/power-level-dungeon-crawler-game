@@ -59,9 +59,10 @@ const save = () => S && store(S.next ? { ...S.next, snd } : { hero: S.hero, f: S
 
 // ---------- sound ----------
 let ac, snd = load()?.snd !== false;
-const wake = () => { try { ac ??= new (window.AudioContext || webkitAudioContext)(); if (ac.state === 'suspended') ac.resume().catch(() => { }); } catch { } };
-const tone = (f, t = 0, d = .12, type = 'triangle', v = .16, to = f) => { if (!snd || !ac) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), s + d); a.gain.setValueAtTime(v, s); a.gain.exponentialRampToValueAtTime(.0008, s + d); o.connect(a).connect(ac.destination); o.start(s); o.stop(s + d); };
-const thud = (v = .3, d = .16, c = 700) => { if (!snd || !ac) return; const n = ac.sampleRate * d | 0, b = ac.createBuffer(1, n, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2; const s = ac.createBufferSource(), q = ac.createBiquadFilter(), w = ac.createGain(); q.type = 'lowpass'; q.frequency.value = c; w.gain.value = v; s.buffer = b; s.connect(q).connect(w).connect(ac.destination); s.start(); };
+const limit = a => { const c = a.createDynamicsCompressor(); c.threshold.value = -10; c.ratio.value = 12; c.attack.value = .002; c.release.value = .12; const v = a.createGain(); v.gain.value = .72; c.connect(v).connect(a.destination); a.bus = c; }; // overlapping blows stay loud without crackling
+const wake = () => { try { if (!ac) { ac = new (window.AudioContext || webkitAudioContext)(); limit(ac); } if (ac.state === 'suspended') ac.resume().catch(() => { }); } catch { } };
+const tone = (f, t = 0, d = .12, type = 'triangle', v = .16, to = f) => { if (!snd || !ac) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), s + d); a.gain.setValueAtTime(v, s); a.gain.exponentialRampToValueAtTime(.0008, s + d); o.connect(a).connect(ac.bus); o.start(s); o.stop(s + d); };
+const thud = (v = .3, d = .16, c = 700) => { if (!snd || !ac) return; const n = ac.sampleRate * d | 0, b = ac.createBuffer(1, n, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2; const s = ac.createBufferSource(), q = ac.createBiquadFilter(), w = ac.createGain(); q.type = 'lowpass'; q.frequency.value = c; w.gain.value = v; s.buffer = b; s.connect(q).connect(w).connect(ac.bus); s.start(); };
 const SFX = {
   step: () => thud(.06, .05, 400), hit: () => { thud(.5, .15, 1800); tone(150, 0, .15, 'square', .1, 60); }, absorb: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, i * .05, .14)),
   gear: () => [392, 523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, i * .07, .3, 'triangle', .15)), key: () => { tone(1200, 0, .1, 'sine'); tone(1600, .08, .2, 'sine'); }, wall: () => { thud(.7, .5, 420); [330, 440, 550].forEach((f, i) => tone(f, .25 + i * .09, .3)); },
@@ -70,7 +71,7 @@ const SFX = {
 
 // ---------- state ----------
 let S = null, L = null, th = TH(1), tile = [], stat = null, busy = false, path = [], goal = null, warned = null, mapMode = false, hintE = null, tweens = [], parts = [], pops = [], shake = 0, shown = 0, fogA = null, now = 0, fight = null;
-const cam = { x: 0, y: 0, z: 50, tz: 50, px: 0, py: 0, free: false }, H = { ox: 0, oy: 0, a: 1, rot: 0, face: 1, walk: 0, sw: 0, up: 0, tilt: 0, sq: 0, z: 0, v: 1, atk: 0, num: 1 };
+const cam = { x: 0, y: 0, z: 50, tz: 50, px: 0, py: 0, free: false }, H = { ox: 0, oy: 0, a: 1, rot: 0, face: 1, walk: 0, sw: 0, up: 0, tilt: 0, sq: 0, z: 0, v: 1, atk: 0, num: 1, spin: 0 };
 let VW = 0, VH = 0, DPR = 1, SP = 160;
 const wait = (ms, fn) => new Promise(r => tweens.push({ t: 0, ms, fn, r }));
 const bit = e => 1 << e.i, taken = e => S.mask & bit(e), openTo = e => (S.mask & e.req) === e.req;
@@ -151,7 +152,7 @@ function start(o) {
   const R = rng(S.seed + 9); L.ents.filter(e => e.kind === 'mon').forEach(e => e.art = th.mons[Math.floor(R() * th.mons.length)]);
   if (S.x == null) { S.x = L.rooms[0].x; S.y = L.rooms[0].y; }
   if (S.hero === 'rogue') L.secrets.forEach(s => S.seen.add(s.room));
-  carve(); fogA = null; reveal(true); paint(); path = []; goal = warned = hintE = fight = null; busy = false; tweens = []; parts = []; pops = []; shown = S.p; FX.length = 0; Object.assign(H, REST, { a: 1, rot: 0 }); setMap(false); cam.free = false; follow(1); if (!S.mask) say(th.lore, 4500);
+  carve(); fogA = null; reveal(true); paint(); path = []; goal = warned = hintE = fight = null; busy = false; tweens = []; parts = []; pops = []; shown = S.p; FX.length = 0; reset(); Object.assign(H, REST, { a: 1, rot: 0 }); setMap(false); cam.free = false; follow(1); if (!S.mask) say(th.lore, 4500);
   $('title').hidden = true; $('hud').hidden = false; $('sheet').hidden = true;
   const f = $('face').getContext('2d'); f.clearRect(0, 0, 156, 156); f.drawImage(bossSprite(th.boss, 126), 0, 0, 156, 156); hud(); save();
 }
@@ -225,11 +226,11 @@ async function fall(n, why) {
 }
 async function boss() {
   if (S.p <= L.boss.n && warned !== L.boss) { warned = L.boss; SFX.no(); return say(`${th.bname} is stronger than you. Tap again to fight anyway.`); }
-  warned = null; snap(); const b = L.boss; fight = { t: 0, by: 0, flash: 0, a: 1 }; SFX.roar(); shake = 16; await wait(850, t => fight.t = t);
+  warned = null; snap(); const b = L.boss; fight = { t: 0, by: 0, flash: 0, a: 1 }; cry(); shake = 16; await wait(850, t => fight.t = t);
   if (b.x !== S.x) H.face = Math.sign(b.x - S.x);
-  for (let i = 0; i < 3; i++) { await strike(b.x + .5, 3, 1, i); fight.flash = 1; const rest = recover(220); await wait(210, t => { fight.flash = 1 - t; }); await rest; fight.flash = 0; }
-  if (S.p <= b.n) { SFX.roar(); await fall(b.n, `${th.bname} was stronger.`); fight = null; return; }
-  SFX.roar(); await wait(900, t => { fight.a = 1 - t; if (Math.random() < .5) burst(b.x + Math.random() * 3 - 1, 1.5 + Math.random() * 3, th.li, 5, 5); shake = 8; });
+  for (let i = 0; i < 3; i++) { await strike(b.x + .5, 3, 1, i); fight.flash = 1; const rest = recover(220); await wait(210, t => { fight.flash = 1 - t; }); await rest; fight.flash = 0; if (i === 0) await rage(); }
+  if (S.p <= b.n) { await rage(1); await fall(b.n, `${th.bname} was stronger.`); fight = null; return; }
+  fight.a = .999; await die(); // the boss's number goes out as it falls
   S.won = true; const add = absorb(S.hero, b.n); orbs(b.x + .5, 3, '#46d6bd', 36); S.p += add; pop('+' + fmt(add), S.x + .5, S.y - .6, '#7ff0da', 1.6); SFX.win(); hud(); await wait(1300); fight = null;
   const f = S.f, best = Math.max(S.best || 0, f), last = f % FLOORS.length === 0, p0 = f % 100 ? S.p : 10; // every second time round, start small again so the numbers never overflow
   // save the next floor straight away, so closing the page here loses nothing
@@ -239,7 +240,7 @@ async function boss() {
   S.next = { hero: S.hero, f: f + 1, p0, p: p0, seed: Math.random() * 1e9 | 0, mask: 0, x: null, y: null, w: S.w, a: S.a, seen: [], open: [], hist: [], rew: S.hero === 'rogue' ? 5 : 3, ora: 1, best, snd };
 }
 function rewind() {
-  if (!S.rew || !S.hist.length || (busy && $('sheet').hidden && H.rot === 0)) return; const h = S.hist.pop(); Object.assign(S, h); S.rew--; FX.length = 0; Object.assign(H, REST, { rot: 0, a: 1 }); path = []; goal = warned = hintE = fight = null; SFX.rew(); burst(S.x + .5, S.y + .4, '#46d6bd', 24); hud(); save(); say('Time turns back one step.', 1500);
+  if (!S.rew || !S.hist.length || (busy && $('sheet').hidden && H.rot === 0)) return; const h = S.hist.pop(); Object.assign(S, h); S.rew--; FX.length = 0; reset(); Object.assign(H, REST, { rot: 0, a: 1 }); path = []; goal = warned = hintE = fight = null; SFX.rew(); burst(S.x + .5, S.y + .4, '#46d6bd', 24); hud(); save(); say('Time turns back one step.', 1500);
 }
 function oracle() {
   if (busy || !S.ora) return; const r = solve(L, S.hero, S.mask, S.p); S.ora--; hud(); save();
@@ -352,8 +353,8 @@ function draw(dt) {
   const put = (im, x, y, w, sq = 0, o = {}) => { X.save(); X.globalAlpha = o.a ?? 1; X.translate(sx(x), sy(y)); if (!o.nosh) { for (const [k, a] of [[.42, .13], [.34, .16], [.24, .2]]) { X.fillStyle = `rgba(20,4,16,${a})`; X.beginPath(); X.ellipse(0, -z * .02, z * w * k, z * w * k * .3, 0, 0, 7); X.fill(); } } if (o.z) X.translate(0, -z * o.z); if (o.rot) X.rotate(o.rot); X.scale((o.face || 1) * (1 - sq), 1 + sq); if (im.layers) { const k = z * w * 1.24 / im.w; X.translate(-z * w * .62, -z * w * 1.12); X.scale(k, k); drawRig(X, im, calm ? 0 : now / 1000 + (o.ph || 0), o.amp || 1, o); } else X.drawImage(im, -z * w * .62, -z * w * 1.12, z * w * 1.24, z * w * 1.24); X.restore(); };
   const list = [];
   if (S.seen.has('boss') && !S.won && sy(5.5) > 0) list.push([4.5, () => { const f = fight; const w = 3.1, r = bossRig(th.boss, SP * 3 | 0), t = calm ? 0 : now / 1000, br = calm ? 0 : Math.sin(t * 1.75) * .012, k = z * w * 1.24 / r.w * (f ? 1 + Math.sin(f.t * Math.PI) * .12 : 1);
-    X.save(); X.globalAlpha = f ? f.a : 1; X.translate(sx(L.boss.x + .5 + (f?.flash ? (Math.random() - .5) * .2 : 0)), sy(4.75)); const q = X.createRadialGradient(0, 0, 0, 0, 0, z * 1.35); q.addColorStop(0, 'rgba(20,4,16,.6)'); q.addColorStop(1, 'rgba(20,4,16,0)'); X.save(); X.scale(1, .3); X.fillStyle = q; X.fillRect(-z * 1.4, -z * 1.4, z * 2.8, z * 2.8); X.restore();
-    X.scale(k * (1 - br * .5), k * (1 + br)); X.translate(-r.w / 2, -r.w * .903); drawRig(X, r, t, f ? 2 : 1); X.restore(); }]);
+    X.save(); X.globalAlpha = (f ? f.a : 1) * B.a; X.translate(sx(L.boss.x + .5 + B.x + (f?.flash && !calm ? (Math.random() - .5) * .2 : 0)), sy(4.75 + B.y)); const q = X.createRadialGradient(0, 0, 0, 0, 0, z * 1.35); q.addColorStop(0, 'rgba(20,4,16,.6)'); q.addColorStop(1, 'rgba(20,4,16,0)'); X.save(); X.scale(1, .3); X.fillStyle = q; X.fillRect(-z * 1.4, -z * 1.4, z * 2.8, z * 2.8); X.restore();
+    X.translate(0, -z * B.z); if (B.r) { X.translate(0, -z * 1.5); X.rotate(B.r); X.translate(0, z * 1.5); } X.scale(k * (1 - br * .5 + B.sx), k * (1 + br + B.sy)); X.translate(-r.w / 2, -r.w * .903); drawRig(X, r, t, f ? 2 : 1, f ? { act: bossAct() } : {}); X.restore(); }]);
   for (const e of L.ents) if (!taken(e) && lit(e.x, e.y)) list.push([e.y, () => {
     const x = e.x + .5, y = e.y + .9;
     if (e.kind === 'mon') { const hov = !calm && ['ghost', 'bat', 'wisp', 'gazer'].includes(e.art[0]) ? .07 + Math.sin(now / 420 + e.i * 1.7) * .05 : 0; put(monRig(e.art[0], e.art[1], SP), x, y - hov, 1.02 * (1 - (e.die || 0) * .5), bob(e.i) * .4, { amp: 1.7, ph: e.i * 1.7, a: 1 - (e.die || 0), rot: (e.die || 0) * .9 }); }
@@ -361,7 +362,7 @@ function draw(dt) {
     else if (e.kind === 'key') put(itemSprite('key', '', SP), x, y - .08 + bob(e.i) * 2, .7);
     else { put(itemSprite('plinth', '', SP), x, y + .08, .82); put(itemSprite(e.slot === 'armor' ? 'armor' : 'weapon_' + S.hero, TIER[tier(e.m)], SP), x, y - .3 + bob(e.i) * 2, .72, 0, { nosh: 1 }); }
   }]);
-  const hx = S.x + .5 + H.ox, hy = S.y + .9 + H.oy, mv = !H.atk && (path.length || H.ox || H.oy); H.walk += ((mv && !calm && !H.sw ? 1 : 0) - H.walk) * Math.min(1, dt / 70); list.push([S.y + H.oy + .01, () => put(heroRig(S.hero, S.w, S.a, SP), hx, hy - (mv && !calm ? Math.abs(Math.sin(now / 55)) * .07 : 0), 1.12, (mv ? 0 : bob(9) * .4) + H.sq, { walk: H.walk, swing: H.sw, up: H.up, tilt: H.tilt, z: H.z, face: H.face, a: H.a * H.v, rot: H.rot })]);
+  const hx = S.x + .5 + H.ox, hy = S.y + .9 + H.oy, mv = !H.atk && (path.length || H.ox || H.oy); H.walk += ((mv && !calm && !H.sw ? 1 : 0) - H.walk) * Math.min(1, dt / 70); list.push([S.y + H.oy + .01, () => put(heroRig(S.hero, S.w, S.a, SP), hx, hy - (mv && !calm ? Math.abs(Math.sin(now / 55)) * .07 : 0), 1.12, (mv ? 0 : bob(9) * .4) + H.sq, { walk: H.walk, swing: H.sw, up: H.up, tilt: H.tilt, z: H.z, face: H.face, a: H.a * H.v, rot: H.rot + H.spin })]);
   drawFx(dt, 1); list.sort((a, b) => a[0] - b[0]).forEach(o => o[1]()); drawFx(dt, 0);
   for (const t of L.torch) if (lit(t.x, t.y)) { const x = sx(t.x + .5), y = sy(t.y + .52), f = calm ? 1 : 1 + Math.sin(now / 90 + t.x * 3) * .12, r = z * 1.7 * f, q = X.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, th.li + '66'); q.addColorStop(1, th.li + '00'); X.fillStyle = q; X.fillRect(x - r, y - r, r * 2, r * 2); X.fillStyle = INK; X.fillRect(x - z * .05, y, z * .1, z * .26); X.fillStyle = th.li; X.beginPath(); X.moveTo(x, y - z * .26 * f); X.quadraticCurveTo(x + z * .16, y, x, y + z * .06); X.quadraticCurveTo(x - z * .16, y, x, y - z * .26 * f); X.fill(); X.fillStyle = '#fffbe0'; X.beginPath(); X.ellipse(x, y - z * .02, z * .04, z * .07, 0, 0, 7); X.fill(); }
   fog(dt); X.drawImage(fogC, sx(0), sy(0), L.W * z, L.H * z);
@@ -376,7 +377,7 @@ function draw(dt) {
   H.num += ((H.atk ? 0 : 1) - H.num) * Math.min(1, dt / 60); if (H.a === 1 && H.num > .05) { X.globalAlpha = H.num; badge(fmt(shown), sx(hx), sy(hy - 1.08 - H.z), '#fff6dc', '#2a0d16', 1.12 * bump); X.globalAlpha = 1; } // the hero's number steps aside so it never hides the blow
   pops = pops.filter(p => { p.l -= dt / 1100; if (p.l <= 0) return false; X.globalAlpha = Math.min(1, p.l * 2); X.font = `${Math.max(22, z * .56) * p.z}px "Passion One","Arial Black",sans-serif`; X.textAlign = 'center'; X.lineWidth = 6; X.lineJoin = 'round'; X.strokeStyle = INK; const x = Math.max(70, Math.min(VW - 70, sx(p.x))), y = sy(p.y - (1 - p.l) * 1.3 - .7); X.strokeText(p.s, x, y); X.fillStyle = p.c; X.fillText(p.s, x, y); X.globalAlpha = 1; return true; });
 }
-const { FX, REST, drawFx, strike, recover } = Attacks({ X, cam, H, sx, sy, tone, wait, burst, mix, calm, get S() { return S; }, get th() { return th; }, get SP() { return SP; }, get ac() { return ac; }, get snd() { return snd; }, set shake(v) { shake = v; } });
+const GAME = { X, cam, H, sx, sy, tone, wait, burst, mix, calm, get S() { return S; }, get th() { return th; }, get SP() { return SP; }, get ac() { return ac; }, get snd() { return snd; }, get L() { return L; }, set shake(v) { shake = v; } }, ATK = Attacks(GAME), { FX, REST, drawFx, strike, recover } = ATK, { B, rage, cry, die, act: bossAct, reset } = Wrath(GAME, ATK);
 let last = 0;
 function loop(t) { const dt = Math.min(50, t - last); last = now = t; if (cut) drawCut(dt); else if (!S) { if (!calm) posterFrame(); for (const h in HERO) if (h === pick) pose($('h-' + h).firstChild, heroRig(h, 0, 0, 300)); } else if (S) { if ($('won') && !$('sheet').hidden) pose($('won'), heroRig(S.hero, S.w, S.a, 307)); const q = tweens; tweens = []; for (const w of q) { w.t += dt; const k = Math.min(1, w.t / w.ms); w.fn?.(k); if (k < 1) tweens.push(w); else w.r(); } if (S) { follow(1 - .86 ** (dt / 16)); draw(dt); } } requestAnimationFrame(loop); }
 

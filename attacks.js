@@ -13,7 +13,7 @@ const soft = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t), out = t => 1 - (1
 const hiss = (t, d, type, f0, f1, v, q = 1, swell = 0) => {
   if (!G.snd || !G.ac) return; const n = G.ac.sampleRate * d | 0, b = G.ac.createBuffer(1, n, G.ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = Math.random() * 2 - 1;
   const s = G.ac.createBufferSource(), w = G.ac.createBiquadFilter(), k = G.ac.createGain(), at0 = G.ac.currentTime + t; w.type = type; w.Q.value = q; w.frequency.setValueAtTime(f0, at0); w.frequency.exponentialRampToValueAtTime(f1, at0 + d);
-  k.gain.setValueAtTime(.0008, at0); k.gain.exponentialRampToValueAtTime(v, at0 + (swell ? d * swell : .006)); k.gain.exponentialRampToValueAtTime(.0008, at0 + d); s.buffer = b; s.connect(w).connect(k).connect(G.ac.destination); s.start(at0);
+  k.gain.setValueAtTime(.0008, at0); k.gain.exponentialRampToValueAtTime(v, at0 + (swell ? d * swell : .006)); k.gain.exponentialRampToValueAtTime(.0008, at0 + d); s.buffer = b; s.connect(w).connect(k).connect(G.ac.bus); s.start(at0);
 };
 const blade = (t = 0, p = 1) => { hiss(t, .13, 'bandpass', 5200 * p, 1500, .34, 1.2, .3); for (const f of [2350, 3520, 4710]) tone(f * p, t + .03, .26, 'sine', .035, f * p * .985); };
 const ATK_SFX = {
@@ -101,7 +101,7 @@ const STYLE = {
     for (const k of [-1, 1]) burst(x + k * r * .6, gy, mix(G.th.wf, .4), big ? 12 : 5, big ? 6 : 4); return 14 + (big ? 6 + i * 3 : 0);
   }
 };
-const REST = { ox: 0, oy: 0, sw: 0, up: 0, tilt: 0, sq: 0, z: 0, v: 1, atk: 0 };
+const REST = { ox: 0, oy: 0, sw: 0, up: 0, tilt: 0, sq: 0, z: 0, v: 1, atk: 0, spin: 0 };
 async function strike(x, y, big = 0, i = 0) {
   const [hx, hy] = home(), dx = x - hx, dy = y - hy; H.atk = 1; let k = 7;
   if (calm) { // reduced motion: a short step, the hero's own sound, and one soft flash
@@ -113,5 +113,5 @@ async function recover(ms = 160) {
   const h = { ...H }; if (h.v === 0) { await wait(70); ATK_SFX.rogue.appear(); smoke(G.S.x + .5, G.S.y + .5, .7); H.v = 1; H.sq = -.14; h.sq = -.14; h.ox = h.oy = 0; H.ox = H.oy = 0; }
   await wait(ms, t => { const k = 1 - soft(t); for (const p of ['ox', 'oy', 'up', 'tilt', 'sq', 'z']) H[p] = h[p] * k; }); Object.assign(H, REST);
 }
-return { FX, REST, drawFx, strike, recover, ATK_SFX };
+return { FX, REST, drawFx, strike, recover, ATK_SFX, fx, aura, loop0, spark, ring, stars, slash, smoke, cracks, dust, hiss, hexa, out, soft };
 };

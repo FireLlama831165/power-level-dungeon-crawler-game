@@ -112,7 +112,9 @@ function drawRig(X, r, t, amp = 1, o = {}) {
       if (l.kind === 'weapon') { turn += side * (o.tilt || 0); lift -= (o.up || 0) * 18 * r.u; }
       if (l.kind === 'weapon') turn += side * (.95 * sw * sw - .7 * Math.sin(sw * Math.PI));
       if (l.kind === 'hair' || l.kind === 'tail') turn += Math.sin(step * .5) * .07 * walk;
-      X.translate(l.x, l.y + lift); X.rotate(turn); if (l.kind === 'jelly') { const q = Math.sin(t * 3.2 + l.ph) * .055 * amp; X.scale(1 - q, 1 + q); } X.translate(-l.x, -l.y);
+      let ax = 0, ay = 0, as = 0; // o.act pushes a kind of part on purpose: r turn, x and y shift, s swell, w whip, b snap; a kind can end in L or R for one side
+      if (o.act) for (const q of [o.act[l.kind], o.act[l.kind + (side > 0 ? 'R' : 'L')]]) if (q) { const p = r.w / 248; turn += (q.r || 0) * side + (q.w || 0) * Math.sin(t * 22 + l.ph * 3); ax += (q.x || 0) * side * p; ay += ((q.y || 0) + (q.b || 0) * Math.max(0, Math.sin(t * 20 + l.ph * 3))) * p; as += q.s || 0; }
+      X.translate(l.x + ax, l.y + lift + ay); X.rotate(turn); if (as) X.scale(1 + as, 1 + as); if (l.kind === 'jelly') { const q = Math.sin(t * 3.2 + l.ph) * .055 * amp; X.scale(1 - q, 1 + q); } X.translate(-l.x, -l.y);
     }
     X.drawImage(l.el, l.dx, l.dy); X.restore();
   }
