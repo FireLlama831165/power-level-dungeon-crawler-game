@@ -308,15 +308,10 @@ function heroes() {
   for (const h in HERO) { const b = $('h-' + h); b.firstChild.getContext('2d').drawImage(heroSprite(h, 0, 0, 300), 0, 0); b.onclick = () => { wake(); pick = h; SFX.step(); for (const o in HERO) $('h-' + o).setAttribute('aria-checked', o === h); $('about').textContent = HERO[h].about; armed = false; $('bNew').textContent = 'Enter the dungeon'; }; }
   $('about').textContent = HERO[pick].about;
 }
-function poster() {
-  const c = $('poster'), w = innerWidth, h = innerHeight, d = Math.min(3, devicePixelRatio || 1); c.width = w * d; c.height = h * d; const k = c.getContext('2d'); k.scale(d, d); const m = w / 2, gy = Math.min(h * .72, h - 210);
-  let q = k.createLinearGradient(0, 0, 0, gy); q.addColorStop(0, '#5a1526'); q.addColorStop(1, '#e8643a'); k.fillStyle = q; k.fillRect(0, 0, w, h);
-  k.fillStyle = '#ffd98a'; k.beginPath(); k.arc(m, gy * .52, Math.min(w * .36, gy * .36), 0, 7); k.fill();
-  const hill = (y, a, c, s) => { k.fillStyle = c; k.beginPath(); k.moveTo(0, h); for (let x = 0; x <= w + 20; x += 20) k.lineTo(x, y - Math.abs(Math.sin(x / s + a)) * 60 - Math.sin(x / 31 + a) * 9); k.lineTo(w, h); k.fill(); }; hill(gy * .8, 1, '#b23c36', 90); hill(gy * .92, 2.4, '#7c2230', 130);
-  const z = Math.min(w * 1.02, gy * .86, 560); k.drawImage(bossSprite('dragon', Math.ceil(z * d / 1.24)), m - z / 2, gy - z * .93, z, z);
-  k.fillStyle = '#4a1322'; for (const s of [-1, 1]) { const x = m + s * Math.min(w * .43, 270); k.fillRect(x - 26, gy - z * .5, 52, h); for (let i = -1; i < 2; i++) k.fillRect(x + i * 22 - 8, gy - z * .5 - 16, 16, 20); k.fillStyle = '#ffb35a'; k.beginPath(); k.roundRect(x - 7, gy - z * .36, 14, 26, 7); k.fill(); k.fillStyle = '#4a1322'; }
-  q = k.createLinearGradient(0, gy - z * .3, 0, gy + 30); q.addColorStop(0, '#3a0f1c00'); q.addColorStop(1, '#3a0f1c'); k.fillStyle = q; k.fillRect(0, gy - z * .3, w, h); k.fillStyle = '#3a0f1c'; k.fillRect(0, gy + 28, w, h);
-}
+let PD = 1; // the home screen scene is redrawn every frame, see title.js
+function poster() { const c = $('poster'); PD = Math.min(2, devicePixelRatio || 1); c.width = innerWidth * PD; c.height = innerHeight * PD; posterFrame(); }
+function posterFrame() { const w = innerWidth, h = innerHeight, gy = Math.min(h * .72, h - 210); const wide = h < 520 && w > h * 1.4; // a phone on its side: he stands beside the title
+  LichScene($('poster').getContext('2d'), w, h, PD, now / 1000, wide ? { m: w * .85, gy: h - 14, z: h * .84, still: calm } : { m: w / 2, gy, z: Math.min(w * 1.12, gy * .82, 620), still: calm }); }
 // a hero standing alive in a small canvas: the title choices and the victory card
 const pose = (c, rg) => { const k = c.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, c.width, c.height); k.scale(c.width / rg.w, c.width / rg.w); drawRig(k, rg, calm ? 0 : now / 1000); };
 let armed = false;
@@ -382,7 +377,7 @@ function draw(dt) {
   pops = pops.filter(p => { p.l -= dt / 1100; if (p.l <= 0) return false; X.globalAlpha = Math.min(1, p.l * 2); X.font = `${Math.max(22, z * .56) * p.z}px "Passion One","Arial Black",sans-serif`; X.textAlign = 'center'; X.lineWidth = 6; X.lineJoin = 'round'; X.strokeStyle = INK; const x = Math.max(70, Math.min(VW - 70, sx(p.x))), y = sy(p.y - (1 - p.l) * 1.3 - .7); X.strokeText(p.s, x, y); X.fillStyle = p.c; X.fillText(p.s, x, y); X.globalAlpha = 1; return true; });
 }
 let last = 0;
-function loop(t) { const dt = Math.min(50, t - last); last = now = t; if (cut) drawCut(dt); else if (!S) { for (const h in HERO) if (h === pick) pose($('h-' + h).firstChild, heroRig(h, 0, 0, 300)); } else if (S) { if ($('won') && !$('sheet').hidden) pose($('won'), heroRig(S.hero, S.w, S.a, 307)); const q = tweens; tweens = []; for (const w of q) { w.t += dt; const k = Math.min(1, w.t / w.ms); w.fn?.(k); if (k < 1) tweens.push(w); else w.r(); } if (S) { follow(1 - .86 ** (dt / 16)); draw(dt); } } requestAnimationFrame(loop); }
+function loop(t) { const dt = Math.min(50, t - last); last = now = t; if (cut) drawCut(dt); else if (!S) { if (!calm) posterFrame(); for (const h in HERO) if (h === pick) pose($('h-' + h).firstChild, heroRig(h, 0, 0, 300)); } else if (S) { if ($('won') && !$('sheet').hidden) pose($('won'), heroRig(S.hero, S.w, S.a, 307)); const q = tweens; tweens = []; for (const w of q) { w.t += dt; const k = Math.min(1, w.t / w.ms); w.fn?.(k); if (k < 1) tweens.push(w); else w.r(); } if (S) { follow(1 - .86 ** (dt / 16)); draw(dt); } } requestAnimationFrame(loop); }
 
 size(); title(); requestAnimationFrame(loop);
 document.fonts?.load('20px "Passion One"');
