@@ -1,0 +1,190 @@
+{
+const $ = i => document.getElementById(i), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const el = (tag, cls = '', txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+const btn = (txt, fn, cls = '') => { const b = el('button', cls, txt); b.onclick = fn; return b; };
+const fmt = n => n.toLocaleString('en-US'), pct = p => p * 100 >= 10 ? (p * 100).toFixed(0) + '%' : (p * 100).toFixed(1) + '%';
+// one entry per wheel: name, short name, sky top, sky bottom, slice colour, question, 24x24 icon
+const W = {
+  race: ['Race', '#2f7cc4', '#bfe3fb', '#2f7cc4', 'What are you? The mightiest bloodlines have the thinnest slices.', 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M4 21q0-8 8-8t8 8'],
+  str: ['Strength', '#9c3127', '#f9c89c', '#b8352a', 'How hard do you hit?', 'M2 20L9 5l4 8 3-5 6 12zM9 5l-1 7 3 3-2 5'],
+  spd: ['Speed', '#26368c', '#a4cdff', '#2a62d8', 'How fast are you? Speed dodges blows and steals extra turns.', 'M13 2L5 14h6l-1 8 9-13h-6z'],
+  dur: ['Durability', '#2c6067', '#cbe6de', '#3c7a80', 'How much can you take?', 'M12 2l8 3q1 11-8 17Q3 16 4 5z'],
+  skl: ['Fighting skill', '#8a2c50', '#fad0da', '#b03a6c', 'How well do you fight? Skill lands blows and finds weak points.', 'M4 3l13 13M20 3L7 16M14 19l5-5M10 19l-5-5M18 18l3 3M6 18l-3 3'],
+  wpn: ['Weapon', '#a34a14', '#ffdc96', '#c65f1c', 'What does the forge hand you?', 'M20 3l-1 5-9 9-3-3 9-9zM5 12l7 7M8 16l-5 5'],
+  pow: ['Power', '#54309a', '#e6caf7', '#7440bf', 'Which power answers you?', 'M12 2q7 7 6 13a6 6 0 0 1-12 0q0-4 3-6 0 3 2 3 2-4 1-10'],
+  mas: ['Power mastery', '#161f4f', '#8593da', '#35479e', 'How well do you wield it? Low mastery can fizzle.', 'M12 2l2.500 7H22l-6 4.500 2.300 7.500L12 16.500 5.700 21 8 13.500 2 9h7.500z']
+};
+const TCOL = ['#d9d6e4', '#9fd0a0', '#6aaef0', '#a878e0', '#f0a83a', '#ffe14a'];
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${W[k][5]}"/></svg>`;
+const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
+
+// ---------- save ----------
+const KEY = 'heavens-wheels-1'; let mem = {};
+const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false }; })();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
+const byId = id => S.champs.find(c => c.id === id), me = () => byId(S.cur) || S.champs.at(-1);
+// On claude.ai the hall also lives in the player's private storage, so it follows them between devices. Elsewhere this stays idle.
+let cloud = null, chain = Promise.resolve();
+const push = c => { if (cloud) chain = chain.then(async () => { const { synced, ...d } = c; await cloud.doc(cloud.path + '/' + c.id).set(d); if (!c.synced) { c.synced = true; save(); } }).catch(() => { }); };
+const keep = c => { save(); push(c); };
+const drop = c => { S.champs = S.champs.filter(x => x !== c); if (S.cur === c.id) S.cur = S.champs.at(-1)?.id; save(); if (cloud) chain = chain.then(() => cloud.doc(cloud.path + '/' + c.id).delete()).catch(() => { }); };
+(async () => {
+  try {
+    const db = await window.claude?.use?.('db'), user = await window.claude?.use?.('user'), uid = user && await user.id(); if (!db || !uid) return;
+    const path = 'data/users/' + uid, snap = await db.collection(path).get(); cloud = { doc: p => db.doc(p), path };
+    const there = new Map(snap.docs.map(d => [d.id, cleanChampion({ ...d.data(), id: d.id, synced: true })]).filter(x => x[1]));
+    if (!snap.metadata?.fromCache) S.champs = S.champs.filter(c => !c.synced || there.has(c.id)); // released on another device
+    for (const [id, c] of there) { const mine = byId(id); if (!mine) S.champs.push(c); else { mine.synced = true; mine.wins = Math.max(mine.wins, c.wins); mine.losses = Math.max(mine.losses, c.losses); } }
+    S.champs.sort((a, b) => a.at - b.at); save(); S.champs.filter(c => !c.synced).forEach(push); nav(); if (view === 'hall') hall();
+  } catch { }
+})();
+
+// ---------- sound ----------
+let ac; const wake = () => { try { ac ??= new (window.AudioContext || webkitAudioContext)(); if (ac.state === 'suspended') ac.resume().catch(() => { }); } catch { } };
+const tone = (f, t = 0, d = .15, type = 'sine', v = .12, to = f) => { if (!S.snd || !ac) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), s + d); a.gain.setValueAtTime(v, s); a.gain.exponentialRampToValueAtTime(.0008, s + d); o.connect(a).connect(ac.destination); o.start(s); o.stop(s + d); };
+const harp = (g, base = 392) => [0, 4, 7, 11, 12, 16, 19, 24].slice(0, 2 + g).forEach((n, i) => tone(base * 2 ** (n / 12), i * .08, .7, 'triangle', .11));
+const SND = { hit: () => tone(160, 0, .16, 'square', .1, 60), crit: () => { tone(220, 0, .22, 'square', .13, 50); tone(1200, .03, .2); }, power: () => tone(300, 0, .5, 'sawtooth', .09, 1100), guard: () => tone(520, 0, .25, 'triangle', .1, 660), miss: () => tone(700, 0, .12, 'sine', .07, 300), fizzle: () => tone(400, 0, .4, 'sawtooth', .06, 90), burn: () => tone(240, 0, .2, 'sawtooth', .06, 120), stun: () => tone(900, 0, .3, 'sine', .08, 450) };
+
+// ---------- views ----------
+let view = '';
+function show(v, k = 'race') { view = v; for (const s of ['spin', 'crown', 'hall', 'arena']) $(s).hidden = s !== v; const st = document.body.style; st.setProperty('--s1', W[k][1]); st.setProperty('--s2', W[k][2]); nav(); }
+function nav() { $('bHall').textContent = view === 'hall' ? 'Back to the wheels' : `Hall (${S.champs.length})`; $('bSnd').textContent = S.snd ? 'Sound on' : 'Sound off'; }
+$('bHall').onclick = () => { wake(); if (spinning) settle(); duel = null; if (view === 'hall') begin(); else hall(); scrollTo(0, 0); };
+$('bSnd').onclick = () => { S.snd = !S.snd; wake(); save(); nav(); if (S.snd) harp(1); };
+
+// ---------- wheels ----------
+let D, key, sl, rot = 0, spinning = null, won = null, disc = null, hub = null, lastI = -1, kick = 0, energy = 0, P = [], lit = 0;
+const cv = $('wheel'), X = cv.getContext('2d'), fx = $('fx'), Y = fx.getContext('2d');
+const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; const st = steps(R); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'wpn' ? WEAPONS[d.wpn] : d[k] >= 5 && d[k] <= 100)) ? d : null; };
+function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], seed: Math.random() * 2 ** 31 | 0 }; const n = steps(raceOf(D.race)).length; if (D.i >= n) return crown(); setWheel(); }
+function setWheel() {
+  const race = raceOf(D.race), st = steps(race); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
+  show('spin', key); const second = key === 'pow' && D.pow.length; $('wName').textContent = second ? 'Second power' : W[key][0];
+  $('note').textContent = second ? `A ${race.name} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); buttons(); sides(); build();
+}
+const label = () => { $('bSpin').textContent = won === null ? spinning ? 'Hurry it along' : 'Spin the wheel' : D.i >= steps(raceOf(D.race)).length ? 'Meet your champion' : `On to ${(W[steps(raceOf(D.race))[D.i]][0]).toLowerCase()}`; };
+const buttons = label;
+const colour = s => key === 'race' ? TCOL[s.g] : s.g === 7 ? '#ffd84a' : mixc('#ffffff', W[key][3], .1 + s.g * .15);
+function sides() {
+  const race = raceOf(D.race), st = steps(race), ol = $('ledger').querySelector('ol'); let pn = 0;
+  ol.replaceChildren(...st.map((k, i) => { const li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'); li.innerHTML = icon(k); const d = el('div'), n = k === 'pow' ? pn++ : 0; d.append(el('small', '', n ? 'Second power' : W[k][0]), el('b', '', i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); li.append(d); return li; }));
+  $('odds').querySelector('h3').textContent = key === 'race' ? 'Your odds' : `Odds for a ${race.name}`.replace('a Elf', 'an Elf').replace('a Orc', 'an Orc').replace('a Angel', 'an Angel').replace('a Elder', 'an Elder');
+  const top = Math.max(...sl.map(s => s.p)); $('odds').querySelector('ul').replaceChildren(...sl.map((s, i) => ({ s, i })).sort((a, b) => b.s.g - a.s.g || a.s.p - b.s.p).map(({ s, i }) => { const li = el('li', i === won ? 'hit' : ''); li.append(el('span', '', s.label), el('span', '', pct(s.p))); const b = el('i'); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', key === 'race' ? mixc(TCOL[s.g], '#2b2440', .12) : s.g === 7 ? '#e3ac35' : W[key][3]); li.append(b); return li; }));
+}
+function build() { // paint the turning disc once; every frame after that only rotates it
+  const n = $('stage').clientWidth, dpr = Math.min(2, devicePixelRatio || 1); if (!n) return; const px = Math.round(n * dpr); cv.width = cv.height = px; fx.width = fx.height = Math.round(px * 1.5);
+  disc = el('canvas'); disc.width = disc.height = px; const x = disc.getContext('2d'), r = px / 2 * .9; x.translate(px / 2, px / 2);
+  for (const s of sl) {
+    const a0 = s.a - TAU / 4, a1 = a0 + s.p * TAU, c = colour(s); x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, r, a0, a1); x.closePath(); x.fillStyle = c; x.fill(); x.strokeStyle = '#b8811c'; x.lineWidth = s.p < .01 ? dpr * .5 : dpr * 1.5; x.stroke();
+    const size = Math.min(17 * dpr, s.p * TAU * r * .72 * .8); if (size < 8.5 * dpr) continue;
+    x.save(); x.rotate((a0 + a1) / 2); x.font = `800 ${size}px "Alegreya Sans",sans-serif`; x.textAlign = 'right'; x.textBaseline = 'middle'; const q = rgb(c); x.fillStyle = q[0] * .3 + q[1] * .59 + q[2] * .11 > 135 ? '#2b2440' : '#fff'; x.fillText(s.label, r * .95, 0, r * .66); x.restore();
+  }
+  const sh = x.createRadialGradient(0, 0, r * .2, 0, 0, r); sh.addColorStop(0, '#fff6'); sh.addColorStop(.5, '#fff0'); sh.addColorStop(.93, '#fff0'); sh.addColorStop(1, '#2a104038'); x.fillStyle = sh; x.beginPath(); x.arc(0, 0, r, 0, TAU); x.fill();
+  hub = new Path2D(W[key][5]);
+}
+function paint() {
+  const n = cv.width, h = n / 2, g = (a, b) => { const l = X.createLinearGradient(0, -h, 0, h); l.addColorStop(0, a); l.addColorStop(1, b); return l; }; X.setTransform(1, 0, 0, 1, h, h); X.clearRect(-h, -h, n, n);
+  X.fillStyle = '#1a104030'; X.beginPath(); X.arc(0, h * .02, h * .975, 0, TAU); X.fill();
+  X.fillStyle = g('#fff3c0', '#b87a18'); X.beginPath(); X.arc(0, 0, h * .97, 0, TAU); X.fill(); X.fillStyle = '#fff'; X.beginPath(); X.arc(0, 0, h * .955, 0, TAU); X.fill(); X.fillStyle = g('#c98a1a', '#ffe48a'); X.beginPath(); X.arc(0, 0, h * .915, 0, TAU); X.fill();
+  X.save(); X.rotate(rot); X.drawImage(disc, -h, -h); for (let i = 0; i < 24; i++) { X.rotate(TAU / 24); X.fillStyle = i % 2 ? '#e3ac35' : '#fffdf4'; X.strokeStyle = '#a86f12'; X.lineWidth = n / 500; X.beginPath(); X.arc(0, -h * .936, h * .013, 0, TAU); X.fill(); X.stroke(); } X.restore();
+  if (won !== null && !spinning) { const s = sl[won]; X.save(); X.rotate(rot); X.strokeStyle = `rgba(255,255,255,${.65 + .35 * Math.sin(lit * 6)})`; X.lineWidth = h * .025; X.beginPath(); X.moveTo(0, 0); X.arc(0, 0, h * .9, s.a - TAU / 4, s.a - TAU / 4 + s.p * TAU); X.closePath(); X.stroke(); X.restore(); }
+  X.fillStyle = g('#ffe9a0', '#a86f12'); X.beginPath(); X.arc(0, 0, h * .2, 0, TAU); X.fill(); X.fillStyle = '#fff'; X.beginPath(); X.arc(0, 0, h * .17, 0, TAU); X.fill();
+  X.save(); X.scale(h * .0095, h * .0095); X.translate(-12, -12); X.strokeStyle = W[key][3]; X.lineWidth = 2; X.lineJoin = X.lineCap = 'round'; X.stroke(hub); X.restore();
+  X.save(); X.translate(0, -h * .985); X.rotate(-kick * .35); X.beginPath(); X.moveTo(0, h * .17); X.quadraticCurveTo(-h * .075, h * .06, -h * .06, 0); X.lineTo(h * .06, 0); X.quadraticCurveTo(h * .075, h * .06, 0, h * .17); X.fillStyle = g('#fff', '#ffcf4a'); X.fill(); X.strokeStyle = '#8f5e0c'; X.lineWidth = h * .012; X.stroke(); X.fillStyle = W[key][3]; X.beginPath(); X.arc(0, h * .05, h * .024, 0, TAU); X.fill(); X.restore();
+}
+const under = () => { const a = ((-rot % TAU) + TAU) % TAU; let i = sl.findIndex(s => a >= s.a && a < s.a + s.p * TAU); return i < 0 ? sl.length - 1 : i; };
+function spin() {
+  wake(); if (spinning) { spinning.rush = true; return; }
+  if (won !== null) { if (D.i >= steps(raceOf(D.race)).length) crown(); else setWheel(); return; }
+  const i = pick(sl), s = sl[i], aim = s.a + s.p * TAU * rnd(.08, .92), base = ((-aim - rot) % TAU + TAU) % TAU;
+  spinning = { i, from: rot, to: rot + base + TAU * (calm ? 0 : 7), t: 0, ms: calm ? 500 : 5600 }; $('plaque').className = ''; $('note').textContent = 'The heavens are deciding.'; label();
+}
+function settle() {
+  const { i, to } = spinning, s = sl[i]; rot = to; spinning = null; won = i; kick = 0;
+  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'wpn' ? s.val : gradeToValue(s.g);
+  D.i++; S.draft = D; save(); const race = raceOf(D.race), chance = `${pct(s.p)} chance`;
+  $('plaque').textContent = s.label; $('plaque').className = 'won';
+  $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'Heaven itself holds its breath. Two powers await.'][race.t]}`
+    : key === 'pow' ? `${chance}. ${FX_TEXT[POWERS[s.val].fx]}.` : key === 'wpn' ? `${chance}. It is yours now.` : `${D[key]} out of 100, ${chance}.`;
+  label(); sides(); harp(key === 'race' ? s.g + 1 : Math.max(0, s.g - 1), W[key] === W.mas ? 330 : 392); lit = 0;
+}
+$('bSpin').onclick = spin; cv.onclick = () => { if (won === null) spin(); };
+let last = 0;
+function loop(t) {
+  const dt = Math.min(.05, (t - last) / 1000); last = t; requestAnimationFrame(loop); if (view !== 'spin' || !disc) return; lit += dt; kick *= .86;
+  if (spinning) {
+    const s = spinning; s.t = Math.min(1, s.t + dt * 1000 / s.ms * (s.rush ? 9 : 1)); rot = s.from + (s.to - s.from) * (1 - (1 - s.t) ** 3.6); energy += (1 - s.t - energy) * .15;
+    const i = under(); if (i !== lastI) { lastI = i; $('plaque').textContent = sl[i].label; kick = 1; tone(900 + sl[i].g * 60, 0, .04, 'triangle', .06); } if (s.t >= 1) settle();
+  } else { energy *= .95; if (won === null) { if (!calm) rot += dt * .05; const i = under(); if (i !== lastI) { lastI = i; $('plaque').textContent = sl[i].label; } } }
+  paint(); const n = fx.width; Y.setTransform(1, 0, 0, 1, 0, 0); Y.clearRect(0, 0, n, n); Y.setTransform(n / 3 * .97, 0, 0, n / 3 * .97, n / 2, n / 2); FXS[key](Y, calm ? 1 : t / 1000, calm ? 0 : Math.min(1, energy), P, calm ? 0 : dt);
+}
+const ro = new ResizeObserver(() => { if (view === 'spin') build(); }); ro.observe($('stage')); document.fonts?.ready.then(() => { if (view === 'spin') build(); });
+document.fonts?.load('800 16px "Alegreya Sans"').then(() => { if (view === 'spin') build(); }).catch(() => { });
+
+// ---------- the finished champion ----------
+function crown() {
+  const { i, ...f } = D, c = cleanChampion({ ...f, id: Date.now().toString(36) + (Math.random() * 1e6 | 0).toString(36), name: newName(), at: Date.now() }); S.draft = null;
+  if (!c) return begin(true); S.champs.push(c); S.cur = c.id; keep(c); harp(6, 262); portrait(c, true);
+}
+const rivalFor = c => S.champs.filter(x => x !== c).at(-1) || GATEKEEPER;
+const statRows = c => { const dl = el('dl'); for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) { const d = el('div'); d.innerHTML = icon(k); const b = el('span', 'bar'), i = el('i'); i.style.width = c[k] + '%'; b.append(i); d.append(el('dt', '', W[k][0].replace('Fighting skill', 'Skill').replace('Power mastery', 'Mastery')), el('dd', '', STATS[k][gradeOf(c[k])]), el('dd', '', c[k]), b); dl.append(d); } const add = (k, t, v) => { const d = el('div'); d.innerHTML = icon(k); d.append(el('dt', '', t), el('dd', '', v)); dl.append(d); }; add('wpn', 'Weapon', WEAPONS[c.wpn].name); add('pow', c.pow.length > 1 ? 'Powers' : 'Power', c.pow.map(i => POWERS[i].name).join(' and ')); return dl; };
+function portrait(c, fresh) {
+  show('crown'); const box = $('crown'), r = raceOf(c.race), th = el('div', 'throne'), m = el('div', 'marble'), rival = rivalFor(c); th.append(sprite(c));
+  const name = el('input'); name.id = 'champName'; name.value = c.name; name.maxLength = 24; name.setAttribute('aria-label', 'Champion name'); const go = btn('', () => fight(c, rivalFor(c)), 'gold'); go.textContent = `Fight ${rival.name}`;
+  name.oninput = () => { const v = name.value.trim(); if (v) { c.name = v; save(); } }; name.onchange = () => { name.value = c.name; keep(c); };
+  const pl = el('div', 'pl'); pl.append(el('small', '', `${TIERS[r.t]} ${r.name}. Power level`), fmt(powerLevel(c))); const row = el('div', 'row'); row.style.marginTop = '16px'; row.append(go, btn('Choose a rival', () => { hall(); scrollTo(0, 0); }), btn('Spin a new character', () => { begin(); scrollTo(0, 0); }));
+  m.append(name, pl, statRows(c), row); const p = el('p', '', rival === GATEKEEPER ? 'Saved to your hall. The next character you spin will be able to face this one.' : `${rival.name} is waiting in your hall at power level ${fmt(powerLevel(rival))}.`); p.style.marginTop = '12px'; m.append(p);
+  box.replaceChildren(el('h2', '', fresh ? 'A champion is made' : 'Your champion'), th, m); scrollTo(0, 0);
+}
+
+// ---------- hall ----------
+function hall() {
+  show('hall'); const cur = me(), box = $('hall'), cards = el('div', 'cards');
+  const card = c => {
+    const d = el('div', 'marble card' + (c === cur ? ' me' : '')), r = raceOf(c.race), row = el('div', 'row'); d.append(sprite(c), el('h3', '', c.name), el('p', '', `${TIERS[r.t]} ${r.name}`), el('strong', '', fmt(powerLevel(c))), el('p', '', c === GATEKEEPER ? 'Always at the gate' : `${c.wins} won, ${c.losses} lost`));
+    if (c === cur) row.append(btn('View', () => portrait(c))); else { if (cur) row.append(btn('Challenge', () => fight(cur, c))); if (c !== GATEKEEPER) row.append(btn('Play as', () => { S.cur = c.id; save(); hall(); })); }
+    if (c !== GATEKEEPER) { const b = btn('Release', () => { if (b.dataset.sure) { drop(c); hall(); } else { b.dataset.sure = 1; b.textContent = 'Delete for good?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Release'; } }, 3500); } }); row.append(b); } d.append(row); return d;
+  };
+  cards.append(...[...S.champs].reverse().map(card), card(GATEKEEPER));
+  const row = el('div', 'row'); row.append(btn(cleanDraft(S.draft) ? 'Continue your spin' : 'Spin a new character', () => { begin(); scrollTo(0, 0); }, 'gold'));
+  box.replaceChildren(el('h2', '', 'Hall of champions'), el('p', '', cur ? `You are playing as ${cur.name}. Pick anyone here to challenge.` : 'Nobody has been crowned yet. Spin a character and they will stand here.'), row, cards);
+}
+
+// ---------- arena ----------
+let duel = null; const wait = ms => new Promise(r => setTimeout(r, calm ? ms * .6 : ms));
+function fight(c, foe) {
+  show('arena', 'spd'); const G = duel = { f: [fighter(c), fighter(foe)], ui: [], busy: true, done: false }, ring = el('div', 'ring');
+  G.f.forEach((f, i) => { const s = el('div', 'side' + (i ? ' foe' : '')), pose = el('div', 'pose'), tag = el('div', 'marble tag'), hp = el('div', 'hp'), bar = el('i'), txt = el('span'), mv = el('div'); mv.style.cssText = 'width:100%;display:grid;justify-items:center'; mv.append(sprite(f.c)); pose.append(mv); hp.append(bar); tag.append(el('h3', '', f.c.name), hp, txt); s.append(pose, tag); ring.append(s); G.ui.push({ pose, mv, hp, bar, txt }); });
+  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'); mv.id = 'moves'; $('arena').replaceChildren(el('h2', '', 'The cloud arena'), ring, log, mv); G.log = log; G.mv = mv; scrollTo(0, 0);
+  G.turn = c.spd >= foe.spd ? 0 : 1; bars(G); moves(G); log.textContent = G.turn ? `${foe.name} is faster and moves first.` : `${c.name} is faster and moves first.`; wait(1100).then(() => next(G));
+}
+const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
+function moves(G) {
+  const f = G.f[0], c = f.c, mk = (t, s, m, off, cls) => { const b = btn(t, () => { if (!G.busy) go(G, m); }, cls); b.append(el('small', '', s)); b.disabled = G.busy || off; return b; };
+  G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name, 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), mk('Guard', 'Halve the next blows, recover', 'guard', false));
+}
+const flash = (n, cls, ms) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); setTimeout(() => n.classList.remove(cls), ms); };
+const pop = (u, t, c) => { const p = el('span', 'pop', t); if (c) p.style.color = c; u.pose.append(p); setTimeout(() => p.remove(), 1000); };
+async function next(G) { // the side to move takes its burn and stun, then acts
+  if (duel !== G) return; const a = G.f[G.turn], u = G.ui[G.turn], { ev, go: can } = upkeep(a);
+  for (const e of ev) { G.log.textContent = e.text; SND[e.type](); pop(u, e.type === 'burn' ? '-' + e.n : 'Stunned', '#ffc04a'); bars(G); await wait(900); if (duel !== G) return; }
+  if (a.hp <= 0) return finish(G, 1 - G.turn); if (!can) { bars(G); G.turn = 1 - G.turn; return next(G); }
+  if (G.turn) go(G, foeMove(a, G.f[0])); else { G.busy = false; moves(G); }
+}
+async function go(G, move) {
+  const i = G.turn, a = G.f[i], b = G.f[1 - i], ua = G.ui[i], ub = G.ui[1 - i]; G.busy = true; const [e] = act(a, b, move); moves(G);
+  if (move !== 'guard') { flash(ua.mv, 'lunge', 420); await wait(190); if (duel !== G) return; }
+  SND[e.type](); G.log.textContent = e.text;
+  if (e.type === 'hit' || e.type === 'crit' || e.type === 'power') { if (e.c) { const l = el('i', 'blast'); l.style.setProperty('--b', e.c); ub.pose.append(l); setTimeout(() => l.remove(), 600); } flash(ub.mv, 'hurt', 400); pop(ub, (e.type === 'crit' ? 'Crit ' : '') + '-' + e.n, e.type === 'crit' ? '#ffe04a' : '#fff'); }
+  else pop(e.type === 'miss' ? ub : ua, { miss: 'Dodged', fizzle: 'Fizzled', guard: e.n ? '+' + e.n : 'Guard' }[e.type], e.type === 'guard' ? '#a8ffc0' : '#fff');
+  bars(G); await wait(1250); if (duel !== G) return; if (b.hp <= 0) return finish(G, i);
+  if (extraTurn(a, b)) { G.log.textContent = `${a.c.name} is fast enough to move again.`; await wait(800); if (duel !== G) return; } else G.turn = 1 - i; next(G);
+}
+function finish(G, w) {
+  if (G.done) return; G.done = true; const [c, foe] = G.f.map(f => f.c), win = G.f[w].c, lose = G.f[1 - w].c; win.wins++; lose.losses++; for (const x of [c, foe]) if (x !== GATEKEEPER && byId(x.id)) keep(x);
+  G.ui[1 - w].mv.classList.add('down'); $('arena').querySelector('h2').textContent = w ? 'You have fallen' : 'Victory'; G.log.textContent = w ? `${win.name} holds the arena. ${lose.name} will want another try.` : `${win.name} defeats ${lose.name}.`; if (w) tone(260, 0, 1, 'triangle', .1, 90); else harp(6);
+  G.mv.replaceChildren(btn('Spin a new character', () => { duel = null; begin(); scrollTo(0, 0); }, 'gold'), btn('Fight again', () => fight(c, foe)), btn('Choose a rival', () => { duel = null; hall(); scrollTo(0, 0); }));
+}
+
+begin(); requestAnimationFrame(loop);
+}

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Heaven's Wheels</title>
+<meta name="claude:search" content="Heaven's Wheels is a fantasy character roulette game. You spin a series of wheels in a white marble and gold temple to decide a race, strength, speed, durability, fighting skill, weapon, powers and mastery; stronger races are rarer and luckier. Each finished character becomes a pixel sprite, is saved in a hall of champions, and fights later characters in turn-based duels. Also a spin-the-wheel power level or character generator game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Cinzel:wght@600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div id="sky" aria-hidden="true"><i class="rays"></i><i class="cloud c1"></i><i class="cloud c2"></i><i class="cloud c3"></i></div>
+<header>
+ <svg id="roof" viewBox="0 0 1200 110" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="mb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e4e3ee"/></linearGradient><linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a0"/><stop offset=".5" stop-color="#e3ac35"/><stop offset="1" stop-color="#a86f12"/></linearGradient></defs>
+  <path d="M0 110 L600 2 L1200 110Z" fill="url(#gd)"/><path d="M52 106 L600 11 L1148 106Z" fill="url(#mb)"/><path d="M150 100 L600 24 L1050 100Z" fill="#d6d6e6"/><path d="M178 100 L600 30 L1022 100Z" fill="#f3f3fa"/>
+ </svg>
+ <svg id="crest" viewBox="0 0 200 60" aria-hidden="true"><g fill="url(#gd)" stroke="#8f5e0c" stroke-width="1"><path id="wing" d="M84 38 Q60 8 14 12 Q22 22 34 24 Q28 28 26 32 Q38 36 46 35 Q44 40 44 43 Q64 50 84 46Z"/><path d="M116 38 Q140 8 186 12 Q178 22 166 24 Q172 28 174 32 Q162 36 154 35 Q156 40 156 43 Q136 50 116 46Z"/><circle cx="100" cy="36" r="17"/></g><circle cx="100" cy="36" r="12" fill="#fffdf4"/><path d="M100 24V48M88 36H112M91.500 27.500L108.500 44.500M108.500 27.500L91.500 44.500" stroke="#c98a1a" stroke-width="2"/></svg>
+ <div id="beam"><h1>Heaven's Wheels</h1><nav><button id="bHall"></button><button id="bSnd"></button></nav></div>
+</header>
+<div class="col left" aria-hidden="true"><i class="cap"></i><i class="shaft"></i><i class="foot"></i></div>
+<div class="col right" aria-hidden="true"><i class="cap"></i><i class="shaft"></i><i class="foot"></i></div>
+<main>
+ <section id="spin" hidden>
+  <div id="say"><h2 id="wName"></h2><p id="note" aria-live="polite"></p></div>
+  <div id="stage"><canvas id="wheel"></canvas><canvas id="fx" aria-hidden="true"></canvas></div>
+  <div id="act"><div id="plaque"></div><button class="gold" id="bSpin"></button></div>
+  <aside id="ledger" class="marble"><h3>Your fate so far</h3><ol></ol></aside>
+  <aside id="odds" class="marble"><h3></h3><ul></ul></aside>
+ </section>
+ <section id="crown" hidden></section>
+ <section id="hall" hidden></section>
+ <section id="arena" hidden></section>
+</main>
+<footer aria-hidden="true"></footer>
+<script src="fates.js"></script><script src="sprite.js"></script><script src="effects.js"></script><script src="game.js"></script>
+</body></html>
