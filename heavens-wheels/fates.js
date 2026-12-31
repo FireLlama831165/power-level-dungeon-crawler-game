@@ -28,7 +28,8 @@ const RACES = [
     ['god', 'God', {}], ['kryptonian', 'Kryptonian', { str: .5, spd: .4, dur: .4, wpn: -.3 }], ['oldone', 'Great Old One', { pow: .5, mas: .4 }], ['primordial', 'Primordial', { pow: .4, dur: .4 }]
   ]
 ].flatMap((l, t) => l.map(([id, name, lean]) => ({ id, name, t, w: TIER_SHARE[t], lean })));
-const FLOOR = .01; // no weapon's slice is ever thinner than this
+const FLOOR = .01; // no slice on any wheel is ever thinner than this (the race wheel's own minimum is in TIER_SHARE)
+const lift = (p, n) => FLOOR + (1 - FLOOR * n) * p; // gives each of n slices the floor, then shares out the rest by p
 const STATS = {
   str: ['Feeble', 'Average', 'Strong', 'Mighty', 'Monstrous', 'Colossal', 'Earthshaking', 'World-breaking'],
   spd: ['Sluggish', 'Steady', 'Quick', 'Swift', 'Blurring', 'Sonic', 'Lightning', 'Light speed'],
@@ -61,8 +62,8 @@ const FX_TEXT = { none: 'No side effect', burn: 'Burns for two turns', stun: 'Ma
 
 const raceOf = id => RACES.find(r => r.id === id);
 const muOf = (race, key) => TIER_MU[race.t] + (race.lean[key] || 0);
-// chance of each grade: a bell curve around the race's centre, with a sliver of hope (or doom) at every grade
-const gradeOdds = (mu, sd = 1.35) => { const w = Array.from({ length: 8 }, (_, i) => Math.exp(-((i - mu) ** 2) / (2 * sd * sd)) + .003), s = w.reduce((a, b) => a + b); return w.map(x => x / s); };
+// chance of each grade: a bell curve around the race's centre
+const gradeOdds = (mu, sd = 1.35) => { const w = Array.from({ length: 8 }, (_, i) => Math.exp(-((i - mu) ** 2) / (2 * sd * sd))), s = w.reduce((a, b) => a + b); return w.map(x => x / s); };
 // spreads neighbours apart so that good and bad slices alternate round the wheel
 const shuffleOrder = n => { const h = Math.ceil(n / 2), o = []; for (let i = 0; i < h; i++) { o.push(i); if (i + h < n) o.push(i + h); } return o; };
 
@@ -72,10 +73,10 @@ function slices(key, race, taken = []) {
   const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : null;
   if (list) {
     const odds = gradeOdds(muOf(race, key), key === 'wpn' ? 1.2 : 1.5), byGrade = list.map((_, i) => i).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
-    const out = shuffleOrder(list.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0), min = key === 'wpn' ? FLOOR : 0;
-    out.forEach(x => x.p = min + (1 - min * out.length) * x.p / s); return out;
+    const out = shuffleOrder(list.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
+    out.forEach(x => x.p = lift(x.p / s, out.length)); return out;
   }
-  const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: odds[i], g: i, val: i }));
+  const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: lift(odds[i], 8), g: i, val: i }));
 }
 const pick = (sl, r = Math.random()) => { for (let i = 0; i < sl.length; i++) if ((r -= sl[i].p) < 0) return i; return sl.length - 1; };
 const powerCount = race => race.t >= 3 ? 2 : 1; // epic races and above get a second power

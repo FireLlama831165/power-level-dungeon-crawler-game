@@ -5,9 +5,9 @@ const mean = (race, k) => F.slices(k, race).reduce((a, s) => a + s.p * s.g, 0);
 const duel = (x, y) => { const f = [F.fighter(x), F.fighter(y)]; let t = x.spd >= y.spd ? 0 : 1, n = 0; while (n++ < 400) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) F.act(a, b, F.foeMove(a, b)); if (a.hp <= 0) return [1 - t, n]; if (b.hp <= 0) return [t, n]; if (!F.extraTurn(a, b)) t = 1 - t; } return [-1, n]; };
 
 test('every wheel adds up to 100%', () => { for (const r of F.RACES) for (const k of ['race', 'str', 'spd', 'dur', 'skl', 'wpn', 'pow', 'mas']) assert.ok(Math.abs(F.slices(k, r).reduce((a, s) => a + s.p, 0) - 1) < 1e-9); });
-test('at least 50 races and 50 weapons, and none under 1%', () => {
+test('at least 50 races and 50 weapons, and nothing on any wheel under 1%', () => {
   assert.ok(F.RACES.length >= 50 && F.WEAPONS.length >= 50); assert.equal(new Set(F.RACES.map(r => r.id)).size, F.RACES.length); assert.equal(new Set(F.WEAPONS.map(w => w.name)).size, F.WEAPONS.length);
-  assert.ok(Math.abs(Math.min(...F.slices('race').map(s => s.p)) - .01) < 1e-9); for (const r of F.RACES) assert.ok(Math.min(...F.slices('wpn', r).map(s => s.p)) >= .01);
+  assert.ok(Math.abs(Math.min(...F.slices('race').map(s => s.p)) - .01) < 1e-9); for (const r of F.RACES) for (const k of ['str', 'spd', 'dur', 'skl', 'mas', 'wpn', 'pow']) for (const had of k === 'pow' ? [[], [3]] : [[]]) assert.ok(Math.min(...F.slices(k, r, had).map(s => s.p)) >= .01, r.id + k);
 });
 test('weapons in old saves keep their place', () => { assert.equal(F.WEAPONS[0].name, 'Bare fists'); assert.equal(F.WEAPONS[10].name, 'Reaper scythe'); assert.equal(F.WEAPONS[15].name, 'Godslayer'); });
 test('each stronger tier is rarer, race by race', () => { for (const a of F.RACES) for (const b of F.RACES) if (a.t < b.t) assert.ok(a.w > b.w, a.id + ' ' + b.id); });
