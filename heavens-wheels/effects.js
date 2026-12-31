@@ -30,7 +30,7 @@ function rimTendrils(x, t, k) {
 }
 // ---------- landing on something strong ----------
 // lvl 1-4 by rarity. Particles take the wheel's own shape. s: seconds since landing, R: wheel radius in pixels.
-const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
+const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, var: STAR, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
 const makeBurst = (lvl, key, c) => ({ lvl, key, c, s: 0, z: [], zAt: 0, p: Array.from({ length: 14 + lvl * 22 }, () => ({ a: rnd(TAU), v: rnd(.5, 1.2 + lvl * .45), r: rnd(TAU), w: rnd(-5, 5), k: rnd(.7, 1.5) * (1 + lvl * .12), d: rnd(0, lvl * .25), pale: Math.random() < .35 })) });
 function drawBurst(x, B, cx, cy, R, W, H, holes) {
   const { lvl, s, c } = B, T = BURST_TIME[lvl], q = s / T, ease = 1 - (1 - Math.min(1, s / .9)) ** 3, fade = Math.min(1, (1 - q) * 2.5), full = new Path2D(); full.rect(0, 0, W, H); full.arc(cx, cy, R, 0, TAU, true); full.closePath(); for (const h of holes) full.rect(h.left, h.top, h.width, h.height);
@@ -48,6 +48,11 @@ function drawBurst(x, B, cx, cy, R, W, H, holes) {
   x.restore(); x.globalAlpha = 1;
 }
 const FXS = {
+  var(x, t, k) { // a double helix of blood and light, twisting around the rim
+    const N = 132, S = 11, w = t * (.7 + k * 3), pt = (i, q) => { const a = i / N * TAU + t * .06, r = 1.27 + Math.sin(i / N * TAU * S + w + q) * .115; return [Math.cos(a) * r, Math.sin(a) * r]; }, deep = (i, q) => Math.cos(i / N * TAU * S + w + q);
+    for (let i = 0; i < N; i += 3) { const [a, b] = pt(i, 0), [c, d] = pt(i, Math.PI); x.strokeStyle = ['#ff8ad0', '#b07aff', '#ffc0e8', '#7a4aff'][i / 3 % 4]; x.globalAlpha = .75; x.lineWidth = .013; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); } x.globalAlpha = 1;
+    for (const front of [0, 1]) for (const q of [0, Math.PI]) for (let i = 0; i < N; i++) { if ((deep(i, q) > 0) !== !!front) continue; const [a, b] = pt(i, q); x.fillStyle = q ? front ? '#c89aff' : '#5a34a8' : front ? '#ff5ab8' : '#8a2a68'; x.beginPath(); x.arc(a, b, front ? .025 : .017, 0, TAU); x.fill(); }
+  },
   race(x, t, k, P, dt) { // black feathers and violet motes sinking into the dark
     drift(P, 26, first => ({ x: rnd(-1.45, 1.45), y: first ? rnd(-1.45, 1.4) : -1.5, v: rnd(.1, .25), a: rnd(TAU), l: 12, f: Math.random() < .55 }), p => { p.y += p.v * dt * (1 + k * 3); p.a += dt; if (p.y > 1.5) p.l = 0; }, dt);
     for (const p of P) { if (Math.hypot(p.x, p.y) < .97 || (p.y < -1 && Math.abs(p.x) < .85)) continue; // not over the wheel or the heading

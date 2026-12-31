@@ -35,7 +35,7 @@ const SIZE = { s: [7, 9, 11, 7], m: [10, 11, 12, 7], l: [11, 13, 16, 7], xl: [12
 const METAL = ['#8a6a4a', '#8a6a4a', '#9a7a50', '#aab4c2', '#c3ccd8', '#8fe0f0', '#ffd45a', '#fff6e0', '#e6d4ff'];
 
 function pixels(c) {
-  const main = new Array(SW * SH).fill(null), r = seeded(c.seed), k = LOOK[c.race]; let buf;
+  const main = new Array(SW * SH).fill(null), r = seeded(c.seed), k = { ...LOOK[c.race], ...raceFor(c).v?.look }; let buf;
   const put = (x, y, col) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < SW && y < SH) buf[y * SW + x] = col; };
   const R = (x, y, w, h, col) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, col); };
   const O = (x, y, a, b, col) => { for (let j = Math.floor(y - b); j <= y + b; j++) for (let i = Math.floor(x - a); i <= x + a; i++) if (((i - x) / a) ** 2 + ((j - y) / b) ** 2 <= 1.02) put(i, j, col); };
@@ -183,7 +183,7 @@ function pixels(c) {
 const cache = new Map();
 // Returns a <canvas> with the champion on it; CSS decides how big it looks
 function sprite(c, cls = '') {
-  const key = [c.race, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
-  const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = SW; cv.height = SH; cv.className = 'sprite ' + cls; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${c.name}, ${raceOf(c.race).name}`);
+  const key = [c.race, c.var, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
+  const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = SW; cv.height = SH; cv.className = 'sprite ' + cls; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${c.name}, ${raceFor(c).name}`);
   px.forEach((p, i) => { if (p) { x.fillStyle = p; x.fillRect(i % SW, i / SW | 0, 1, 1); } }); return cv;
 }

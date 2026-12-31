@@ -5,6 +5,7 @@ const btn = (txt, fn, cls = '') => { const b = el('button', cls, txt); b.onclick
 const fmt = n => n.toLocaleString('en-US'), pct = p => p * 100 >= 10 ? (p * 100).toFixed(0) + '%' : (p * 100).toFixed(1) + '%';
 // one entry per wheel: name, short name, sky top, sky bottom, slice colour, question, 24x24 icon
 const W = {
+  var: ['Variant', '#4a1038', '#0c0410', '#ff5ab8', 'Great bloodlines branch. Which one runs in you? The rarest are the luckiest.', 'M7 2q0 5 5 10t5 10M17 2q0 5-5 10t-5 10M8.5 6h7M8.5 18h7'],
   race: ['Race', '#2a1450', '#0d0718', '#9a5cff', 'What are you? The mightiest bloodlines have the thinnest slices.', 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M4 21q0-8 8-8t8 8'],
   str: ['Strength', '#4a1030', '#12060f', '#d0386a', 'How hard do you hit?', 'M2 20L9 5l4 8 3-5 6 12zM9 5l-1 7 3 3-2 5'],
   spd: ['Speed', '#1c1a66', '#080818', '#5a7cff', 'How fast are you? Speed dodges blows and steals extra turns.', 'M13 2L5 14h6l-1 8 9-13h-6z'],
@@ -19,7 +20,7 @@ const W = {
 const TCOL = ['#352c4c', '#453c8c', '#6440c4', '#9440d4', '#c850cc', '#ff8ae4', '#f6eeff'];
 const aRace = r => r.t === 6 ? 'the ' + r.name : (/^[AEIO]/.test(r.name) ? 'an ' : 'a ') + r.name;
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${W[k][5]}"/></svg>`;
-const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : k === 'abs' ? ABYSS[c.abs] : k === 'frc' ? FORCES[c.frc].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
+const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'var' ? raceFor(c).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : k === 'abs' ? ABYSS[c.abs] : k === 'frc' ? FORCES[c.frc].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
 
 // ---------- save ----------
 const KEY = 'heavens-wheels-1'; let mem = {};
@@ -58,11 +59,11 @@ $('bSnd').onclick = () => { S.snd = !S.snd; wake(); save(); nav(); if (S.snd) ha
 // ---------- wheels ----------
 let D, key, sl, rot = 0, spinning = null, won = null, disc = null, hub = null, lastI = -1, kick = 0, energy = 0, P = [], lit = 0, glint = 0;
 const cv = $('wheel'), X = cv.getContext('2d'), fx = $('fx'), Y = fx.getContext('2d');
-const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; const st = steps(R, d); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'wpn' ? WEAPONS[d.wpn] : k === 'abs' ? Number.isInteger(d.abs) && ABYSS[d.abs] : k === 'frc' ? FORCES[d.frc] : d[k] >= 5 && d[k] <= MAX)) ? d : null; };
-const stepsOf = () => steps(raceOf(D.race), D);
+const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; if (d.i > 1 && VARIANTS[d.race] && !VARIANTS[d.race][d.var]) { d.var = 0; d.i++; } /* begun before variants existed */ const st = steps(R, d); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'var' ? VARIANTS[d.race][d.var] : k === 'wpn' ? WEAPONS[d.wpn] : k === 'abs' ? Number.isInteger(d.abs) && ABYSS[d.abs] : k === 'frc' ? FORCES[d.frc] : d[k] >= 5 && d[k] <= MAX)) ? d : null; };
+const stepsOf = () => steps(raceFor(D), D);
 function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], seed: Math.random() * 2 ** 31 | 0 }; const n = stepsOf().length; if (D.i >= n) return crown(); setWheel(); }
 function setWheel() {
-  const race = raceOf(D.race), st = stepsOf(); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
+  const race = raceFor(D), st = stepsOf(); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
   show('spin', key); const second = key === 'pow' && D.pow.length; $('wName').textContent = second ? 'Second power' : W[key][0];
   $('note').textContent = second ? `${aRace(race).replace(/^./, c => c.toUpperCase())} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); quitBar(false); sides(); build();
 }
@@ -72,28 +73,30 @@ function quitBar(ask) { const had = document.activeElement; $('quit').hidden = !
 $('bQuit').onclick = () => { if ($('bKeep').hidden) return quitBar(true); spinning = burst = null; S.draft = null; save(); begin(true); $('bSpin').focus({ preventScroll: true }); };
 $('bKeep').onclick = () => quitBar(false);
 const colour = s => s.g === BEST ? TCOL[6] : key === 'race' ? TCOL[s.g] : s.g === 7 ? '#d9a8ff' : mixc('#1c122e', W[key][3], .08 + s.g * .13);
+const varText = v => { const n = v.best.map(k => W[k][0].toLowerCase()).join(' and '); return v.luck ? `${v.luck > 1 ? 'Far luckier' : v.luck > .5 ? 'Much luckier' : v.luck > .3 ? 'Luckier' : 'A little luckier'} on every wheel, most of all ${n}` : `A little luckier with ${n}`; };
 function sides() {
-  const race = raceOf(D.race), st = stepsOf(), ol = $('ledger').querySelector('ol'); let pn = 0;
-  ol.replaceChildren(...(st.includes('frc') ? st : [...st, 'frc']).map((k, i) => { // every wheel is a button that opens its odds
-    const li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'), b = btn('', () => showOdds(k, D.race, n ? D.pow.slice(0, 1) : [])), d = el('div'), n = k === 'pow' ? pn++ : 0, name = n ? 'Second power' : W[k][0], skip = k === 'frc' && !st.includes('frc');
-    b.innerHTML = icon(k); d.append(el('small', '', name), el('b', '', skip ? D.abs === 0 ? 'None' : 'If the abyss answers' : i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); b.append(d, el('span', 'chip', 'Odds')); b.setAttribute('aria-label', `Show the odds for ${name}`); li.append(b); return li;
+  const race = raceFor(D), st = stepsOf(), ol = $('ledger').querySelector('ol'); let pn = 0, at = 0;
+  ol.replaceChildren(...['race', 'var', ...st.filter(k => k !== 'race' && k !== 'var' && k !== 'frc'), 'frc'].map(k => { // every wheel is a button that opens its odds
+    const skip = !st.includes(k), i = skip ? 99 : at++, li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'), b = btn('', () => showOdds(k, D.race, n ? D.pow.slice(0, 1) : [])), d = el('div'), n = k === 'pow' ? pn++ : 0, name = n ? 'Second power' : W[k][0];
+    b.innerHTML = icon(k); d.append(el('small', '', name), el('b', '', skip ? k === 'var' ? D.i ? 'None' : 'If your race is mighty' : D.abs === 0 ? 'None' : 'If the abyss answers' : i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); b.append(d, el('span', 'chip', 'Odds')); b.setAttribute('aria-label', `Show the odds for ${name}`); li.append(b); return li;
   }));
-  $('odds').querySelector('h3').textContent = key === 'race' ? 'Your odds' : `Odds for ${aRace(race)}`;
+  $('odds').querySelector('h3').textContent = key === 'race' ? 'Your odds' : `Odds for ${aRace(key === 'var' ? raceOf(D.race) : race)}`;
   const top = Math.max(...sl.map(s => s.p)); $('odds').querySelector('ul').replaceChildren(...sl.map((s, i) => ({ s, i })).sort((a, b) => b.s.g - a.s.g || a.s.p - b.s.p).map(({ s, i }) => { const li = el('li', i === won ? 'hit' : ''); li.append(el('span', '', s.label), el('span', '', pct(s.p))); const b = el('i'); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', key === 'race' ? TCOL[s.g] : s.g === BEST ? TCOL[6] : s.g === 7 ? '#d9a8ff' : W[key][3]); li.append(b); return li; }));
   const ul = $('odds').querySelector('ul'), hit = ul.querySelector('.hit'); ul.scrollTop = hit ? hit.offsetTop - ul.clientHeight / 2 : 0;
 }
 // ---------- odds window: any wheel, for any race ----------
-const dlg = $('oddsDlg'), oW = $('oWheel'), oR = $('oRace');
-oW.append(...['race', 'str', 'spd', 'dur', 'skl', 'wpn', 'pow', 'mas', 'abs', 'frc'].map(k => new Option(W[k][0], k)));
+const dlg = $('oddsDlg'), oW = $('oWheel'), oR = $('oRace'), oV = $('oVar');
+oW.append(...['race', 'var', 'str', 'spd', 'dur', 'skl', 'wpn', 'pow', 'mas', 'abs', 'frc'].map(k => new Option(W[k][0], k)));
 oR.append(...TIERS.map((t, i) => { const g = el('optgroup'); g.label = t; g.append(...RACES.filter(r => r.t === i).map(r => new Option(r.name, r.id))); return g; }).reverse());
-function showOdds(k, race, taken = []) { oW.value = k; oR.value = race || 'human'; fillOdds(taken); if (!dlg.open) dlg.showModal(); }
+function showOdds(k, race, taken = []) { oW.value = k; oR.value = race || (k === 'var' ? 'primordial' : 'human'); fillVars(D.var); fillOdds(taken); if (!dlg.open) dlg.showModal(); }
+const fillVars = v => { oV.replaceChildren(new Option('No variant', ''), ...(VARIANTS[oR.value] || []).map((x, i) => new Option(x.name, i))); oV.value = VARIANTS[oR.value]?.[v] ? v : ''; };
 function fillOdds(taken = []) {
-  const k = oW.value, race = raceOf(oR.value), list = slices(k, race, taken).sort((a, b) => b.g - a.g || a.p - b.p), top = Math.max(...list.map(s => s.p)), src = { wpn: WEAPONS, frc: FORCES }[k];
-  $('oTitle').textContent = `${W[k][0]} odds`; oR.parentNode.hidden = k === 'race';
-  $('oNote').textContent = `${list.length} options, strongest first. ` + (k === 'race' ? 'These are the same for everyone.' : taken.length ? `For ${aRace(race)}, with your first power left out.` : k === 'frc' ? `For ${aRace(race)}, once the abyss has answered.` : `For ${aRace(race)}. Change the race to compare.`);
-  $('oList').replaceChildren(...list.map(s => { const li = el('li'), t = k === 'race' ? TIERS[s.g] : k === 'pow' ? FX_TEXT[POWERS[s.val].fx] : k === 'wpn' ? WEAPONS[s.val].fx?.t : src?.[s.val].t, d = el('div'), b = el('i'); d.append(el('b', '', s.label)); if (t) d.append(el('small', '', t)); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', s.g === (k === 'race' ? 6 : BEST) ? TCOL[6] : k === 'race' ? TCOL[Math.max(1, s.g)] : s.g === 7 ? '#d9a8ff' : W[k][3]); li.append(d, el('strong', '', pct(s.p)), b); return li; })); $('oList').scrollTop = 0;
+  const k = oW.value, race = raceFor({ race: oR.value, var: k === 'var' || oV.value === '' ? null : +oV.value }), list = slices(k, race, taken).sort((a, b) => b.g - a.g || a.p - b.p), top = Math.max(...list.map(s => s.p)), src = { wpn: WEAPONS, frc: FORCES }[k];
+  $('oTitle').textContent = `${W[k][0]} odds`; oR.parentNode.hidden = k === 'race'; oV.parentNode.hidden = k === 'race' || k === 'var' || !VARIANTS[race.id];
+  $('oNote').textContent = !list.length ? `${race.name} has no variants. Only legendary, mythic and supreme races do.` : `${list.length} options, strongest first. ` + (k === 'race' ? 'These are the same for everyone.' : taken.length ? `For ${aRace(race)}, with your first power left out.` : k === 'frc' ? `For ${aRace(race)}, once the abyss has answered.` : `For ${aRace(race)}. Change the race to compare.`);
+  $('oList').replaceChildren(...list.map(s => { const li = el('li'), t = k === 'race' ? TIERS[s.g] : k === 'var' ? varText(VARIANTS[race.id][s.val]) : k === 'pow' ? FX_TEXT[POWERS[s.val].fx] : k === 'wpn' ? WEAPONS[s.val].fx?.t : src?.[s.val].t, d = el('div'), b = el('i'); d.append(el('b', '', s.label)); if (t) d.append(el('small', '', t)); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', s.g === (k === 'race' ? 6 : BEST) ? TCOL[6] : k === 'race' ? TCOL[Math.max(1, s.g)] : s.g === 7 ? '#d9a8ff' : W[k][3]); li.append(d, el('strong', '', pct(s.p)), b); return li; })); $('oList').scrollTop = 0;
 }
-oW.onchange = oR.onchange = () => fillOdds(); $('oClose').onclick = () => dlg.close(); dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+oW.onchange = oV.onchange = () => fillOdds(); oR.onchange = () => { fillVars(); fillOdds(); }; $('oClose').onclick = () => dlg.close(); dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 function build() { // paint the turning disc once; every frame after that only rotates it
   const n = $('stage').clientWidth, dpr = Math.min(2, devicePixelRatio || 1); if (!n) return; const px = Math.round(n * dpr); cv.width = cv.height = px; fx.width = fx.height = Math.round(px * 1.5);
   disc = el('canvas'); disc.width = disc.height = px; const x = disc.getContext('2d'), r = px / 2 * .9; x.translate(px / 2, px / 2); const stars = [];
@@ -136,10 +139,11 @@ function spin() {
 }
 function settle() {
   const { i, to } = spinning, s = sl[i]; rot = to; spinning = null; won = i; kick = 0;
-  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'wpn' || key === 'abs' || key === 'frc' ? s.val : gradeToValue(s.g);
-  D.i++; S.draft = D; save(); const race = raceOf(D.race), chance = `${pct(s.p)} chance`;
+  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'var' || key === 'wpn' || key === 'abs' || key === 'frc' ? s.val : gradeToValue(s.g);
+  D.i++; S.draft = D; save(); const race = raceFor(D), chance = `${pct(s.p)} chance`;
   $('plaque').textContent = s.label; $('plaque').className = 'won';
   $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'The abyss itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await, and the best slice of every wheel is now 10%.'][race.t]}`
+    : key === 'var' ? `${chance}. ${varText(race.v)}.`
     : key === 'abs' ? `${chance}. ${s.g ? 'Something answers. One more wheel will name it.' : 'Nothing answers. You walk on alone.'}` : key === 'frc' ? `${chance}. ${FORCES[s.val].t}.`
     : key === 'pow' ? `${chance}. ${FX_TEXT[POWERS[s.val].fx]}.` : key === 'wpn' ? `${chance}. ${WEAPONS[s.val].fx ? WEAPONS[s.val].fx.t + '.' : 'It is yours now.'}` : s.g === BEST ? `${D[key]}, past the limit of 100. ${chance}, the best there is.` : `${D[key]} out of 100, ${chance}.`;
   label(); sides(); harp(key === 'race' ? s.g + 1 : Math.max(0, s.g - 1), W[key] === W.mas ? 330 : 392); lit = 0;
@@ -181,7 +185,7 @@ function crown() {
 const rivalFor = c => S.champs.filter(x => x !== c).at(-1) || GATEKEEPER;
 const statRows = c => { const dl = el('dl'); for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) { const d = el('div'); d.innerHTML = icon(k); const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, c[k]) + '%'; b.append(i); d.append(el('dt', '', W[k][0].replace('Fighting skill', 'Skill').replace('Power mastery', 'Mastery')), el('dd', '', STATS[k][gradeOf(c[k])]), el('dd', '', c[k]), b); dl.append(d); } const add = (k, t, v) => { const d = el('div'); d.innerHTML = icon(k); d.append(el('dt', '', t), el('dd', '', v)); dl.append(d); }; add('wpn', 'Weapon', WEAPONS[c.wpn].name); if (WEAPONS[c.wpn].fx) { const e = el('dd', 'wfx', WEAPONS[c.wpn].fx.t); dl.lastChild.append(e); } add('pow', c.pow.length > 1 ? 'Powers' : 'Power', c.pow.map(i => POWERS[i].name).join(' and ')); if (c.abs) { add('frc', 'Abyss', `${FORCES[c.frc].name}, ${ABYSS[c.abs].toLowerCase()}`); dl.lastChild.append(el('dd', 'wfx', FORCES[c.frc].t)); } return dl; };
 function portrait(c, fresh) {
-  show('crown'); const box = $('crown'), r = raceOf(c.race), th = el('div', 'throne'), m = el('div', 'marble'), rival = rivalFor(c); th.append(sprite(c));
+  show('crown'); const box = $('crown'), r = raceFor(c), th = el('div', 'throne'), m = el('div', 'marble'), rival = rivalFor(c); th.append(sprite(c));
   const name = el('input'); name.id = 'champName'; name.value = c.name; name.maxLength = 24; name.setAttribute('aria-label', 'Champion name'); const go = btn('', () => fight(c, rivalFor(c)), 'gold'); go.textContent = `Fight ${rival.name}`;
   name.oninput = () => { const v = name.value.trim(); if (v) { c.name = v; save(); } }; name.onchange = () => { name.value = c.name; keep(c); };
   const pl = el('div', 'pl'); pl.append(el('small', '', `${TIERS[r.t]} ${r.name}. Power level`), fmt(powerLevel(c))); const row = el('div', 'row'); row.style.marginTop = '16px'; row.append(go, btn('Choose a rival', () => { hall(); scrollTo(0, 0); }), btn('Spin a new character', () => { begin(); scrollTo(0, 0); }));
@@ -193,7 +197,7 @@ function portrait(c, fresh) {
 function hall() {
   show('hall'); const cur = me(), box = $('hall'), cards = el('div', 'cards');
   const card = c => {
-    const d = el('div', 'marble card' + (c === cur ? ' me' : '')), r = raceOf(c.race), row = el('div', 'row'); d.append(sprite(c), el('h3', '', c.name), el('p', '', `${TIERS[r.t]} ${r.name}`), el('strong', '', fmt(powerLevel(c))), el('p', '', c === GATEKEEPER ? 'Always at the gate' : `${c.wins} won, ${c.losses} lost`));
+    const d = el('div', 'marble card' + (c === cur ? ' me' : '')), r = raceFor(c), row = el('div', 'row'); d.append(sprite(c), el('h3', '', c.name), el('p', '', `${TIERS[r.t]} ${r.name}`), el('strong', '', fmt(powerLevel(c))), el('p', '', c === GATEKEEPER ? 'Always at the gate' : `${c.wins} won, ${c.losses} lost`));
     if (c === cur) row.append(btn('View', () => portrait(c))); else { if (cur) row.append(btn('Challenge', () => fight(cur, c))); if (c !== GATEKEEPER) row.append(btn('Play as', () => { S.cur = c.id; save(); hall(); })); }
     if (c !== GATEKEEPER) { const b = btn('Release', () => { if (b.dataset.sure) { drop(c); hall(); } else { b.dataset.sure = 1; b.textContent = 'Delete for good?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Release'; } }, 3500); } }); row.append(b); } d.append(row); return d;
   };
