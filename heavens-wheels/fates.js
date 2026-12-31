@@ -57,6 +57,32 @@ const WEAPONS = [
   ['Excalibur', 7, 'blade', { n: 1, a: [30, 5, '#fffbe0', '#c98a1a', '#ffd45a'] }], ['Mjolnir', 7, 'mjolnir', { n: 1 }], ['Infinity Gauntlet', 7, 'gauntlet'], ['Gungnir', 7, 'spear', { n: 1, a: ['#ffd45a', '#fff0a8'] }],
   ['Ultima Weapon', 8, 'ultima', { n: 1 }]
 ].map(([name, g, k, o = {}]) => ({ name, g, k, a: o.a || [], said: o.n ? name : 'the ' + name.toLowerCase() }));
+// What legendary weapons do in a fight. say: the word that pops up, c: its colour, t: the rule as the player reads it.
+// Chances are per strike that lands. armor, regen, ward and power work all the time.
+const WEAPON_FX = {
+  'Sting': { crit: .2, say: 'Weak point', c: '#8fe4ff', t: '20% more likely to land a perfect blow' },
+  'Reaper scythe': { execute: 1.8, say: 'Reaped', c: '#cfd6e6', t: 'Hits 80% harder when the enemy is below 40% health' },
+  'Flame sword': { burn: .3, say: 'Ablaze', c: '#ff7a2a', t: 'Every hit burns for two turns' },
+  'Buster Sword': { crit: .1, critx: 2.3, say: 'Limit break', c: '#8af0ff', t: 'Perfect blows are likelier and hit far harder' },
+  'Lightsaber': { pierce: .8, say: 'Cut through', c: '#4aff7a', t: 'Ignores most of the enemy\'s durability' },
+  'Durandal': { armor: .9, say: 'Unbroken', c: '#f4ecd8', t: 'You take 10% less damage' },
+  'Blades of Chaos': { double: .3, say: 'Double hit', c: '#ff6a2a', t: '30% chance to strike twice' },
+  'Kusanagi': { again: .25, say: 'Swift wind', c: '#b8f0cc', t: '25% chance to move again' },
+  'Frostmourne': { drain: .4, say: 'Soul stolen', c: '#9fdcff', t: 'Heals you for 40% of the damage' },
+  'Andúril': { rage: .8, say: 'Reforged', c: '#ffffff', t: 'Hits up to 80% harder as your health falls' },
+  'Elder Wand': { power: 1.35, say: 'Mastered', c: '#a8ffe0', t: 'Your powers hit 35% harder' },
+  'Master Sword': { fresh: 1.6, say: 'Sword beam', c: '#8ab8ff', t: 'Hits 60% harder while you are above half health' },
+  'Storm trident': { bolt: .5, boltN: 14, say: 'Storm bolt', c: '#8fe4ff', t: '50% chance to call down a bolt for 14 more damage' },
+  'Dragonbone axe': { sunder: .4, say: 'Sundered', c: '#ff8a5a', t: 'Each hit breaks 40% of the enemy\'s durability' },
+  'Lance of dawn': { shield: .55, say: 'Dawn ward', c: '#fff6d0', t: '55% chance to shield you from the next blow' },
+  'Godslayer': { slay: 1.6, say: 'Godslayer', c: '#ff4a7a', t: 'Hits 60% harder against epic races and above' },
+  'Excalibur': { regen: .02, ward: true, say: 'Blessed', c: '#ffe07a', t: 'Starts with a shield and heals you a little every turn' },
+  'Mjolnir': { stun: .4, say: 'Thunder', c: '#8fb8ff', t: '40% chance to stun with lightning' },
+  'Infinity Gauntlet': { snap: .3, say: 'Snap', c: '#ffb02a', t: '30% chance to wipe out half the enemy\'s remaining health' },
+  'Gungnir': { sure: true, through: true, pierce: .5, say: 'True aim', c: '#ffd45a', t: 'Never misses, and passes through guards, shields and half of durability' },
+  'Ultima Weapon': { pierce: .6, drain: .4, stun: .35, say: 'Ultima', c: '#c8a0ff', t: 'Cuts through armour, heals you for 40% of the damage and can stun' }
+};
+for (const w of WEAPONS) w.fx = WEAPON_FX[w.name] || null;
 // [name, grade 0-7, what it does in a fight, colour]. Saved by place in the list, like weapons: only add at the end.
 const POWERS = [
   ['Bubbles', 0, 'none', '#7fd8f0'], ['Candlelight', 0, 'burn', '#ffc860'], ['Breeze', 1, 'none', '#a8e6cf'], ['Healing touch', 1, 'drain', '#6fdc8c'], ['Illusions', 2, 'stun', '#e59af0'], ['Stone skin', 2, 'ward', '#b59a78'],
@@ -74,6 +100,23 @@ const POWERS = [
 ].map(([name, g, fx, c]) => ({ name, g, fx, c }));
 const FX_TEXT = { none: 'No side effect', burn: 'Burns for two turns', stun: 'May cost the enemy a turn', drain: 'Heals you for part of the damage', ward: 'Shields you from the next blow', all: 'Burns, heals, stuns and shields at once' };
 
+// The abyss: first whether a force answers and how strongly (grade 0 is silence), then which one.
+const ABYSS = ['Silence', 'Whisper', 'Flicker', 'Stirring', 'Surging', 'Raging', 'Overwhelming', 'Cataclysmic', 'Bottomless'];
+const SILENCE = [.6, .45, .3, .16, .07, .01, .01]; // chance, by race tier, that nothing answers
+// [name, grade 0-7 (8: the best), colour, what it does, the rule as the player reads it]. Saved by place: only add at the end.
+// hit: damage multiplier. weak/might last all fight. curse: turns added to the enemy's cooldowns. renew: your powers are ready again.
+const FORCES = [
+  ['Moonlit Whisper', 0, '#c8d4ff', { hit: .7, weak: .1 }, 'Weakens the enemy by 10% for the fight'], ['Starlight Thread', 0, '#f4f0ff', { hit: .7, heal: .1 }, 'Mends 10% of your health'], ['Drifting Veil', 0, '#8a9ad0', { hit: .6, ward: 1 }, 'Shields you from the next blow'],
+  ['Tidal Moon', 1, '#6ab0ff', { hit: .8, stun: .35 }, '35% chance to stun'], ['Gravemist', 1, '#8ac0a0', { hit: .8, burn: .3 }, 'Clings and burns for two turns'], ['Echo of the Deep', 1, '#4a7ad0', { hit: .8, again: .5 }, '50% chance to move again'],
+  ['Comet Tail', 2, '#8af0ff', { hit: 1, burn: .4 }, 'Burns fiercely for two turns'], ['Dreamweaver', 2, '#d09aff', { hit: .9, stun: .5 }, '50% chance to stun'], ['Lantern of Lost Souls', 2, '#7affc0', { hit: .9, drain: .5 }, 'Heals you for half the damage'],
+  ['Aurora Mantle', 3, '#6affd0', { hit: .9, ward: 1, heal: .12 }, 'Shields you and mends 12% of your health'], ['Hollow Star', 3, '#ffb0f0', { hit: 1, sunder: .4 }, 'Breaks 40% of the enemy\'s durability'], ['Raven Omen', 3, '#6a5a9a', { hit: 1, curse: 2 }, 'Delays the enemy\'s powers by two turns'],
+  ['Eclipse', 4, '#ff9a4a', { hit: 1.05, weak: .25 }, 'Weakens the enemy by 25% for the fight'], ['Serpent of Stars', 4, '#7a8aff', { hit: 1.1, burn: .5 }, 'Venom burns for two turns'], ['Silent Choir', 4, '#e8e0ff', { hit: 1, stun: .5, curse: 1 }, '50% chance to stun, and delays enemy powers'],
+  ['Nebula Heart', 5, '#ff6ad0', { hit: 1, heal: .2, renew: 1 }, 'Mends 20% of your health and readies your powers'], ['Void Maw', 5, '#7a2aff', { hit: 1.2, drain: .6 }, 'Heals you for 60% of the damage'], ['Astral Chains', 5, '#a0c0ff', { hit: 1.1, stun: .85 }, '85% chance to stun'],
+  ['Supernova', 6, '#ffd86a', { hit: 1.6, burn: .25 }, 'A huge blast that keeps burning'], ['Event Horizon', 6, '#4a2ad0', { hit: 1.3, pierce: 1, through: 1 }, 'Ignores durability, guards and shields'], ['Thousand-Eyed Moon', 6, '#ff8ab0', { hit: 1.2, curse: 3, weak: .2 }, 'Weakens the enemy by 20% and delays their powers by three turns'],
+  ['Cosmic Rebirth', 7, '#ffffff', { hit: 1.2, heal: .4, renew: 1, might: .15 }, 'Mends 40% of your health, readies your powers and makes you 15% stronger'], ['Dying Universe', 7, '#ff4a4a', { hit: 1.9, sunder: .5 }, 'The heaviest blow, and it breaks half their durability'], ['Eater of Stars', 7, '#c04aff', { hit: 1.5, drain: .7, might: .2 }, 'Heals you for 70% of the damage and makes you 20% stronger'],
+  ['The First Darkness', 8, '#f6eeff', { hit: 2, drain: .5, stun: .6, curse: 2, ward: 1 }, 'Heals, shields, delays enemy powers and is likely to stun']
+].map(([name, g, c, fx, t]) => ({ name, g, c, fx, t }));
+
 const raceOf = id => RACES.find(r => r.id === id);
 const muOf = (race, key) => TIER_MU[race.t] + (race.lean[key] || 0);
 // chance of each grade: a bell curve around the race's centre
@@ -84,7 +127,10 @@ const shuffleOrder = n => { const h = Math.ceil(n / 2), o = []; for (let i = 0; 
 // The slices of one wheel: [{label, p, g, val}], where p sums to 1 and is also the slice's true size
 function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
-  const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : null;
+  const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : key === 'frc' ? FORCES : null;
+  if (key === 'abs') { // silence by tier, and the bell curve over whatever is left
+    const o = gradeOdds(muOf(race, key)), up = 1 - o[0], q = SILENCE[race.t]; return shuffleOrder(8).map(i => ({ label: ABYSS[i], p: lift(i ? (1 - q) * o[i] / up : q, 8, 1 - BEST_ODDS), g: i, val: i })).concat({ label: ABYSS[BEST], p: BEST_ODDS, g: BEST, val: BEST });
+  }
   if (list) {
     const odds = gradeOdds(muOf(race, key), 1.2), best = list.findIndex(x => x.g === BEST), all = taken.includes(best) && key === 'pow' ? 1 : 1 - BEST_ODDS, byGrade = list.map((_, i) => i).filter(i => i !== best).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
     const out = shuffleOrder(byGrade.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
@@ -94,38 +140,66 @@ function slices(key, race, taken = []) {
 }
 const pick = (sl, r = Math.random()) => { for (let i = 0; i < sl.length; i++) if ((r -= sl[i].p) < 0) return i; return sl.length - 1; };
 const powerCount = race => race.t >= 3 ? 2 : 1; // epic races and above get a second power
-const steps = race => ['race', 'str', 'spd', 'dur', 'skl', 'wpn', ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas'];
+const steps = (race, d) => ['race', 'str', 'spd', 'dur', 'skl', 'wpn', ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas', 'abs', ...(d && d.abs > 0 ? ['frc'] : [])];
 
 const MAX = 125; // what the best slice of a stat wheel is worth; everything else is 5-100
 const gradeToValue = (g, r = Math.random()) => g === BEST ? MAX : g * 12 + 5 + Math.floor(r * 12);
 const gradeOf = v => v > 100 ? BEST : Math.min(7, Math.max(0, Math.floor((v - 5) / 12)));
 const gs = g => g === BEST ? MAX : (g + 1) * 12.5, bestPower = c => Math.max(...c.pow.map(i => POWERS[i].g));
 function powerLevel(c) {
-  const s = c.str * .2 + c.spd * .16 + c.dur * .2 + c.skl * .14 + c.mas * .09 + gs(WEAPONS[c.wpn].g) * .12 + gs(bestPower(c)) * .09;
+  const s = c.str * .2 + c.spd * .16 + c.dur * .2 + c.skl * .14 + c.mas * .09 + gs(WEAPONS[c.wpn].g) * .12 + gs(bestPower(c)) * .09 + (c.abs ? (gs(c.abs) + gs(FORCES[c.frc].g)) * .03 : 0);
   return Math.round(100 * 100 ** (s / 100));
 }
 
 // ---------- combat ----------
-const fighter = c => ({ c, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: false, burn: 0, burnD: 0, stun: false });
+const fighter = c => ({ c, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!WEAPONS[c.wpn].fx?.ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, fcd: 2 }); // an abyss force needs two turns to wake
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // One action. Returns events for the screen to play: {who, type, n, text}
 function act(a, b, move, rnd = Math.random) {
-  const ev = [], A = a.c, B = b.c; a.guard = false; a.cd = a.cd.map(x => Math.max(0, x - 1));
-  const hurt = (n, kind) => { n *= (1 - B.dur / 300) * (.88 + rnd() * .24); if (b.ward) { n *= .35; b.ward = false; } if (b.guard) n *= .5; n = Math.max(1, Math.round(n)); b.hp = Math.max(0, b.hp - n); ev.push({ type: kind, n }); return n; };
-  if (move === 'guard') { const h = Math.min(a.max - a.hp, Math.round(a.max * .07)); a.hp += h; a.guard = true; a.cd = a.cd.map(x => Math.max(0, x - 1)); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
+  const ev = [], A = a.c, B = b.c, w = WEAPONS[A.wpn], W = w.fx || {}; a.guard = false; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1);
+  const heal = n => { const h = Math.min(a.max - a.hp, Math.round(n)); a.hp += h; return h; }, daze = () => { if (b.dazed || b.stun) return false; return b.stun = true; }; // nobody can be stunned twice running
+  const hurt = (n, kind, X = {}) => { n *= (1 - B.dur * (1 - b.sunder) * (1 - (X.pierce || 0)) / 300) * (.88 + rnd() * .24) * (1 + a.might) * (1 - a.weak) * (WEAPONS[B.wpn].fx?.armor || 1); if (!X.through) { if (b.ward) { n *= .35; b.ward = false; } if (b.guard) n *= .5; } n = Math.max(1, Math.round(n)); b.hp = Math.max(0, b.hp - n); ev.push({ type: kind, n }); return n; };
+  if (move === 'guard') { const h = Math.min(a.max - a.hp, Math.round(a.max * .07)); a.hp += h; a.guard = true; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
   else if (move === 'strike') {
-    const w = WEAPONS[A.wpn];
-    if (rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98)) ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` });
-    else { const crit = rnd() < .04 + A.skl / 450, n = hurt((8 + (A.str * .45 + gs(w.g) * .25 + A.skl * .3) * .35) * (crit ? 1.6 : 1), crit ? 'crit' : 'hit'); ev[0].text = `${A.name} ${crit ? 'lands a perfect blow' : 'strikes'} with ${w.k === 'fist' ? 'bare fists' : w.said} for ${n}.`; }
+    if (!W.sure && rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98)) ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` });
+    else {
+      const crit = rnd() < .04 + A.skl / 450 + (W.crit || 0), low = W.execute && b.hp < b.max * .4, slay = W.slay && raceOf(B.race).t >= 3, fresh = W.fresh && a.hp > a.max * .5, rage = W.rage ? 1 + W.rage * (1 - a.hp / a.max) : 1;
+      const base = (8 + (A.str * .45 + gs(w.g) * .25 + A.skl * .3) * .35) * (crit ? W.critx || 1.6 : 1) * (low ? W.execute : 1) * (slay ? W.slay : 1) * (fresh ? W.fresh : 1) * rage;
+      let n = hurt(base, crit ? 'crit' : 'hit', W), t = '', on = low || slay || fresh || rage > 1.25 || (crit && W.crit) || W.pierce; const more = x => { x = Math.min(b.hp, Math.round(x)); b.hp -= x; n += x; on = true; };
+      if (W.double && b.hp && rnd() < W.double) { n += hurt(base, 'hit', W); ev.pop(); on = true; t += ' The second blade follows.'; }
+      if (W.bolt && b.hp && rnd() < W.bolt) { more(W.boltN); t += ' A storm bolt follows.'; }
+      if (W.snap && b.hp > 1 && rnd() < W.snap) { more(b.hp / 2); t += ' With a snap, half of what was left is gone.'; }
+      if (W.burn && b.hp) { b.burn = 2; b.burnD = Math.max(2, Math.round(n * W.burn)); on = true; t += ' It keeps burning.'; }
+      if (W.drain) { const h = heal(n * W.drain); if (h) { on = true; t += ` ${h} health returns.`; } }
+      if (W.sunder && b.hp) { b.sunder = Math.min(1, b.sunder + W.sunder); on = true; t += ' Armour cracks.'; }
+      if (W.shield && rnd() < W.shield) { a.ward = on = true; t += ' A ward rises.'; }
+      if (W.stun && b.hp && rnd() < W.stun && daze()) { on = true; t += ` ${B.name} is stunned.`; }
+      if (W.again && b.hp && rnd() < W.again) { a.again = on = true; }
+      ev[0].n = n; if (on && w.fx) { ev[0].c = W.c; ev[0].say = W.say; }
+      ev[0].text = `${A.name} ${crit ? 'lands a perfect blow' : 'strikes'} with ${w.k === 'fist' ? 'bare fists' : w.said} for ${n}.${t}`;
+    }
+  } else if (move === 'abyss') {
+    const p = FORCES[A.frc], X = p.fx, n = hurt((10 + gs(A.abs) * .36) * X.hit, 'power', X); let t = `${A.name} calls on ${p.name} for ${n}.`; a.fcd = 5; ev[0].c = p.c; ev[0].say = p.name;
+    if (X.burn) { b.burn = 2; b.burnD = Math.max(2, Math.round(n * X.burn)); t += ' It keeps burning.'; }
+    const h = heal(n * (X.drain || 0) + a.max * (X.heal || 0)); if (h) t += ` ${h} health returns.`;
+    if (X.ward) { a.ward = true; t += ' A ward rises.'; }
+    if (X.sunder) { b.sunder = Math.min(1, b.sunder + X.sunder); t += ' Armour cracks.'; }
+    if (X.weak) { b.weak = Math.min(.5, b.weak + X.weak); t += ` ${B.name} is weakened.`; }
+    if (X.curse) { b.cd = b.cd.map(x => x + X.curse); b.fcd += X.curse; t += ` ${B.name} loses their grip on their powers.`; }
+    if (X.renew) { a.cd = a.cd.map(() => 0); t += ' Every power is ready.'; }
+    if (X.might) { a.might = Math.min(.6, a.might + X.might); t += ` ${A.name} grows stronger.`; }
+    if (X.stun && rnd() < X.stun && daze()) t += ` ${B.name} is stunned.`;
+    if (X.again && rnd() < X.again) a.again = true;
+    ev[0].text = t;
   } else {
     const i = +move, p = POWERS[A.pow[i]]; a.cd[i] = 3;
     if (rnd() < clamp((40 - A.mas) / 110, 0, .32)) ev.push({ type: 'fizzle', text: `${A.name} loses control of ${p.name}. It fizzles.` });
     else {
-      const n = hurt(14 + (gs(p.g) * .5 + A.mas * .5) * .48, 'power'); let t = `${A.name} unleashes ${p.name} for ${n}.`; ev[0].c = p.c; const has = q => p.fx === q || p.fx === 'all';
+      const n = hurt((14 + (gs(p.g) * .5 + A.mas * .5) * .48) * (W.power || 1), 'power'); if (W.power) ev[0].say = W.say; let t = `${A.name} unleashes ${p.name} for ${n}.`; ev[0].c = p.c; const has = q => p.fx === q || p.fx === 'all';
       if (has('burn')) { b.burn = 2; b.burnD = Math.max(2, Math.round(n * .2)); t += ' It keeps burning.'; }
-      if (has('drain')) { const h = Math.min(a.max - a.hp, Math.round(n * .4)); a.hp += h; if (h) t += ` ${h} health returns.`; }
+      if (has('drain')) { const h = heal(n * .4); if (h) t += ` ${h} health returns.`; }
       if (has('ward')) { a.ward = true; t += ' A ward rises.'; }
-      if (has('stun') && rnd() < .2 + A.mas / 300) { b.stun = true; t += ` ${B.name} is stunned.`; }
+      if (has('stun') && rnd() < .2 + A.mas / 300 && daze()) { t += ` ${B.name} is stunned.`; }
       ev[0].text = t;
     }
   }
@@ -134,11 +208,12 @@ function act(a, b, move, rnd = Math.random) {
 // Called as a fighter's turn begins; false means the turn is lost
 function upkeep(f) {
   const ev = []; if (f.burn > 0) { f.burn--; f.hp = Math.max(0, f.hp - f.burnD); ev.push({ type: 'burn', n: f.burnD, text: `${f.c.name} burns for ${f.burnD}.` }); }
-  if (f.hp > 0 && f.stun) { f.stun = false; f.guard = false; ev.push({ type: 'stun', text: `${f.c.name} is stunned and loses the turn.` }); return { ev, go: false }; }
-  return { ev, go: f.hp > 0 };
+  const R = WEAPONS[f.c.wpn].fx?.regen, h = R && f.hp > 0 ? Math.min(f.max - f.hp, Math.round(f.max * R)) : 0; if (h) { f.hp += h; ev.push({ type: 'regen', n: h, text: `${WEAPONS[f.c.wpn].name} heals ${f.c.name} for ${h}.` }); }
+  if (f.hp > 0 && f.stun) { f.stun = false; f.dazed = true; f.guard = false; ev.push({ type: 'stun', text: `${f.c.name} is stunned and loses the turn.` }); return { ev, go: false }; }
+  f.dazed = false; return { ev, go: f.hp > 0 };
 }
-const extraTurn = (a, b, rnd = Math.random) => rnd() < clamp((a.c.spd - b.c.spd) / 160, 0, .4);
-const foeMove = (a, b, rnd = Math.random) => { const r = a.cd.findIndex(x => x === 0); if (r >= 0 && a.c.mas > 14 && rnd() < .75) return r; if (a.hp < a.max * .35 && !a.guard && rnd() < .3) return 'guard'; return 'strike'; };
+const extraTurn = (a, b, rnd = Math.random) => { if (a.again) { a.again = false; return true; } return rnd() < clamp((a.c.spd - b.c.spd) / 160, 0, .4); };
+const foeMove = (a, b, rnd = Math.random) => { if (a.c.abs && !a.fcd && rnd() < .85) return 'abyss'; const r = a.cd.findIndex(x => x === 0); if (r >= 0 && a.c.mas > 14 && rnd() < .75) return r; if (a.hp < a.max * .35 && !a.guard && rnd() < .3) return 'guard'; return 'strike'; };
 
 const NAMES = [['Ka', 'Ael', 'Vor', 'Thal', 'Ser', 'Bryn', 'Mor', 'Zeph', 'Ori', 'Gar', 'Lys', 'Eza', 'Dra', 'Isk', 'Cael', 'Nim'], ['a', 'i', 'o', 'e', 'ar', 'en', 'u', 'ith'], ['dor', 'riel', 'gash', 'mir', 'thas', 'nox', 'wyn', 'rak', 'los', 'vane', 'zul', 'bel']];
 const newName = (rnd = Math.random) => NAMES.map(l => l[Math.floor(rnd() * l.length)]).join('');
@@ -149,6 +224,7 @@ function cleanChampion(c) {
   if (!c || typeof c !== 'object' || !raceOf(c.race) || !WEAPONS[c.wpn] || !Array.isArray(c.pow) || !c.pow.length || !c.pow.every(i => POWERS[i])) return null;
   const o = { id: String(c.id), name: String(c.name || 'Nameless').slice(0, 24), race: c.race, seed: c.seed >>> 0, at: +c.at || 0, wpn: +c.wpn, pow: c.pow.slice(0, 2).map(Number), wins: Math.max(0, c.wins | 0), losses: Math.max(0, c.losses | 0) };
   for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) o[k] = clamp(Math.round(+c[k]) || 5, 5, MAX);
+  o.abs = Number.isInteger(c.abs) && ABYSS[c.abs] && FORCES[c.frc] ? c.abs : 0; if (o.abs) o.frc = +c.frc; // champions from before the abyss simply have none
   if (c.synced) o.synced = true; return /^[\w-]{1,40}$/.test(o.id) ? o : null;
 }
-if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, slices, pick, steps, raceOf, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, cleanChampion, GATEKEEPER, newName };
+if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, cleanChampion, GATEKEEPER, newName };

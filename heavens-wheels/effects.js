@@ -28,6 +28,25 @@ function rimTendrils(x, t, k) {
   if (t > rimNext && t !== 1) { const a = rnd(TAU), d = rnd(.4, 1), p = []; for (let i = 0; i <= 10; i++) { const b = a + d * i / 10, r = 1.03 + rnd(-.03, .05); p.push([Math.cos(b) * r, Math.sin(b) * r]); } rimBolt = { p, until: t + .16 }; rimNext = t + rnd(.25, 1.4) * (1 - k * .7); }
   if (rimBolt && t < rimBolt.until) drawBolt(x, rimBolt.p, 1, .0055);
 }
+// ---------- landing on something strong ----------
+// lvl 1-4 by rarity. Particles take the wheel's own shape. s: seconds since landing, R: wheel radius in pixels.
+const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
+const makeBurst = (lvl, key, c) => ({ lvl, key, c, s: 0, z: [], zAt: 0, p: Array.from({ length: 14 + lvl * 22 }, () => ({ a: rnd(TAU), v: rnd(.5, 1.2 + lvl * .45), r: rnd(TAU), w: rnd(-5, 5), k: rnd(.7, 1.5) * (1 + lvl * .12), d: rnd(0, lvl * .25), pale: Math.random() < .35 })) });
+function drawBurst(x, B, cx, cy, R, W, H, holes) {
+  const { lvl, s, c } = B, T = BURST_TIME[lvl], q = s / T, ease = 1 - (1 - Math.min(1, s / .9)) ** 3, fade = Math.min(1, (1 - q) * 2.5), full = new Path2D(); full.rect(0, 0, W, H); full.arc(cx, cy, R, 0, TAU, true); full.closePath(); for (const h of holes) full.rect(h.left, h.top, h.width, h.height);
+  x.save(); x.clip(full, 'evenodd'); // nothing here covers the wheel, the result or the button
+  if (lvl > 3) { x.fillStyle = `rgba(3,1,8,${.72 * ease * fade})`; x.fillRect(0, 0, W, H); }
+  if (lvl > 2) { // slow rays, and for the very best a pillar of light
+    x.save(); x.translate(cx, cy); x.rotate(s * .25); const L = R * (lvl > 3 ? 3.4 : 2.3) * ease, g = x.createRadialGradient(0, 0, R * .9, 0, 0, L + R * .95); g.addColorStop(0, c); g.addColorStop(1, c + '00'); x.fillStyle = g; x.globalAlpha = .55 * fade; for (let i = 0; i < 14; i++) { const a = i / 14 * TAU, d = i % 2 ? .07 : .13; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(a - d) * (L + R), Math.sin(a - d) * (L + R)); x.lineTo(Math.cos(a + d) * (L + R), Math.sin(a + d) * (L + R)); x.fill(); } x.restore();
+    if (lvl > 3) { const w = R * .75 * ease, h = x.createLinearGradient(cx - w, 0, cx + w, 0); h.addColorStop(0, '#ffffff00'); h.addColorStop(.5, '#f0e2ffd0'); h.addColorStop(1, '#ffffff00'); x.globalAlpha = fade; x.fillStyle = h; x.fillRect(cx - w, 0, w * 2, H); }
+    x.globalAlpha = fade; const n = lvl > 3 ? 18 : 11; for (let i = 0; i < n; i++) { const a = i / n * TAU + .2; tendril(x, cx + Math.cos(a) * R * .9, cy + Math.sin(a) * R * .9, a, R * (lvl > 3 ? 1.35 : .85) * ease * (.8 + .3 * Math.sin(i * 2.7)) + 1, R * .15, s * 2.2, i * 1.7, i % 2 ? 1 : -1, 2); }
+  }
+  for (let i = 0; i <= lvl; i++) { const r = (s - i * .22) / 1.1; if (r < 0 || r > 1) continue; x.globalAlpha = (1 - r) * .9; x.strokeStyle = i % 2 ? '#ffffff' : c; x.lineWidth = R * .07 * (1 - r) + 1; x.beginPath(); x.arc(cx, cy, R * (1 + (1 - (1 - r) ** 2) * (.5 + lvl * .22)), 0, TAU); x.stroke(); }
+  if (lvl > 1 || B.key === 'spd') { if (s > B.zAt && s < T * .55) { B.zAt = s + .14; B.z = Array.from({ length: 3 + lvl * 2 }, () => { const a = rnd(TAU), b = a + rnd(-.25, .25), l = R * rnd(1.35, 1.5 + lvl * .22); return zap(cx + Math.cos(a) * R, cy + Math.sin(a) * R, cx + Math.cos(b) * l, cy + Math.sin(b) * l, 8, R * .045); }); } if (s < T * .55 + .14) for (const z of B.z) drawBolt(x, z, Math.max(0, Math.min(1, (B.zAt - s) * 9)), .9); }
+  for (const p of B.p) { const u = s - p.d; if (u < 0) continue; const d = R * (1 + p.v * (1 - Math.exp(-u * 1.7))), px = cx + Math.cos(p.a) * d, py = cy + Math.sin(p.a) * d + u * u * R * .1; x.globalAlpha = fade; x.save(); x.translate(px, py); x.rotate(p.r + p.w * u); const k = p.k * R / 230; x.scale(k, k);
+    if (B.key === 'spd') { x.strokeStyle = p.pale ? '#ffffff' : c; x.lineWidth = 2.5; x.beginPath(); x.moveTo(-4, -11); x.lineTo(3, -2); x.lineTo(-3, 1); x.lineTo(4, 11); x.stroke(); } else if (B.key === 'pow') { x.fillStyle = ['#ff6a2a', '#8fe4ff', '#ffe94a', '#6fdc8c', '#ff7ad0', '#c59aff'][Math.floor(p.r)] || c; x.beginPath(); x.arc(0, 0, 6, 0, TAU); x.fill(); x.fillStyle = '#ffffff'; x.beginPath(); x.arc(-2, -2, 2, 0, TAU); x.fill(); } else fillStroke(x, CHIP[B.key], p.pale ? '#ffffff' : c, '#1a0b33', 1.2); x.restore(); }
+  x.restore(); x.globalAlpha = 1;
+}
 const FXS = {
   race(x, t, k, P, dt) { // black feathers and violet motes sinking into the dark
     drift(P, 26, first => ({ x: rnd(-1.45, 1.45), y: first ? rnd(-1.45, 1.4) : -1.5, v: rnd(.1, .25), a: rnd(TAU), l: 12, f: Math.random() < .55 }), p => { p.y += p.v * dt * (1 + k * 3); p.a += dt; if (p.y > 1.5) p.l = 0; }, dt);
@@ -64,6 +83,15 @@ const FXS = {
     x.strokeStyle = '#ffffff90'; x.lineWidth = .01; for (const r of [1.13, 1.36]) { x.beginPath(); x.arc(0, 0, r, 0, TAU); x.stroke(); }
     for (let i = 0; i < 24; i++) { const a = i / 24 * TAU - t * .15; spot(x, a, 1.245, () => { x.strokeStyle = '#d0a8ff'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(-4, 5); x.lineTo(i % 3 ? 0 : 4, -5); x.lineTo(4, i % 2 ? 5 : 0); if (i % 4 === 0) x.lineTo(-4, 0); x.stroke(); }, .009, a + Math.PI / 2); }
     ['#ff6a2a', '#8fe4ff', '#ffe94a', '#6fdc8c', '#d42646', '#c59aff', '#ffffff', '#ff7ad0'].forEach((c, i) => { const dir = i % 2 ? 1 : -1, a0 = i / 8 * TAU + dir * t * (.35 + k * 1.8), r = i % 2 ? 1.13 : 1.36; for (let j = 9; j >= 0; j--) { x.globalAlpha = (1 - j / 10) * .8; x.fillStyle = c; x.beginPath(); const a = a0 - dir * j * .045; x.arc(Math.cos(a) * r, Math.sin(a) * r, .06 * (1 - j / 12), 0, TAU); x.fill(); } x.globalAlpha = 1; x.fillStyle = '#fff'; x.beginPath(); x.arc(Math.cos(a0) * r - .015, Math.sin(a0) * r - .015, .02, 0, TAU); x.fill(); });
+  },
+  abs(x, t, k, P, dt) { // everything nearby spirals down into the dark
+    for (let i = 0; i < 6; i++) { x.beginPath(); for (let j = 0; j <= 26; j++) { const q = j / 26, a = i / 6 * TAU + q * 2.6 + t * (.35 + k * 1.6), r = 1.47 - q * .47; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.strokeStyle = i % 2 ? '#7a3cffa0' : '#d08aff70'; x.lineWidth = i % 2 ? .03 : .012; x.stroke(); }
+    drift(P, 40 + Math.round(k * 40), () => ({ a: rnd(TAU), r: 1.5, s: rnd(.006, .018), l: 6 }), (p, d) => { p.r -= d * (.12 + k * .5); p.a += d * (.6 + k * 2); if (p.r < 1) p.l = 0; }, dt); for (const p of P) { x.fillStyle = '#e6d0ff'; x.beginPath(); x.arc(Math.cos(p.a) * p.r, Math.sin(p.a) * p.r, p.s, 0, TAU); x.fill(); }
+  },
+  frc(x, t, k) { // worlds and watching eyes in orbit
+    x.strokeStyle = '#b08aff60'; x.lineWidth = .008; for (const r of [1.14, 1.28, 1.42]) { x.beginPath(); x.arc(0, 0, r, 0, TAU); x.stroke(); }
+    [['#ff8ab0', 1.14, .07], ['#8af0ff', 1.28, .055], ['#ffd86a', 1.42, .06], ['#a06aff', 1.28, .08], ['#7affc0', 1.42, .045]].forEach(([c, r, s], i) => { const a = i * 1.31 + t * (.5 - r * .22) * (1 + k * 4) * (i % 2 ? 1 : -1), X = Math.cos(a) * r, Y = Math.sin(a) * r; x.fillStyle = c; x.beginPath(); x.arc(X, Y, s, 0, TAU); x.fill(); x.save(); x.clip(); x.fillStyle = '#0a0418c0'; x.beginPath(); x.arc(X + s * .5, Y + s * .4, s, 0, TAU); x.fill(); x.restore(); if (i === 3) { x.strokeStyle = '#e6d0ff'; x.lineWidth = .012; x.beginPath(); x.ellipse(X, Y, s * 1.8, s * .5, -.4, 0, TAU); x.stroke(); } });
+    for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + .45 - t * .06, open = Math.max(.08, Math.min(1, 1.6 * Math.abs(Math.sin(t * .5 + i * 1.7)))); spot(x, a, 1.22, () => { x.beginPath(); x.moveTo(-11, 0); x.quadraticCurveTo(0, -12 * open, 11, 0); x.quadraticCurveTo(0, 12 * open, -11, 0); x.fillStyle = '#e6d0ff'; x.fill(); x.strokeStyle = '#5a1ad0'; x.lineWidth = 1.5; x.stroke(); x.fillStyle = '#1a0638'; x.beginPath(); x.ellipse(0, 0, 2, 5.5 * open, 0, 0, TAU); x.fill(); }, .0075); }
   },
   mas(x, t, k) { // constellations wheeling overhead
     const pt = i => { const a = i * 2.39996 + t * (.03 + k * .25), r = 1.12 + (i * 37 % 34) / 100; return [Math.cos(a) * r, Math.sin(a) * r]; }, N = 46, pts = Array.from({ length: N }, (_, i) => pt(i));

@@ -176,12 +176,14 @@ function pixels(c) {
   // --- the power, burning in the off hand
   part(() => O(off.x - 1, off.y - 3, 2 + mast * .35, 2 + mast * .35, pw.c), mixc(pw.c, '#2a1a4a', .35));
   raw(() => { put(off.x - 1, off.y - 4, '#ffffff'); put(off.x - 2, off.y - 4, '#ffffff'); for (let i = 0; i < mast; i++) { const a = r() * 7, q = 5 + r() * 5; put(off.x - 1 + Math.cos(a) * q, off.y - 3 + Math.sin(a) * q, POWERS[c.pow[i % c.pow.length]].c); } });
+  // --- an abyss force circles its bearer, wider awake the stronger it is
+  if (c.abs) { const f = FORCES[c.frc].c, n = 10 + c.abs * 7; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + c.seed, x = Math.round(CX + 1 + Math.cos(a) * 27), y = Math.round(top + 6 + Math.sin(a) * (17 + c.abs)), o = y * SW + x; if (x >= 0 && x < SW && y >= 0 && y < SH && !main[o]) main[o] = i % 3 ? f : '#ffffff'; if (i % 5 === 0 && x > 0 && x < SW - 1 && y > 0 && y < SH - 1) for (const d of [1, -1, SW, -SW]) if (!main[o + d]) main[o + d] = f; } }
   return main;
 }
 const cache = new Map();
 // Returns a <canvas> with the champion on it; CSS decides how big it looks
 function sprite(c, cls = '') {
-  const key = [c.race, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
+  const key = [c.race, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
   const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = SW; cv.height = SH; cv.className = 'sprite ' + cls; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${c.name}, ${raceOf(c.race).name}`);
   px.forEach((p, i) => { if (p) { x.fillStyle = p; x.fillRect(i % SW, i / SW | 0, 1, 1); } }); return cv;
 }

@@ -12,12 +12,14 @@ const W = {
   skl: ['Fighting skill', '#521048', '#130614', '#d84ab8', 'How well do you fight? Skill lands blows and finds weak points.', 'M4 3l13 13M20 3L7 16M14 19l5-5M10 19l-5-5M18 18l3 3M6 18l-3 3'],
   wpn: ['Weapon', '#4a1c3a', '#140810', '#d0607a', 'What does the forge hand you?', 'M20 3l-1 5-9 9-3-3 9-9zM5 12l7 7M8 16l-5 5'],
   pow: ['Power', '#3c1280', '#0e0620', '#9a4dff', 'Which power answers you?', 'M12 2q7 7 6 13a6 6 0 0 1-12 0q0-4 3-6 0 3 2 3 2-4 1-10'],
+  abs: ['Abyss force', '#2a0a5a', '#030107', '#a04aff', 'Does the abyss answer you, and how loudly? The strong are rarely ignored.', 'M12 12q1-2 3 0t-2 4-6-1-1-7 8-3 6 9-8 7-11-3'],
+  frc: ['The force that answers', '#101a5c', '#04030c', '#c05aff', 'Something vast has noticed you. What is it?', 'M2 12q10-12 20 0-10 12-20 0zM12 7q4 5 0 10-4-5 0-10'],
   mas: ['Power mastery', '#17104a', '#05040f', '#7a6aff', 'How well do you wield it? Low mastery can fizzle.', 'M12 2l2.500 7H22l-6 4.500 2.300 7.500L12 16.500 5.700 21 8 13.500 2 9h7.500z']
 };
 const TCOL = ['#352c4c', '#453c8c', '#6440c4', '#9440d4', '#c850cc', '#ff8ae4', '#f6eeff'];
 const aRace = r => (/^[AEIO]/.test(r.name) ? 'an ' : 'a ') + r.name;
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${W[k][5]}"/></svg>`;
-const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
+const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : k === 'abs' ? ABYSS[c.abs] : k === 'frc' ? FORCES[c.frc].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
 
 // ---------- save ----------
 const KEY = 'heavens-wheels-1'; let mem = {};
@@ -44,30 +46,31 @@ const drop = c => { S.champs = S.champs.filter(x => x !== c); if (S.cur === c.id
 let ac; const wake = () => { try { ac ??= new (window.AudioContext || webkitAudioContext)(); if (ac.state === 'suspended') ac.resume().catch(() => { }); } catch { } };
 const tone = (f, t = 0, d = .15, type = 'sine', v = .12, to = f) => { if (!S.snd || !ac) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), s + d); a.gain.setValueAtTime(v, s); a.gain.exponentialRampToValueAtTime(.0008, s + d); o.connect(a).connect(ac.destination); o.start(s); o.stop(s + d); };
 const harp = (g, base = 392) => [0, 4, 7, 11, 12, 16, 19, 24].slice(0, 2 + g).forEach((n, i) => tone(base * 2 ** (n / 12), i * .08, .7, 'triangle', .11));
-const SND = { hit: () => tone(160, 0, .16, 'square', .1, 60), crit: () => { tone(220, 0, .22, 'square', .13, 50); tone(1200, .03, .2); }, power: () => tone(300, 0, .5, 'sawtooth', .09, 1100), guard: () => tone(520, 0, .25, 'triangle', .1, 660), miss: () => tone(700, 0, .12, 'sine', .07, 300), fizzle: () => tone(400, 0, .4, 'sawtooth', .06, 90), burn: () => tone(240, 0, .2, 'sawtooth', .06, 120), stun: () => tone(900, 0, .3, 'sine', .08, 450) };
+const SND = { hit: () => tone(160, 0, .16, 'square', .1, 60), crit: () => { tone(220, 0, .22, 'square', .13, 50); tone(1200, .03, .2); }, power: () => tone(300, 0, .5, 'sawtooth', .09, 1100), guard: () => tone(520, 0, .25, 'triangle', .1, 660), miss: () => tone(700, 0, .12, 'sine', .07, 300), fizzle: () => tone(400, 0, .4, 'sawtooth', .06, 90), regen: () => tone(440, 0, .35, 'sine', .08, 880), burn: () => tone(240, 0, .2, 'sawtooth', .06, 120), stun: () => tone(900, 0, .3, 'sine', .08, 450) };
 
 // ---------- views ----------
-let view = '';
-function show(v, k = 'race') { view = v; for (const s of ['spin', 'crown', 'hall', 'arena']) $(s).hidden = s !== v; const st = document.body.style; st.setProperty('--s1', W[k][1]); st.setProperty('--s2', W[k][2]); nav(); }
+let view = '', burst = null;
+function show(v, k = 'race') { view = v; burst = null; for (const s of ['spin', 'crown', 'hall', 'arena']) $(s).hidden = s !== v; const st = document.body.style; st.setProperty('--s1', W[k][1]); st.setProperty('--s2', W[k][2]); nav(); }
 function nav() { $('bHall').textContent = view === 'hall' ? 'Back to the wheels' : `Hall (${S.champs.length})`; $('bSnd').textContent = S.snd ? 'Sound on' : 'Sound off'; }
 $('bHall').onclick = () => { wake(); if (spinning) settle(); duel = null; if (view === 'hall') begin(); else hall(); scrollTo(0, 0); };
 $('bSnd').onclick = () => { S.snd = !S.snd; wake(); save(); nav(); if (S.snd) harp(1); };
 
 // ---------- wheels ----------
-let D, key, sl, rot = 0, spinning = null, won = null, disc = null, hub = null, lastI = -1, kick = 0, energy = 0, P = [], lit = 0;
+let D, key, sl, rot = 0, spinning = null, won = null, disc = null, hub = null, lastI = -1, kick = 0, energy = 0, P = [], lit = 0, glint = 0;
 const cv = $('wheel'), X = cv.getContext('2d'), fx = $('fx'), Y = fx.getContext('2d');
-const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; const st = steps(R); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'wpn' ? WEAPONS[d.wpn] : d[k] >= 5 && d[k] <= MAX)) ? d : null; };
-function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], seed: Math.random() * 2 ** 31 | 0 }; const n = steps(raceOf(D.race)).length; if (D.i >= n) return crown(); setWheel(); }
+const cleanDraft = d => { if (!d || typeof d !== 'object' || !Number.isInteger(d.i) || d.i < 0) return null; const R = raceOf(d.race); if (d.i > 0 && !R) return null; const st = steps(R, d); if (d.i > st.length) return null; const done = st.slice(0, d.i); if (!Array.isArray(d.pow) || d.pow.length !== done.filter(k => k === 'pow').length || !d.pow.every(i => POWERS[i])) return null; return done.every(k => k === 'race' || k === 'pow' || (k === 'wpn' ? WEAPONS[d.wpn] : k === 'abs' ? Number.isInteger(d.abs) && ABYSS[d.abs] : k === 'frc' ? FORCES[d.frc] : d[k] >= 5 && d[k] <= MAX)) ? d : null; };
+const stepsOf = () => steps(raceOf(D.race), D);
+function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], seed: Math.random() * 2 ** 31 | 0 }; const n = stepsOf().length; if (D.i >= n) return crown(); setWheel(); }
 function setWheel() {
-  const race = raceOf(D.race), st = steps(race); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
+  const race = raceOf(D.race), st = stepsOf(); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
   show('spin', key); const second = key === 'pow' && D.pow.length; $('wName').textContent = second ? 'Second power' : W[key][0];
   $('note').textContent = second ? `${aRace(race).replace('a', 'A')} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); buttons(); sides(); build();
 }
-const label = () => { $('bSpin').textContent = won === null ? spinning ? 'Hurry it along' : 'Spin the wheel' : D.i >= steps(raceOf(D.race)).length ? 'Meet your champion' : `On to ${(W[steps(raceOf(D.race))[D.i]][0]).toLowerCase()}`; };
+const label = () => { $('bSpin').textContent = won === null ? spinning ? 'Hurry it along' : 'Spin the wheel' : D.i >= stepsOf().length ? 'Meet your champion' : `On to ${(W[stepsOf()[D.i]][0]).toLowerCase()}`; };
 const buttons = label;
 const colour = s => s.g === BEST ? TCOL[6] : key === 'race' ? TCOL[s.g] : s.g === 7 ? '#d9a8ff' : mixc('#1c122e', W[key][3], .08 + s.g * .13);
 function sides() {
-  const race = raceOf(D.race), st = steps(race), ol = $('ledger').querySelector('ol'); let pn = 0;
+  const race = raceOf(D.race), st = stepsOf(), ol = $('ledger').querySelector('ol'); let pn = 0;
   ol.replaceChildren(...st.map((k, i) => { const li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'); li.innerHTML = icon(k); const d = el('div'), n = k === 'pow' ? pn++ : 0; d.append(el('small', '', n ? 'Second power' : W[k][0]), el('b', '', i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); li.append(d); return li; }));
   $('odds').querySelector('h3').textContent = key === 'race' ? 'Your odds' : `Odds for ${aRace(race)}`;
   const top = Math.max(...sl.map(s => s.p)); $('odds').querySelector('ul').replaceChildren(...sl.map((s, i) => ({ s, i })).sort((a, b) => b.s.g - a.s.g || a.s.p - b.s.p).map(({ s, i }) => { const li = el('li', i === won ? 'hit' : ''); li.append(el('span', '', s.label), el('span', '', pct(s.p))); const b = el('i'); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', key === 'race' ? TCOL[s.g] : s.g === BEST ? TCOL[6] : s.g === 7 ? '#d9a8ff' : W[key][3]); li.append(b); return li; }));
@@ -91,26 +94,38 @@ function paint() {
   X.fillStyle = '#00000080'; X.beginPath(); X.arc(0, h * .02, h * .975, 0, TAU); X.fill();
   X.fillStyle = g('#a66bff', '#2a0f5e'); X.beginPath(); X.arc(0, 0, h * .97, 0, TAU); X.fill(); X.fillStyle = '#0c0616'; X.beginPath(); X.arc(0, 0, h * .955, 0, TAU); X.fill(); X.fillStyle = g('#35127a', '#a66bff'); X.beginPath(); X.arc(0, 0, h * .915, 0, TAU); X.fill();
   X.save(); X.rotate(rot); X.drawImage(disc, -h, -h); for (let i = 0; i < 24; i++) { X.rotate(TAU / 24); X.fillStyle = i % 2 ? '#8a4dff' : '#ecdcff'; X.strokeStyle = '#1a0b33'; X.lineWidth = n / 500; X.beginPath(); X.arc(0, -h * .936, h * .013, 0, TAU); X.fill(); X.stroke(); } X.restore();
+  sl.forEach((s, i) => { // the strongest slices glint as they turn
+    const v = strong(s); if (v < 3) return; X.save(); X.rotate(rot); X.strokeStyle = v > 3 ? '#ffffff' : '#f0d0ff'; X.globalAlpha = calm ? .7 : .45 + .45 * Math.sin(glint * 3 + i); X.lineWidth = h * (v > 3 ? .014 : .009); X.beginPath(); X.moveTo(0, 0); X.arc(0, 0, h * .9, s.a - TAU / 4, s.a - TAU / 4 + s.p * TAU); X.closePath(); X.stroke();
+    X.rotate(s.a - TAU / 4 + s.p * TAU / 2); for (let j = 0; j < v - 2; j++) { const u = calm ? .8 : (glint * .55 + i * .37 + j * .5) % 1; X.save(); X.translate(h * (.24 + .64 * u), 0); X.rotate(glint * 2); const z = h * (v > 3 ? .0065 : .0042) * Math.sin(u * Math.PI); X.scale(z, z); X.globalAlpha = 1; X.fillStyle = '#fff'; X.fill(STAR); X.restore(); } X.restore();
+  });
   if (won !== null && !spinning) { const s = sl[won]; X.save(); X.rotate(rot); X.strokeStyle = `rgba(255,255,255,${.65 + .35 * Math.sin(lit * 6)})`; X.lineWidth = h * .025; X.beginPath(); X.moveTo(0, 0); X.arc(0, 0, h * .9, s.a - TAU / 4, s.a - TAU / 4 + s.p * TAU); X.closePath(); X.stroke(); X.restore(); }
   X.fillStyle = g('#b88aff', '#35127a'); X.beginPath(); X.arc(0, 0, h * .2, 0, TAU); X.fill(); X.fillStyle = '#0c0616'; X.beginPath(); X.arc(0, 0, h * .17, 0, TAU); X.fill();
   X.save(); X.scale(h * .0095, h * .0095); X.translate(-12, -12); X.strokeStyle = W[key][3]; X.lineWidth = 2; X.lineJoin = X.lineCap = 'round'; X.stroke(hub); X.restore();
   X.save(); X.translate(0, -h * .985); X.rotate(-kick * .35); X.beginPath(); X.moveTo(0, h * .17); X.quadraticCurveTo(-h * .075, h * .06, -h * .06, 0); X.lineTo(h * .06, 0); X.quadraticCurveTo(h * .075, h * .06, 0, h * .17); X.fillStyle = g('#f0e2ff', '#8a4dff'); X.fill(); X.strokeStyle = '#1a0b33'; X.lineWidth = h * .012; X.stroke(); X.fillStyle = W[key][3]; X.beginPath(); X.arc(0, h * .05, h * .024, 0, TAU); X.fill(); X.restore();
 }
+const strong = s => Math.max(0, s.g - (key === 'race' ? 2 : 4)); // 0 for ordinary, 1-4 for the top four grades or race tiers
+const bu = $('burst'), Z = bu.getContext('2d'); let buOn = false;
+function showBurst(dt) {
+  if (!burst) { if (buOn) { Z.clearRect(0, 0, bu.width, bu.height); buOn = false; } return; } if (bu.width !== innerWidth || bu.height !== innerHeight) { bu.width = innerWidth; bu.height = innerHeight; }
+  Z.clearRect(0, 0, bu.width, bu.height); buOn = true; burst.s += dt; if (burst.s >= BURST_TIME[burst.lvl]) { burst = null; return; } const r = $('stage').getBoundingClientRect(); drawBurst(Z, burst, r.left + r.width / 2, r.top + r.height / 2, r.width * .487, bu.width, bu.height, [$('plaque'), $('bSpin')].map(e => e.getBoundingClientRect()));
+}
 const under = () => { const a = ((-rot % TAU) + TAU) % TAU; let i = sl.findIndex(s => a >= s.a && a < s.a + s.p * TAU); return i < 0 ? sl.length - 1 : i; };
 function spin() {
   wake(); if (spinning) { spinning.rush = true; return; }
-  if (won !== null) { if (D.i >= steps(raceOf(D.race)).length) crown(); else setWheel(); return; }
+  if (won !== null) { if (D.i >= stepsOf().length) crown(); else setWheel(); return; }
   const i = pick(sl), s = sl[i], aim = s.a + s.p * TAU * rnd(.08, .92), base = ((-aim - rot) % TAU + TAU) % TAU;
   spinning = { i, from: rot, to: rot + base + TAU * (calm ? 0 : 7), t: 0, ms: calm ? 500 : 5600 }; $('plaque').className = ''; $('note').textContent = 'The abyss is deciding.'; label();
 }
 function settle() {
   const { i, to } = spinning, s = sl[i]; rot = to; spinning = null; won = i; kick = 0;
-  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'wpn' ? s.val : gradeToValue(s.g);
+  if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'wpn' || key === 'abs' || key === 'frc' ? s.val : gradeToValue(s.g);
   D.i++; S.draft = D; save(); const race = raceOf(D.race), chance = `${pct(s.p)} chance`;
   $('plaque').textContent = s.label; $('plaque').className = 'won';
   $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'The abyss itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await.'][race.t]}`
-    : key === 'pow' ? `${chance}. ${FX_TEXT[POWERS[s.val].fx]}.` : key === 'wpn' ? `${chance}. ${s.g === BEST ? 'No finer weapon exists.' : 'It is yours now.'}` : s.g === BEST ? `${D[key]}, past the limit of 100. ${chance}, the best there is.` : `${D[key]} out of 100, ${chance}.`;
+    : key === 'abs' ? `${chance}. ${s.g ? 'Something answers. One more wheel will name it.' : 'Nothing answers. You walk on alone.'}` : key === 'frc' ? `${chance}. ${FORCES[s.val].t}.`
+    : key === 'pow' ? `${chance}. ${FX_TEXT[POWERS[s.val].fx]}.` : key === 'wpn' ? `${chance}. ${WEAPONS[s.val].fx ? WEAPONS[s.val].fx.t + '.' : 'It is yours now.'}` : s.g === BEST ? `${D[key]}, past the limit of 100. ${chance}, the best there is.` : `${D[key]} out of 100, ${chance}.`;
   label(); sides(); harp(key === 'race' ? s.g + 1 : Math.max(0, s.g - 1), W[key] === W.mas ? 330 : 392); lit = 0;
+  const v = strong(s); if (v) { $('plaque').classList.add('lvl' + v); if (!calm) burst = makeBurst(v, key, [0, W[key][3], '#c06aff', '#ff8ae4', '#e6d0ff'][v]); }
 }
 $('bSpin').onclick = spin; cv.onclick = () => { if (won === null) spin(); };
 // Tendrils and lightning from the pillars, on one canvas behind the panels. Drawn at about 30 frames a second.
@@ -130,7 +145,7 @@ function abyss(t) {
 }
 let last = 0;
 function loop(t) {
-  const dt = Math.min(.05, (t - last) / 1000); last = t; requestAnimationFrame(loop); abyss(t); if (view !== 'spin' || !disc) return; lit += dt; kick *= .86;
+  const dt = Math.min(.05, (t - last) / 1000); last = t; requestAnimationFrame(loop); abyss(t); showBurst(dt); if (view !== 'spin' || !disc) return; lit += dt; glint += dt; kick *= .86;
   if (spinning) {
     const s = spinning; s.t = Math.min(1, s.t + dt * 1000 / s.ms * (s.rush ? 9 : 1)); rot = s.from + (s.to - s.from) * (1 - (1 - s.t) ** 3.6); energy += (1 - s.t - energy) * .15;
     const i = under(); if (i !== lastI) { lastI = i; $('plaque').textContent = sl[i].label; kick = 1; tone(900 + sl[i].g * 60, 0, .04, 'triangle', .06); } if (s.t >= 1) settle();
@@ -146,7 +161,7 @@ function crown() {
   if (!c) return begin(true); S.champs.push(c); S.cur = c.id; keep(c); harp(6, 262); portrait(c, true);
 }
 const rivalFor = c => S.champs.filter(x => x !== c).at(-1) || GATEKEEPER;
-const statRows = c => { const dl = el('dl'); for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) { const d = el('div'); d.innerHTML = icon(k); const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, c[k]) + '%'; b.append(i); d.append(el('dt', '', W[k][0].replace('Fighting skill', 'Skill').replace('Power mastery', 'Mastery')), el('dd', '', STATS[k][gradeOf(c[k])]), el('dd', '', c[k]), b); dl.append(d); } const add = (k, t, v) => { const d = el('div'); d.innerHTML = icon(k); d.append(el('dt', '', t), el('dd', '', v)); dl.append(d); }; add('wpn', 'Weapon', WEAPONS[c.wpn].name); add('pow', c.pow.length > 1 ? 'Powers' : 'Power', c.pow.map(i => POWERS[i].name).join(' and ')); return dl; };
+const statRows = c => { const dl = el('dl'); for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) { const d = el('div'); d.innerHTML = icon(k); const b = el('span', 'bar'), i = el('i'); i.style.width = Math.min(100, c[k]) + '%'; b.append(i); d.append(el('dt', '', W[k][0].replace('Fighting skill', 'Skill').replace('Power mastery', 'Mastery')), el('dd', '', STATS[k][gradeOf(c[k])]), el('dd', '', c[k]), b); dl.append(d); } const add = (k, t, v) => { const d = el('div'); d.innerHTML = icon(k); d.append(el('dt', '', t), el('dd', '', v)); dl.append(d); }; add('wpn', 'Weapon', WEAPONS[c.wpn].name); if (WEAPONS[c.wpn].fx) { const e = el('dd', 'wfx', WEAPONS[c.wpn].fx.t); dl.lastChild.append(e); } add('pow', c.pow.length > 1 ? 'Powers' : 'Power', c.pow.map(i => POWERS[i].name).join(' and ')); if (c.abs) { add('frc', 'Abyss', `${FORCES[c.frc].name}, ${ABYSS[c.abs].toLowerCase()}`); dl.lastChild.append(el('dd', 'wfx', FORCES[c.frc].t)); } return dl; };
 function portrait(c, fresh) {
   show('crown'); const box = $('crown'), r = raceOf(c.race), th = el('div', 'throne'), m = el('div', 'marble'), rival = rivalFor(c); th.append(sprite(c));
   const name = el('input'); name.id = 'champName'; name.value = c.name; name.maxLength = 24; name.setAttribute('aria-label', 'Champion name'); const go = btn('', () => fight(c, rivalFor(c)), 'gold'); go.textContent = `Fight ${rival.name}`;
@@ -177,16 +192,16 @@ function fight(c, foe) {
   const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'); mv.id = 'moves'; $('arena').replaceChildren(el('h2', '', 'The abyssal arena'), ring, log, mv); G.log = log; G.mv = mv; scrollTo(0, 0);
   G.turn = c.spd >= foe.spd ? 0 : 1; bars(G); moves(G); log.textContent = G.turn ? `${foe.name} is faster and moves first.` : `${c.name} is faster and moves first.`; wait(1100).then(() => next(G));
 }
-const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
+const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}${f.weak ? ', weakened' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
 function moves(G) {
   const f = G.f[0], c = f.c, mk = (t, s, m, off, cls) => { const b = btn(t, () => { if (!G.busy) go(G, m); }, cls); b.append(el('small', '', s)); b.disabled = G.busy || off; return b; };
-  G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name, 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), mk('Guard', 'Halve the next blows, recover', 'guard', false));
+  G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name + (WEAPONS[c.wpn].fx ? '. ' + WEAPONS[c.wpn].fx.t : ''), 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), ...(c.abs ? [mk(FORCES[c.frc].name, f.fcd ? `Wakes in ${f.fcd} turn${f.fcd > 1 ? 's' : ''}` : FORCES[c.frc].t, 'abyss', f.fcd > 0, 'force')] : []), mk('Guard', 'Halve the next blows, recover', 'guard', false));
 }
 const flash = (n, cls, ms) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); setTimeout(() => n.classList.remove(cls), ms); };
-const pop = (u, t, c) => { const p = el('span', 'pop', t); if (c) p.style.color = c; u.pose.append(p); setTimeout(() => p.remove(), 1000); };
+const pop = (u, t, c, cls = '') => { const p = el('span', 'pop ' + cls, t); if (c) p.style.color = c; u.pose.append(p); setTimeout(() => p.remove(), 1000); };
 async function next(G) { // the side to move takes its burn and stun, then acts
   if (duel !== G) return; const a = G.f[G.turn], u = G.ui[G.turn], { ev, go: can } = upkeep(a);
-  for (const e of ev) { G.log.textContent = e.text; SND[e.type](); pop(u, e.type === 'burn' ? '-' + e.n : 'Stunned', '#ffc04a'); bars(G); await wait(900); if (duel !== G) return; }
+  for (const e of ev) { G.log.textContent = e.text; SND[e.type](); pop(u, { burn: '-' + e.n, regen: '+' + e.n, stun: 'Stunned' }[e.type], e.type === 'regen' ? '#a8ffc0' : '#ffc04a'); bars(G); await wait(900); if (duel !== G) return; }
   if (a.hp <= 0) return finish(G, 1 - G.turn); if (!can) { bars(G); G.turn = 1 - G.turn; return next(G); }
   if (G.turn) go(G, foeMove(a, G.f[0])); else { G.busy = false; moves(G); }
 }
@@ -194,7 +209,7 @@ async function go(G, move) {
   const i = G.turn, a = G.f[i], b = G.f[1 - i], ua = G.ui[i], ub = G.ui[1 - i]; G.busy = true; const [e] = act(a, b, move); moves(G);
   if (move !== 'guard') { flash(ua.mv, 'lunge', 420); await wait(190); if (duel !== G) return; }
   SND[e.type](); G.log.textContent = e.text;
-  if (e.type === 'hit' || e.type === 'crit' || e.type === 'power') { if (e.c) { const l = el('i', 'blast'); l.style.setProperty('--b', e.c); ub.pose.append(l); setTimeout(() => l.remove(), 600); } flash(ub.mv, 'hurt', 400); pop(ub, (e.type === 'crit' ? 'Crit ' : '') + '-' + e.n, e.type === 'crit' ? '#ffe04a' : '#fff'); }
+  if (e.type === 'hit' || e.type === 'crit' || e.type === 'power') { if (e.c) { const l = el('i', 'blast'); l.style.setProperty('--b', e.c); ub.pose.append(l); setTimeout(() => l.remove(), 600); } flash(ub.mv, 'hurt', 400); pop(ub, (e.type === 'crit' ? 'Crit ' : '') + '-' + e.n, e.type === 'crit' ? '#ffe04a' : '#fff'); if (e.say) pop(ua, e.say, e.c || '#d8bcff', 'say'); }
   else pop(e.type === 'miss' ? ub : ua, { miss: 'Dodged', fizzle: 'Fizzled', guard: e.n ? '+' + e.n : 'Guard' }[e.type], e.type === 'guard' ? '#a8ffc0' : '#fff');
   bars(G); await wait(1250); if (duel !== G) return; if (b.hp <= 0) return finish(G, i);
   if (extraTurn(a, b)) { G.log.textContent = `${a.c.name} is fast enough to move again.`; await wait(800); if (duel !== G) return; } else G.turn = 1 - i; next(G);
