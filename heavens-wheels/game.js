@@ -71,11 +71,26 @@ const buttons = label;
 const colour = s => s.g === BEST ? TCOL[6] : key === 'race' ? TCOL[s.g] : s.g === 7 ? '#d9a8ff' : mixc('#1c122e', W[key][3], .08 + s.g * .13);
 function sides() {
   const race = raceOf(D.race), st = stepsOf(), ol = $('ledger').querySelector('ol'); let pn = 0;
-  ol.replaceChildren(...st.map((k, i) => { const li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'); li.innerHTML = icon(k); const d = el('div'), n = k === 'pow' ? pn++ : 0; d.append(el('small', '', n ? 'Second power' : W[k][0]), el('b', '', i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); li.append(d); return li; }));
+  ol.replaceChildren(...(st.includes('frc') ? st : [...st, 'frc']).map((k, i) => { // every wheel is a button that opens its odds
+    const li = el('li', i < D.i ? '' : i === D.i ? 'now' : 'off'), b = btn('', () => showOdds(k, D.race, n ? D.pow.slice(0, 1) : [])), d = el('div'), n = k === 'pow' ? pn++ : 0, name = n ? 'Second power' : W[k][0], skip = k === 'frc' && !st.includes('frc');
+    b.innerHTML = icon(k); d.append(el('small', '', name), el('b', '', skip ? D.abs === 0 ? 'None' : 'If the abyss answers' : i < D.i ? describe(k, D, n) : i === D.i ? 'Not yet spun' : 'Waiting')); b.append(d, el('span', 'chip', 'Odds')); b.setAttribute('aria-label', `Show the odds for ${name}`); li.append(b); return li;
+  }));
   $('odds').querySelector('h3').textContent = key === 'race' ? 'Your odds' : `Odds for ${aRace(race)}`;
   const top = Math.max(...sl.map(s => s.p)); $('odds').querySelector('ul').replaceChildren(...sl.map((s, i) => ({ s, i })).sort((a, b) => b.s.g - a.s.g || a.s.p - b.s.p).map(({ s, i }) => { const li = el('li', i === won ? 'hit' : ''); li.append(el('span', '', s.label), el('span', '', pct(s.p))); const b = el('i'); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', key === 'race' ? TCOL[s.g] : s.g === BEST ? TCOL[6] : s.g === 7 ? '#d9a8ff' : W[key][3]); li.append(b); return li; }));
   const ul = $('odds').querySelector('ul'), hit = ul.querySelector('.hit'); ul.scrollTop = hit ? hit.offsetTop - ul.clientHeight / 2 : 0;
 }
+// ---------- odds window: any wheel, for any race ----------
+const dlg = $('oddsDlg'), oW = $('oWheel'), oR = $('oRace');
+oW.append(...['race', 'str', 'spd', 'dur', 'skl', 'wpn', 'pow', 'mas', 'abs', 'frc'].map(k => new Option(W[k][0], k)));
+oR.append(...TIERS.map((t, i) => { const g = el('optgroup'); g.label = t; g.append(...RACES.filter(r => r.t === i).map(r => new Option(r.name, r.id))); return g; }).reverse());
+function showOdds(k, race, taken = []) { oW.value = k; oR.value = race || 'human'; fillOdds(taken); if (!dlg.open) dlg.showModal(); }
+function fillOdds(taken = []) {
+  const k = oW.value, race = raceOf(oR.value), list = slices(k, race, taken).sort((a, b) => b.g - a.g || a.p - b.p), top = Math.max(...list.map(s => s.p)), src = { wpn: WEAPONS, frc: FORCES }[k];
+  $('oTitle').textContent = `${W[k][0]} odds`; oR.parentNode.hidden = k === 'race';
+  $('oNote').textContent = `${list.length} options, strongest first. ` + (k === 'race' ? 'These are the same for everyone.' : taken.length ? `For ${aRace(race)}, with your first power left out.` : k === 'frc' ? `For ${aRace(race)}, once the abyss has answered.` : `For ${aRace(race)}. Change the race to compare.`);
+  $('oList').replaceChildren(...list.map(s => { const li = el('li'), t = k === 'race' ? TIERS[s.g] : k === 'pow' ? FX_TEXT[POWERS[s.val].fx] : k === 'wpn' ? WEAPONS[s.val].fx?.t : src?.[s.val].t, d = el('div'), b = el('i'); d.append(el('b', '', s.label)); if (t) d.append(el('small', '', t)); b.style.setProperty('--p', s.p / top * 100 + '%'); b.style.setProperty('--k', s.g === (k === 'race' ? 6 : BEST) ? TCOL[6] : k === 'race' ? TCOL[Math.max(1, s.g)] : s.g === 7 ? '#d9a8ff' : W[k][3]); li.append(d, el('strong', '', pct(s.p)), b); return li; })); $('oList').scrollTop = 0;
+}
+oW.onchange = oR.onchange = () => fillOdds(); $('oClose').onclick = () => dlg.close(); dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 function build() { // paint the turning disc once; every frame after that only rotates it
   const n = $('stage').clientWidth, dpr = Math.min(2, devicePixelRatio || 1); if (!n) return; const px = Math.round(n * dpr); cv.width = cv.height = px; fx.width = fx.height = Math.round(px * 1.5);
   disc = el('canvas'); disc.width = disc.height = px; const x = disc.getContext('2d'), r = px / 2 * .9; x.translate(px / 2, px / 2); const stars = [];
