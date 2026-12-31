@@ -30,15 +30,15 @@ const px = () => { const m = g.getTransform(); return Math.hypot(m.a, m.b); };
 // A soft, rounded form: light falls from the top left, shade gathers bottom right, and a little light bounces back at the far edge.
 function P(d, col, lw = 3) {
   const { p, box: [x0, y0, x1, y1] } = typeof d === 'string' ? shape(d) : d, w = x1 - x0, h = y1 - y0, R = Math.max(w, h), k = px(), sm = Math.min(w, h); g.dirty = 1;
-  if (!lw) { g.fillStyle = col; g.fill(p); return; }
+  if (!lw) { g.fillStyle = col; g.fill(p); return; } // below 0: shaded, but with no outline
   const q = g.createRadialGradient(x0 + w * .36, y0 + h * .26, 0, x0 + w * .42, y0 + h * .38, R * .82); q.addColorStop(0, tint(col, .16)); q.addColorStop(.42, col); q.addColorStop(1, tint(col, -.34)); g.fillStyle = q; g.fill(p);
   g.save(); g.clip(p); const hole = new Path2D(); hole.rect(-900, -900, 2000, 2000); hole.addPath(p); g.fillStyle = '#000';
   const inner = (dx, dy, bl, c) => { g.shadowColor = c; g.shadowBlur = bl * k; g.shadowOffsetX = dx * k; g.shadowOffsetY = dy * k; g.fill(hole, 'evenodd'); }, z = Math.min(1.5, .35 + sm / 45);
   inner(-4.5 * z, -5.5 * z, 11 * z, 'rgba(38,6,50,.55)'); inner(3 * z, 3.6 * z, 7 * z, 'rgba(255,240,200,.3)'); inner(-1 * z, -1 * z, 2.4 * z, 'rgba(255,200,170,.18)');
-  g.restore(); g.strokeStyle = tint(col, -.72); g.globalAlpha *= .7; g.lineWidth = lw * .36; g.lineJoin = g.lineCap = 'round'; g.stroke(p); g.globalAlpha /= .7;
+  g.restore(); if (lw < 0) return; g.strokeStyle = tint(col, -.72); g.globalAlpha *= .7; g.lineWidth = lw * .36; g.lineJoin = g.lineCap = 'round'; g.stroke(p); g.globalAlpha /= .7;
 }
 // three rounded toes with curved, shaded claws
-const toes = (x, y, w, c, claw) => { for (const i of [0, 2, 1]) { const t = x + w * (i + .5) / 3, z = w / 5.2; P(`M${t - z * .55} ${y + z * .1} Q${t - z * .5} ${y + z * 1.5} ${t} ${y + z * 1.7} Q${t + z * .5} ${y + z * 1.5} ${t + z * .55} ${y + z * .1}Z`, claw, 2); E(t, y - z * .3, z * 1.02, z * .95, c, 2.4); } };
+const toes = (x, y, w, c, claw) => { const z = w / 5.2, X = i => x + w * (i + .5) / 3; for (const i of [0, 2, 1]) { const t = X(i); P(`M${t - z * .55} ${y + z * .1} Q${t - z * .5} ${y + z * 1.5} ${t} ${y + z * 1.7} Q${t + z * .5} ${y + z * 1.5} ${t + z * .55} ${y + z * .1}Z`, claw, 2); } melt(0, y - z * 1.3, 0, y - z * .05, () => { for (const i of [0, 2, 1]) E(X(i), y - z * .3, z * 1.02, z * .95, c, 2.4); }); };
 const E = (x, y, rx, ry, c, lw = 3, rot = 0) => { const p = new Path2D(); p.ellipse(x, y, rx, ry, rot, 0, 7); P({ p, box: [x - rx, y - ry, x + rx, y + ry] }, c, lw); };
 const F = (d, c) => { g.dirty = 1; g.fillStyle = c; g.fill(shape(d, 1.1).p); };
 const D = (x, y, rx, ry, c) => { g.dirty = 1; g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry ?? rx, 0, 0, 7); g.fill(); };
@@ -53,12 +53,28 @@ const T = (d, c, w) => { const m = g.getTransform(), k = px(); L_(d, tint(c, -.7
 const eye = (x, y, r, c = '#fff', pu = INK) => { D(x, y, r + .9, r + .9, SOFT); const q = g.createRadialGradient(x, y - r * .3, r * .2, x, y, r); q.addColorStop(0, c); q.addColorStop(1, tint(c, -.3)); D(x, y, r, r, q); D(x + r * .15, y + r * .15, r * .52, r * .64, pu); D(x - r * .28, y - r * .32, r * .27, r * .27, '#fff'); D(x + r * .35, y + r * .45, r * .13, r * .13, '#ffffffaa'); };
 const glow = (x, y, r, c) => { g.dirty = 1; const v = rgb(c), a = c.length > 7 ? parseInt(c.slice(7), 16) / 255 : 1, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(${v},${a})`); q.addColorStop(.5, `rgba(${v},${a * .3})`); q.addColorStop(1, `rgba(${v},0)`); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); };
 const mirror = (cx, f) => { f(); const m = g.getTransform(); g.translate(cx * 2, 0); g.scale(-1, 1); f(); g.setTransform(m); };
-// Draws f, then melts it away toward (x0, y0), so a sleeve grows out of a robe with no seam. It is solid again at (x1, y1).
-const melt = (x0, y0, x1, y1, f) => {
-  const old = g, el = document.createElement('canvas'), m = g.getTransform(); el.width = old.canvas.width; el.height = old.canvas.height; g = el.getContext('2d'); g.setTransform(m); f();
-  const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, '#000'); q.addColorStop(.08, '#000'); q.addColorStop(.35, 'rgba(0,0,0,.85)'); q.addColorStop(.75, 'rgba(0,0,0,.18)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.globalCompositeOperation = 'destination-out'; g.fillStyle = q; g.fillRect(-500, -500, 1200, 1200);
-  g = old; g.dirty = 1; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(el, 0, 0); g.setTransform(m);
+const at = (x, y, s, f, r = 0) => { const m = g.getTransform(); g.translate(x, y); g.rotate(r); g.scale(s, s); f(); g.setTransform(m); };
+// ---- blending ----
+// veil() draws f on a spare canvas and lets mask() remove some of it before it lands, so forms can grow out of each other without a seam
+const pads = []; let deep = 0;
+const spare = () => { const { width: w, height: h } = g.canvas, c = pads[deep] ??= document.createElement('canvas').getContext('2d'); if (c.canvas.width !== w || c.canvas.height !== h) { c.canvas.width = w; c.canvas.height = h; } else { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, w, h); } return c; };
+const veil = (f, mask) => { const old = g, m = g.getTransform(), c = spare(); deep++; g = c; g.setTransform(m); try { f(); mask(); } finally { deep--; g = old; } g.dirty = 1; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c.canvas, 0, 0); g.setTransform(m); };
+const wipe = q => { q.addColorStop(0, '#000'); q.addColorStop(.08, '#000'); q.addColorStop(.35, 'rgba(0,0,0,.85)'); q.addColorStop(.75, 'rgba(0,0,0,.18)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.globalCompositeOperation = 'destination-out'; g.fillStyle = q; g.fillRect(-500, -500, 1200, 1200); };
+// gone at (x0, y0), solid from (x1, y1) on
+const melt = (x0, y0, x1, y1, f) => veil(f, () => wipe(g.createLinearGradient(x0, y0, x1, y1)));
+// gone within r0 of each root point, solid beyond r1
+const root = (pts, f) => veil(f, () => { for (const [x, y, r0, r1] of pts) wipe(g.createRadialGradient(x, y, r0, x, y, r1)); });
+const oval = (x, y, rx, ry) => { const p = new Path2D(); p.ellipse(x, y, rx, ry, 0, 0, 7); return { p, box: [x - rx, y - ry, x + rx, y + ry] }; };
+// a change of colour with a feathered edge and no outline: bellies, muzzles, cheeks. The feather uses a canvas shadow, because Safari has no canvas blur filter.
+const patch = (d, c, soft = 4) => {
+  const { p, box: [x0, y0, x1, y1] } = typeof d === 'string' ? shape(d) : d, w = x1 - x0, h = y1 - y0, b = soft * 2, k = px(), m = g.getTransform();
+  veil(() => { const q = g.createRadialGradient(x0 + w * .4, y0 + h * .28, 0, x0 + w * .42, y0 + h * .4, Math.max(w, h) * .85); q.addColorStop(0, tint(c, .16)); q.addColorStop(.42, c); q.addColorStop(1, tint(c, -.26)); g.fillStyle = q; g.fillRect(x0 - b, y0 - b, w + b * 2, h + b * 2); },
+    () => { const s = spare(); s.save(); s.shadowColor = '#000'; s.shadowBlur = soft * k; s.shadowOffsetX = 5000; s.setTransform(new DOMMatrix([1, 0, 0, 1, -5000, 0]).multiply(m)); s.fill(p); s.restore(); g.globalCompositeOperation = 'destination-in'; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(s.canvas, 0, 0); });
 };
+// a closed hand hanging from a wrist above it; bare = it is the same skin as the arm and melts into it
+const fist = (x, y, r, c, a = 0, bare = true, thumb = 1) => at(x, y, 1, () => { const b = () => E(0, 0, r * .96, r, c, 3); bare ? melt(0, -r * 1.05, 0, -r * .15, b) : b(); L_([-.4, 0, .4].map(i => `M${i * r} ${r * .3} L${i * r * 1.08} ${r * .82}`).join(' '), tint(c, -.45), Math.max(.9, r * .1)); E(thumb * r * .62, r * .02, r * .27, r * .46, c, 1.8, -thumb * .45); }, a);
+// four fingers closed around the front of a shaft that runs up and down, turned by a
+const grip = (x, y, r, c, a = 0) => at(x, y, 1, () => { for (let i = 0; i < 4; i++) E(0, (i - 1.5) * r * .5, r * (i === 3 ? .66 : .76), r * .33, c, 1.9, .06); }, a);
 
 // ---- moving parts ----
 // part() marks a piece of a boss that moves by itself. A plain sprite just draws it; a rig gives it its own layer and joint.
@@ -127,7 +143,7 @@ const HEROES = {
     mirror(50, () => part('leg', 43, 74, () => { P('M38 72 L49 72 L48 92 L34 92 Q35 84 38 72Z', '#262b3e'); P('M34 86 L48 86 L48 94 L31 94Z', a ? m : '#5b4636', 2.5); }));
     P('M36 52 L64 52 L66 78 Q50 84 34 78Z', c); L_('M38 56 L63 74 M62 56 L37 74', a ? m : '#8a6a4c', 4);
     P('M34 71 L66 71 L66 77 L34 77Z', '#d62f3c', 2);
-    mirror(50, () => part('weapon', 38, 58, () => { P('M38 53 Q24 56 18 70 L26 77 Q33 67 41 64Z', c); E(21, 74, 5.5, 5.5, '#6e4a34', 2.5); if (a) P('M38 50 Q25 49 24 62 Q33 63 41 58Z', m, 2.5); }));
+    mirror(50, () => part('weapon', 38, 58, () => { melt(45, 0, 36, 0, () => P('M47 53 L38 53 Q24 56 17 70 L26 77 Q33 67 47 65Z', c)); fist(21, 74, 5.6, '#6e4a34', .62, false, -1); if (a) P('M38 50 Q25 49 24 62 Q33 63 41 58Z', m, 2.5); }));
     P('M34 52 Q50 62 66 52 L68 58 Q50 68 32 58Z', '#d62f3c', 2.5);
     part('head', 50, 56, () => { P('M50 12 Q74 14 71 42 Q68 58 50 59 Q32 58 29 42 Q26 14 50 12Z', c);
     P('M33 36 Q50 30 67 36 L66 47 Q50 51 34 47Z', '#d99b6c', 2);
@@ -136,13 +152,12 @@ const HEROES = {
   },
   orc(w = 0, a = 0) {
     const m = TIER[a], o = TIER[w], s = '#7fae45';
-    part('weapon', 74, 55, () => { T('M86 96 L78 22', '#7a4a2a', 5); P('M76 14 Q92 2 99 22 Q98 38 84 42 Q88 28 76 26Z', w ? o : '#9aa3ab'); P('M76 16 Q62 8 58 24 Q60 38 72 40 Q70 28 78 26Z', w ? o : '#9aa3ab'); });
     mirror(50, () => part('leg', 42, 76, () => { P('M34 74 L49 74 L48 90 L32 90Z', s); P('M29 84 L49 84 L49 95 L26 95Z', a ? m : '#6e4a34', 2.5); }));
     P('M24 50 Q50 38 76 50 Q74 72 66 80 L34 80 Q26 72 24 50Z', s); L_('M38 62 Q44 67 50 62 Q56 67 62 62 M50 64 L50 73', '#4f7628', 2.5);
     L_('M28 52 L66 78', '#6e3a22', 6); if (a) P('M30 50 L70 50 L66 68 Q50 76 34 68Z', m);
     P('M30 74 L70 74 L73 86 L66 82 L60 90 L54 83 L47 91 L41 83 L34 89 L27 86Z', '#8c5a34'); D(50, 77, 5, 4.5, '#efe3c8');
-    part('arm', 28, 55, () => { P('M26 49 Q12 54 12 70 Q14 80 22 80 Q28 66 34 60Z', s); E(18, 79, 7, 7, s); });
-    part('weapon', 74, 55, () => { P('M74 49 Q90 52 90 68 Q86 78 78 74 Q74 66 66 60Z', s); E(82, 72, 7, 7, s); });
+    part('arm', 28, 55, () => { melt(38, 0, 27, 0, () => P('M40 49 L26 49 Q12 54 11 70 Q12 80 22 80 Q28 68 40 63Z', s)); fist(17.5, 79, 7, s, .12, true, 1); });
+    part('weapon', 74, 55, () => { melt(62, 0, 73, 0, () => P('M60 49 L74 49 Q89 53 89 68 Q87 77 78 76 Q72 68 60 63Z', s)); melt(0, 63, 0, 71, () => E(82, 72, 6.6, 7, s)); T('M86 96 L78 22', '#7a4a2a', 5); P('M76 14 Q92 2 99 22 Q98 38 84 42 Q88 28 76 26Z', w ? o : '#9aa3ab'); P('M76 16 Q62 8 58 24 Q60 38 72 40 Q70 28 78 26Z', w ? o : '#9aa3ab'); grip(83.6, 73, 6.8, s, -.11); });
     mirror(50, () => { P('M36 45 Q18 40 14 58 Q24 64 38 56Z', a ? m : '#8c5a34', 2.5); P('M22 44 L15 34 L28 42Z', '#efe3c8', 2); });
     part('head', 50, 52, () => { P('M44 14 Q48 0 60 3 Q56 8 60 16Z', '#2a1a18');
     mirror(50, () => P('M32 32 L17 25 L31 42Z', s, 2.5));
@@ -179,18 +194,18 @@ const MONSTERS = {
 
 const BOSSES = {
   minotaur() {
-    const c = '#8a4b2c'; T('M168 192 L150 40', '#5a3a26', 7); P('M148 22 Q186 0 196 42 Q192 72 164 80 Q174 56 150 50Z', '#c3ccd6', 4); P('M146 24 Q116 14 112 48 Q116 72 138 76 Q134 56 152 50Z', '#c3ccd6', 4);
+    const c = '#8a4b2c'; 
     mirror(100, () => { P('M66 134 L98 134 L94 174 L64 176Z', c, 4); P('M58 170 L96 170 L98 192 L52 192Z', '#2a1a18', 4); });
     P('M40 86 Q100 60 160 86 Q158 128 136 148 L64 148 Q42 128 40 86Z', '#a4603a', 4); L_('M72 106 Q86 118 100 106 Q114 118 128 106 M100 110 L100 134', '#6a3420', 4);
     P('M58 138 L142 138 L148 164 L128 156 L112 172 L98 158 L82 172 L70 156 L52 164Z', '#b3262e', 4); E(100, 144, 12, 9, '#ffcf4a', 3);
-    part('arm', 50, 92, () => { P('M44 84 Q14 96 14 130 Q18 152 34 148 Q44 122 60 110Z', c, 4); E(26, 148, 14, 14, c, 4); }); P('M156 84 Q184 96 178 126 Q166 142 152 130 Q148 116 140 108Z', c, 4); E(163, 122, 14, 13, c, 4);
+    part('arm', 50, 92, () => { melt(74, 0, 50, 0, () => P('M78 80 L46 83 Q14 96 13 130 Q16 150 36 148 Q46 126 78 116Z', '#97552f', 4)); fist(25, 148, 14, '#8a4b2c', .1); }); melt(126, 0, 150, 0, () => P('M122 80 L154 83 Q182 95 176 124 Q168 138 152 132 Q144 118 122 116Z', '#97552f', 4)); melt(0, 104, 0, 120, () => E(161, 122, 13, 14, c, 4)); T('M168 192 L150 40', '#5a3a26', 7); P('M148 22 Q186 0 196 42 Q192 72 164 80 Q174 56 150 50Z', '#c3ccd6', 4); P('M146 24 Q116 14 112 48 Q116 72 138 76 Q134 56 152 50Z', '#c3ccd6', 4); grip(160.5, 124, 14, c, -.118);
     part('head', 100, 92, () => { mirror(100, () => { P('M72 48 Q36 52 26 14 Q50 34 82 28Z', '#f3e3bf', 4); P('M68 52 L46 60 L70 68Z', c, 3); });
-    P('M100 22 Q136 24 132 60 Q128 80 122 92 Q100 108 78 92 Q72 80 68 60 Q64 24 100 22Z', c, 4); P('M78 78 Q100 66 122 78 Q126 98 100 102 Q74 98 78 78Z', '#d9a27a', 3.5);
+    P('M100 22 Q136 24 132 60 Q128 80 122 92 Q100 108 78 92 Q72 80 68 60 Q64 24 100 22Z', c, 4); patch('M78 78 Q100 66 122 78 Q126 98 100 102 Q74 98 78 78Z', '#d9a27a', 3);
     mirror(100, () => { D(90, 84, 4, 5, INK); D(84, 56, 8, 6, INK); D(85, 57, 5, 4, '#ff4a2a'); L_('M72 46 L92 54', INK, 5); }); g.strokeStyle = '#ffcf4a'; g.lineWidth = 4; g.beginPath(); g.arc(100, 95, 9, .2, 2.95); g.stroke(); P('M84 28 Q100 10 116 28 Q100 40 84 28Z', '#3a1c14', 3); });
   },
   medusa() {
-    const s = '#9cc78a', t = '#2f8f6b'; T('M104 128 Q190 130 176 168 Q150 190 96 180 Q30 176 34 154', t, 26); T('M100 120 Q60 150 100 166 Q150 172 150 150', t, 30); for (let i = 0; i < 6; i++) L_(`M${56 + i * 18} ${174 + i % 2 * 3} l8 10`, '#1c5f4c', 4);
-    P('M74 78 L126 78 Q120 104 128 134 Q100 148 72 134 Q80 104 74 78Z', '#c9a13b', 4); mirror(100, () => { P('M76 80 Q48 92 38 122 L50 130 Q62 110 80 102Z', s, 4); E(42, 128, 9, 9, s, 3.5); L_('M50 104 L64 112', '#ffcf4a', 6); });
+    const s = '#9cc78a', t = '#2f8f6b'; T('M60 176 Q22 182 26 148', t, 15); T('M38 170 Q38 152 104 152 Q170 152 170 170 Q170 186 104 186 Q38 186 38 170 L38 171', t, 25); T('M62 146 Q62 132 100 132 Q140 132 140 146 Q140 161 100 161 Q62 161 62 146 L62 147', t, 25); L_('M56 190 l5 -9 M80 193 l5 -9 M106 194 l5 -9 M132 192 l5 -9 M152 187 l6 -8 M82 166 l5 -9 M112 167 l5 -9', '#1c5f4c', 4);
+    mirror(100, () => { P('M90 78 L76 79 Q50 90 37 121 Q42 130 50 130 Q62 112 90 104Z', s, 4); fist(42, 129, 9, s, .35); L_('M50 104 L64 112', '#ffcf4a', 6); }); P('M74 78 L126 78 Q120 104 128 134 Q100 148 72 134 Q80 104 74 78Z', '#c9a13b', 4);
     for (const [a, b, c, d] of [[56, 44, 40, 20], [66, 20, 60, 2], [88, 10, 92, -4 + 10], [60, 74, 26, 62], [58, 60, 22, 40]]) mirror(100, () => part('tent', 90, 50, () => { T(`M88 46 Q${a} ${b} ${c} ${d + 6}`, '#4faa5e', 9); E(c, d + 6, 8, 7, '#4faa5e', 3); D(c - 2, d + 4, 2.4, 2.4, '#ffe14d'); L_(`M${c - 6} ${d + 9} l-6 3`, '#e0403a', 2); }, a));
     part('head', 100, 82, () => { P('M100 28 Q128 30 126 58 Q122 80 100 86 Q78 80 74 58 Q72 30 100 28Z', s, 4); mirror(100, () => { glow(88, 56, 16, '#ffe14dcc'); F('M78 56 Q88 46 97 58 Q88 64 78 56Z', '#fff6a8'); D(88, 56, 2, 5, INK); L_('M76 48 L95 52', INK, 3.5); }); L_('M88 73 Q100 78 112 73', '#7a1a2a', 4); F('M92 74 L94 81 L96 75Z M104 75 L106 81 L108 74Z', '#fff'); P('M78 40 Q100 26 122 40 L120 47 Q100 35 80 47Z', '#ffcf4a', 3); });
   },
@@ -200,41 +215,43 @@ const BOSSES = {
   },
   cerberus() {
     const c = '#4b3a4a', dark = '#2f2231'; part('tail', 150, 140, () => { T('M150 140 Q190 130 184 84', c, 12); P('M176 92 Q174 66 188 62 Q198 80 190 98Z', '#ff7a2a', 3); });
-    P('M44 104 Q100 76 156 104 Q170 140 154 170 L46 170 Q30 140 44 104Z', c, 4); mirror(100, () => { P('M42 126 Q30 140 34 162 Q40 176 36 190 L74 190 Q72 174 76 160 Q82 140 74 126 Q58 114 42 126Z', c, 4); toes(34, 187, 42, c, '#f6efe0'); });
-    P('M76 126 Q100 116 124 126 L118 176 Q100 186 82 176Z', '#6d5264', 3.5);
+    P('M44 104 Q100 76 156 104 Q170 140 154 170 L46 170 Q30 140 44 104Z', c, 4); mirror(100, () => { melt(0, 120, 0, 162, () => P('M42 126 Q30 140 34 162 Q40 176 36 190 L74 190 Q72 174 76 160 Q82 140 74 126 Q58 114 42 126Z', c, 4)); toes(34, 187, 42, c, '#f6efe0'); });
+    patch('M78 124 Q100 116 122 124 L117 168 Q100 172 83 168Z', '#6d5264', 5);
     const head = (x, y, s, r) => {
       g.save(); g.translate(x, y); g.rotate(r); g.scale(s, s); P('M-24 26 L24 26 L28 44 L-28 44Z', '#a8232e', 4); for (const q of [-20, 0, 20]) F(`M${q - 6} 42 L${q} 56 L${q + 6} 42Z`, '#e6e0d0');
-      mirror(0, () => P('M-26 -8 L-32 -46 L-6 -22Z', dark, 4)); P('M0 -30 Q34 -28 30 4 Q26 34 0 38 Q-26 34 -30 4 Q-34 -28 0 -30Z', c, 4); P('M-18 2 Q0 -10 18 2 Q26 26 14 34 Q0 40 -14 34 Q-26 26 -18 2Z', '#6d5264', 3.5); E(0, 4, 8, 6, INK, 0); P('M-16 18 Q0 26 16 18 Q14 40 0 41 Q-14 40 -16 18Z', '#7a1020', 3); F('M-13 20 L-10 31 L-6 22Z M13 20 L10 31 L6 22Z', '#fff'); mirror(0, () => { glow(-15, -9, 13, '#ff7a2acc'); F('M-24 -12 Q-14 -16 -8 -5 Q-18 -2 -24 -12Z', '#ffd24d'); D(-15, -9, 2.4, 3.4, INK); }); g.restore();
+      mirror(0, () => P('M-26 -8 L-32 -46 L-6 -22Z', dark, 4)); P('M0 -30 Q34 -28 30 4 Q26 34 0 38 Q-26 34 -30 4 Q-34 -28 0 -30Z', c, 4); patch('M-18 2 Q0 -10 18 2 Q26 26 14 34 Q0 38 -14 34 Q-26 26 -18 2Z', '#6d5264', 3); E(0, 4, 8, 6, INK, 0); P('M-16 18 Q0 26 16 18 Q14 40 0 41 Q-14 40 -16 18Z', '#7a1020', 3); F('M-13 20 L-10 31 L-6 22Z M13 20 L10 31 L6 22Z', '#fff'); mirror(0, () => { glow(-15, -9, 13, '#ff7a2acc'); F('M-24 -12 Q-14 -16 -8 -5 Q-18 -2 -24 -12Z', '#ffd24d'); D(-15, -9, 2.4, 3.4, INK); }); g.restore();
     }; part('neck', 62, 118, () => head(42, 76, .92, -.22), 1); part('neck', 138, 118, () => head(158, 76, .92, .22), 2.6); part('head', 100, 100, () => head(100, 58, 1.12, 0));
   },
   phoenix() {
-    const O = '#ff7a24', Y = '#ffc93c', RD = '#d8322c'; glow(100, 100, 110, '#ffb03c66'); part('tail', 100, 140, () => { T('M100 140 Q80 176 58 192', RD, 9); T('M100 140 Q104 176 100 196', O, 9); T('M100 140 Q122 176 142 192', RD, 9); for (const [x, y] of [[58, 190], [100, 192], [142, 190]]) E(x, y, 9, 7, Y, 3); });
+    const O = '#ff7a24', Y = '#ffc93c', RD = '#d8322c'; glow(100, 100, 110, '#ffb03c66'); part('tail', 100, 140, () => { T('M100 140 Q80 176 58 192', RD, 9); T('M100 140 Q104 176 100 196', O, 9); T('M100 140 Q122 176 142 192', RD, 9); for (const [x, y, a] of [[62, 184, .7], [100, 184, 0], [138, 184, -.7]]) at(x, y, 1, () => { P('M0 -18 Q15 -2 0 20 Q-15 -2 0 -18Z', Y, 3); patch('M0 -6 Q7 2 0 12 Q-7 2 0 -6Z', RD, 1.5); }, a); });
     mirror(100, () => part('wing', 88, 104, () => { P('M84 80 Q50 30 4 14 Q10 34 6 46 Q14 54 10 72 Q22 76 20 94 Q32 96 34 112 Q46 110 52 124 Q66 122 88 128Z', RD, 4); P('M86 84 Q58 48 26 38 Q32 52 30 62 Q38 68 38 82 Q48 84 50 98 Q64 100 88 116Z', O, 3.5); P('M88 88 Q70 66 50 60 Q56 74 58 84 Q70 90 88 106Z', Y, 3); }));
     P('M100 58 Q130 80 124 122 Q116 148 100 154 Q84 148 76 122 Q70 80 100 58Z', O, 4); for (let i = 0; i < 3; i++) L_(`M${88 - i} ${100 + i * 14} Q100 ${108 + i * 14} ${112 + i} ${100 + i * 14}`, Y, 4); mirror(100, () => T('M90 150 L86 164 M86 164 L78 168 M86 164 L90 170', '#ffd98a', 3));
     part('head', 100, 64, () => { P('M84 34 Q72 12 82 -2 Q88 12 94 14 Q94 0 104 -8 Q104 8 110 14 Q120 6 126 6 Q118 20 118 36Z', RD, 3.5); E(100, 46, 22, 21, O, 4); mirror(100, () => { eye(91, 42, 6, '#fff6a8'); L_('M80 32 L96 38', INK, 3.5); }); P('M90 50 Q100 44 110 50 L100 72Z', '#4a2a22', 3); });
   },
   hydra() {
-    const c = '#4f9a4a', k = '#d8c45a'; part('tail', 142, 160, () => { T('M140 160 Q196 170 188 118', c, 14); }); P('M50 130 Q100 96 150 130 Q168 160 156 186 L44 186 Q32 160 50 130Z', c, 4); P('M78 134 Q100 122 122 134 L120 184 L80 184Z', k, 3.5); L_('M80 150 L120 150 M80 166 L120 166', '#9a8432', 3); mirror(100, () => { P('M46 154 Q28 170 28 192 L66 192 Q70 170 66 156Z', c, 4); });
-    const head = (x, y, s, r, d) => part('neck', 100, 140, () => { T(d, c, 17); g.save(); g.translate(x, y); g.rotate(r); g.scale(s, s); mirror(0, () => P('M-14 -10 L-28 -26 L-20 2Z', '#d8572a', 3)); P('M0 -20 Q22 -20 20 2 Q18 26 0 28 Q-18 26 -20 2 Q-22 -20 0 -20Z', c, 4); P('M-13 10 Q0 17 13 10 Q12 26 0 27 Q-12 26 -13 10Z', '#7a1020', 3); F('M-10 12 L-7 20 L-4 14Z M10 12 L7 20 L4 14Z', '#fff'); mirror(0, () => { D(-9, -4, 6, 4.5, INK); D(-9, -4, 4.4, 3.2, '#ffe14d'); D(-9, -4, 1.4, 3, INK); L_('M-17 -11 L-4 -7', INK, 3); }); D(-3, 5, 1.6, 1.6, INK); D(3, 5, 1.6, 1.6, INK); g.restore(); }, x * .05);
+    const c = '#4f9a4a', k = '#d8c45a'; part('tail', 142, 160, () => { T('M140 160 Q196 170 188 118', c, 14); }); P('M50 130 Q100 96 150 130 Q168 160 156 186 L44 186 Q32 160 50 130Z', c, 4); patch('M78 138 Q100 124 122 138 L119 180 L81 180Z', k, 5); L_('M84 158 Q100 163 116 158 M84 171 Q100 176 116 171', '#9a8432', 3); mirror(100, () => { melt(0, 146, 0, 176, () => P('M46 148 Q28 168 27 191 L67 191 Q72 168 68 150Z', c, 4)); toes(26, 187, 42, c, '#f3e3bf'); });
+    const head = (x, y, s, r, d) => part('neck', 100, 140, () => { const [bx, by] = d.slice(1).split(' ').map(parseFloat); root([[bx, by, 9, 30]], () => T(d, c, 17)); g.save(); g.translate(x, y); g.rotate(r); g.scale(s, s); mirror(0, () => P('M-14 -10 L-28 -26 L-20 2Z', '#d8572a', 3)); P('M0 -20 Q22 -20 20 2 Q18 26 0 28 Q-18 26 -20 2 Q-22 -20 0 -20Z', c, 4); P('M-13 10 Q0 17 13 10 Q12 26 0 27 Q-12 26 -13 10Z', '#7a1020', 3); F('M-10 12 L-7 20 L-4 14Z M10 12 L7 20 L4 14Z', '#fff'); mirror(0, () => { D(-9, -4, 6, 4.5, INK); D(-9, -4, 4.4, 3.2, '#ffe14d'); D(-9, -4, 1.4, 3, INK); L_('M-17 -11 L-4 -7', INK, 3); }); D(-3, 5, 1.6, 1.6, INK); D(3, 5, 1.6, 1.6, INK); g.restore(); }, x * .05);
     head(22, 84, .95, -.3, 'M74 140 Q24 142 24 92'); head(178, 84, .95, .3, 'M126 140 Q176 142 176 92'); head(56, 40, 1, -.15, 'M86 134 Q50 100 56 50'); head(144, 40, 1, .15, 'M114 134 Q150 100 144 50'); head(100, 26, 1.2, 0, 'M100 134 Q96 90 100 40');
   },
   anubis() {
-    const c = '#2c2a3c', G = '#f0b93a', B = '#1f7f9c'; T('M166 194 L166 34', G, 6); P('M150 34 Q152 12 166 14 Q182 12 184 34 L174 28 L166 40 L158 28Z', G, 3.5); glow(166, 24, 24, '#7dffe088'); E(166, 24, 6, 6, '#7dffe0', 3);
+    const c = '#2c2a3c', G = '#f0b93a', B = '#1f7f9c'; 
     mirror(100, () => { P('M72 140 L96 140 L94 190 L66 190Z', c, 4); P('M66 176 L95 176 L95 184 L65 184Z', G, 3); }); P('M64 128 L136 128 L146 170 L100 178 L54 170Z', '#f3e6cf', 4); P('M88 128 L112 128 L116 178 L84 178Z', B, 3.5); L_('M88 142 L112 142 M87 156 L113 156', G, 4);
-    P('M56 76 Q100 62 144 76 Q138 112 130 132 L70 132 Q62 112 56 76Z', c, 4); P('M62 124 L138 124 L137 134 L63 134Z', G, 3.5); P('M52 76 Q100 60 148 76 Q136 102 100 106 Q64 102 52 76Z', B, 4); P('M66 78 Q100 68 134 78 Q124 92 100 94 Q76 92 66 78Z', G, 3);
-    part('arm', 58, 84, () => { P('M56 78 Q34 92 34 124 L46 128 Q52 108 66 98Z', c, 4); E(40, 132, 10, 10, c, 4); }); P('M144 78 Q170 84 176 110 L164 118 Q154 104 138 98Z', c, 4); E(168, 114, 10, 10, c, 4); L_('M37 114 L49 118 M160 106 L171 100', G, 7);
+    P('M56 76 Q100 62 144 76 Q138 112 130 132 L70 132 Q62 112 56 76Z', c, 4); melt(128, 0, 146, 0, () => P('M126 76 L146 78 Q170 84 177 108 Q174 118 163 118 Q150 106 126 102Z', c, 4)); melt(0, 101, 0, 112, () => E(166, 113, 9.5, 10, c, 4)); L_('M155 105 L165 95', G, 7);
+    T('M168 194 L168 34', G, 6); P('M152 34 Q154 12 168 14 Q184 12 186 34 L176 28 L168 40 L160 28Z', G, 3.5); glow(168, 24, 24, '#7dffe088'); E(168, 24, 6, 6, '#7dffe0', 3); grip(168, 114, 10, '#3a3850');
+    part('arm', 58, 84, () => { melt(74, 0, 56, 0, () => P('M76 76 L56 78 Q34 92 33 124 Q38 131 47 129 Q53 110 76 102Z', c, 4)); fist(40, 132, 10, c, .1); L_('M36 113 L50 117', G, 7); });
+    P('M62 124 L138 124 L137 134 L63 134Z', G, 3.5); P('M52 76 Q100 60 148 76 Q136 102 100 106 Q64 102 52 76Z', B, 4); P('M66 78 Q100 68 134 78 Q124 92 100 94 Q76 92 66 78Z', G, 3);
     part('head', 100, 78, () => { mirror(100, () => { P('M82 30 L70 -6 Q92 4 98 30Z', c, 4); P('M78 26 Q58 40 62 84 L80 80 Q74 54 84 40Z', B, 3.5); L_('M66 48 L76 48 M64 60 L75 60 M64 72 L76 72', G, 4); }); P('M100 18 Q122 20 120 44 Q116 58 112 76 Q100 86 88 76 Q84 58 80 44 Q78 20 100 18Z', c, 4); E(100, 74, 8, 5, INK, 0); mirror(100, () => { F('M83 42 Q91 35 97 45 Q90 49 83 42Z', '#7dffe0'); D(90, 43, 2, 3, INK); L_('M81 44 L74 50 M82 36 L95 38', G, 3); }); L_('M92 62 Q100 66 108 62', G, 2.5); });
   },
   jormungandr() {
-    const c = '#3f7fa8', k = '#bfe0dc'; T('M30 188 Q-10 130 50 118 Q110 108 160 124 Q206 140 176 176 Q150 194 60 186', c, 30);  T('M60 186 Q10 178 40 150 Q80 136 130 150 Q160 160 130 172', c, 26); T('M108 150 Q60 110 100 66', c, 34); L_('M96 128 L112 122 M88 110 L106 106 M90 94 L108 92', k, 6);
+    const c = '#3f7fa8', k = '#bfe0dc'; coil(c, k);
     part('head', 100, 92, () => { mirror(100, () => { P('M76 34 Q48 26 40 -6 Q62 10 90 16Z', '#e9dcc0', 4); P('M68 50 L36 54 L66 72Z', '#24506e', 3.5); P('M70 66 L46 84 L76 84Z', '#24506e', 3.5); }); P('M100 6 Q138 8 136 46 Q134 72 122 92 Q100 108 78 92 Q66 72 64 46 Q62 8 100 6Z', c, 4); P('M78 72 Q100 84 122 72 Q124 104 100 108 Q76 104 78 72Z', '#6a1226', 3.5); F('M82 76 L87 95 L93 80Z M118 76 L113 95 L107 80Z M94 104 L97 96 L100 105Z M100 105 L103 96 L106 104Z', '#fff'); T('M100 98 L100 114 M100 114 L92 124 M100 114 L108 124', '#e0405a', 3); mirror(100, () => { glow(82, 44, 18, '#7dffe0aa'); F('M68 40 Q82 32 94 50 Q80 54 68 40Z', '#d8fff0'); D(82, 44, 2.4, 6, INK); L_('M64 32 L94 42', INK, 5); }); D(92, 64, 3, 3, INK); D(108, 64, 3, 3, INK); P('M92 12 L100 -10 L108 12 L100 26Z', '#24506e', 3); });
   },
   dragon(c = '#c22f2a', k = '#ffc46b', w = '#7a1420', e = '#ffe14d', fire = '#ff7a24') {
     part('tail', 142, 164, () => { T('M140 164 Q198 176 188 124', c, 14); P('M178 130 L188 102 L200 128Z', w, 3.5); });
     mirror(100, () => part('wing', 74, 112, () => { P('M74 98 Q40 40 -4 22 Q8 44 0 66 Q14 70 12 94 Q26 92 30 114 Q44 106 72 134Z', w, 4); L_('M72 104 Q40 60 2 28 M66 110 Q36 84 6 66 M66 116 Q44 100 20 94', c, 6); F('M-6 24 L4 14 L10 28Z', '#f3e3bf'); }));
-    P('M62 104 Q100 78 138 104 Q156 144 144 184 L56 184 Q44 144 62 104Z', c, 4); P('M80 96 Q100 88 120 96 Q130 140 118 186 L82 186 Q70 140 80 96Z', k, 3.5); L_('M77 116 L123 116 M75 134 L125 134 M76 152 L124 152 M79 169 L121 169', 'rgba(80,20,10,.45)', 3.5);
-    mirror(100, () => { P('M56 142 Q34 162 38 192 L78 192 Q80 164 72 148Z', c, 4); toes(37, 188, 42, c, '#f3e3bf'); P('M62 106 Q40 118 44 140 L56 142 Q58 128 70 122Z', c, 3.5); });
-    part('head', 100, 92, () => { mirror(100, () => { P('M78 28 Q56 16 54 -12 Q74 4 94 14Z', '#f3e3bf', 4); P('M70 42 L44 36 L66 60Z', w, 3.5); P('M70 58 L50 66 L74 72Z', w, 3); }); P('M100 10 Q136 12 134 44 Q130 62 124 80 Q118 100 100 102 Q82 100 76 80 Q70 62 66 44 Q64 12 100 10Z', c, 4); P('M80 66 Q100 54 120 66 Q124 84 100 88 Q76 84 80 66Z', c, 3); P('M80 80 Q100 90 120 80 Q116 104 100 105 Q84 104 80 80Z', '#5a0c18', 3); glow(100, 96, 20, fire); F('M84 82 L88 94 L93 85Z M116 82 L112 94 L107 85Z M96 86 L98 93 L101 86Z', '#fff');
+    P('M62 104 Q100 78 138 104 Q156 144 144 184 L56 184 Q44 144 62 104Z', c, 4); patch('M81 96 Q100 88 119 96 Q128 140 117 182 L83 182 Q72 140 81 96Z', k, 4); L_('M82 116 Q100 121 118 116 M81 134 Q100 139 119 134 M82 152 Q100 157 118 152 M84 169 Q100 173 116 169', 'rgba(80,20,10,.45)', 3.5);
+    mirror(100, () => { melt(0, 138, 0, 172, () => P('M58 138 Q34 160 37 191 L79 191 Q84 164 76 144Z', c, 4)); toes(37, 188, 42, c, '#f3e3bf'); melt(72, 104, 56, 120, () => P('M74 100 L62 104 Q40 117 42 140 Q48 146 57 142 Q60 130 78 124Z', c, 3.5)); });
+    part('head', 100, 92, () => { mirror(100, () => { P('M78 28 Q56 16 54 -12 Q74 4 94 14Z', '#f3e3bf', 4); P('M70 42 L44 36 L66 60Z', w, 3.5); P('M70 58 L50 66 L74 72Z', w, 3); }); P('M100 10 Q136 12 134 44 Q130 62 124 80 Q118 100 100 102 Q82 100 76 80 Q70 62 66 44 Q64 12 100 10Z', c, 4); melt(0, 60, 0, 76, () => P('M80 66 Q100 54 120 66 Q124 84 100 88 Q76 84 80 66Z', c, 3)); P('M80 80 Q100 90 120 80 Q116 104 100 105 Q84 104 80 80Z', '#5a0c18', 3); glow(100, 96, 20, fire); F('M84 82 L88 94 L93 85Z M116 82 L112 94 L107 85Z M96 86 L98 93 L101 86Z', '#fff');
     mirror(100, () => { D(91, 70, 3.4, 4, INK); glow(84, 44, 16, e + 'aa'); F('M70 38 Q86 32 95 50 Q82 54 70 38Z', e); D(84, 44, 2.2, 6, INK); L_('M66 30 L95 42', INK, 5); }); P('M92 16 L100 -6 L108 16 L100 30Z', w, 3); });
   },
   lich() {
