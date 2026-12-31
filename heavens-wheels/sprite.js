@@ -53,9 +53,11 @@ function pixels(c) {
   const raw = fn => { buf = main; fn(); };
   const both = fn => { fn(1); fn(-1); };
 
-  let [leg, th, tw, hr] = SIZE[k.size]; tw += (k.wide || 0) + Math.round(c.str / 34); const aw = 3 + (c.str > 52) + (c.str > 84);
-  const skin = k.skin || ['#f6cfa8', '#e2ab7c', '#b87a4c', '#8a5634', '#fbdcc0'][r() * 5 | 0], hair = k.hairc || ['#3a2a24', '#7a4a26', '#e8bc50', '#c4562a', '#d8d4cc', '#2c3050'][r() * 6 | 0];
+  const T = TRAITS[c.race], own = T.list[c.trt] ? c.trt : 3, grow = T.kind === 'size' ? [-2, -1, -1, 0, 0, 1, 1, 2, 3][own] : 0, grey = T.kind === 'age' && own > 4 && !raceFor(c).v ? (own - 4) * .2 : 0; // height, bulk and years show on the body
+  let [leg, th, tw, hr] = SIZE[k.size]; if (T.title === 'Height') { leg += Math.sign(grow) * Math.ceil(Math.abs(grow) / 2); th += Math.trunc(grow / 2); } else tw += grow * 2; tw += (k.wide || 0) + Math.round(c.str / 34); const aw = 3 + (c.str > 52) + (c.str > 84);
+  const skin = k.skin || ['#f6cfa8', '#e2ab7c', '#b87a4c', '#8a5634', '#fbdcc0'][r() * 5 | 0], hair0 = k.hairc || ['#3a2a24', '#7a4a26', '#e8bc50', '#c4562a', '#d8d4cc', '#2c3050'][r() * 6 | 0], hair = mixc(hair0, '#f4f0fa', grey);
   const cloth = k.suit || ['#3a6ec0', '#a83a4a', '#3f8a5a', '#7a4aa8', '#c07a2a', '#46505e'][r() * 6 | 0], arm = gradeOf(c.dur), metal = METAL[arm], pw = POWERS[c.pow[0]], mast = gradeOf(c.mas);
+  const long = T.title === 'Beard length' ? (own - 3) * 2 : 0;
   const hip = FOOT - leg, top = hip - th, hy = top - hr + 2, lx = CX - tw / 2, hand = { x: CX + tw / 2 + aw - 1, y: top + th - 1 }, off = { x: CX - tw / 2 - aw + 1, y: top + th - 1 };
 
   // --- behind the body
@@ -122,7 +124,7 @@ function pixels(c) {
   if (k.whisk) raw(() => both(s => { R(CX + (s > 0 ? 4 : -7), hy + 2, 4, 1, '#ffffff'); R(CX + (s > 0 ? 4 : -7), hy + 4, 4, 1, '#ffffff'); }));
   if (k.ridge) raw(() => { for (let i = 0; i < 3; i++) R(CX - 3 + i, hy - 6 + i * 1.5, 7 - i * 2, 1, mixc(skin, '#2a1a2e', .45)); });
   if (k.tent) part(() => { for (let i = -2; i <= 2; i++) { L(CX + i * 2.6, hy + 4, CX + i * 3.4, hy + 12 - Math.abs(i), skin, 2); } });
-  if (k.beard === 1) part(() => { poly([[CX - hr, hy + 1], [CX - 2, hy + 3], [CX + 3, hy + 3], [CX + hr, hy + 1], [CX + 4, hy + 11], [CX, hy + 14], [CX - 4, hy + 11]], hair); });
+  if (k.beard === 1) part(() => { poly([[CX - hr, hy + 1], [CX - 2, hy + 3], [CX + 3, hy + 3], [CX + hr, hy + 1], [CX + 4, hy + 11 + long], [CX, hy + 14 + long], [CX - 4, hy + 11 + long]], hair); });
   if (k.beard === 2) part(() => poly([[CX - 2, hy + 5], [CX + 3, hy + 5], [CX + 1, hy + 11]], '#22304a'));
   if ((k.hair === 'short' || k.hair === 'long' || k.hair === 'slick') && !k.ridge) part(() => { O(CX, hy - 5, hr - .2, 3.4, k.hair === 'slick' ? '#241c2c' : hair); for (let y = hy - 2; y < hy + 2; y++) { put(CX - hr, y, hair); } if (k.hair === 'slick') poly([[CX - 2, hy - 3], [CX + 3, hy - 3], [CX, hy - 1]], '#241c2c'); });
   if (k.hair === 'curly') part(() => { for (let i = -2; i <= 2; i++) O(CX + i * 3, hy - 6 + Math.abs(i), 2.4, 2.4, hair); });
@@ -183,7 +185,7 @@ function pixels(c) {
 const cache = new Map();
 // Returns a <canvas> with the champion on it; CSS decides how big it looks
 function sprite(c, cls = '') {
-  const key = [c.race, c.var, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
+  const key = [c.race, c.var, c.trt, c.seed, c.str, c.spd, c.dur, c.mas, c.wpn, c.pow, c.abs, c.frc].join(); let px = cache.get(key); if (!px) cache.set(key, px = pixels(c));
   const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = SW; cv.height = SH; cv.className = 'sprite ' + cls; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${c.name}, ${raceFor(c).name}`);
   px.forEach((p, i) => { if (p) { x.fillStyle = p; x.fillRect(i % SW, i / SW | 0, 1, 1); } }); return cv;
 }

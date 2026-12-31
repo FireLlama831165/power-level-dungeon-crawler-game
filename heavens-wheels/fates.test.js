@@ -1,6 +1,6 @@
 // node --test heavens-wheels/
 const test = require('node:test'), assert = require('node:assert'), F = require('./fates.js');
-const roll = race => { const c = { id: 'x', name: 'X', race: race.id, seed: 1, pow: [], wins: 0, losses: 0 }; for (let i = 1, k; (k = F.steps(race, c)[i]); i++) { const s = F.slices(k, F.raceFor(c), c.pow), v = s[F.pick(s)].val; if (k === 'pow') c.pow.push(v); else c[k] = ['var', 'wpn', 'abs', 'frc'].includes(k) ? v : F.gradeToValue(v); } return c; };
+const roll = race => { const c = { id: 'x', name: 'X', race: race.id, seed: 1, pow: [], wins: 0, losses: 0 }; for (let i = 1, k; (k = F.steps(race, c)[i]); i++) { const s = F.slices(k, F.raceFor(c), c.pow), v = s[F.pick(s)].val; if (k === 'pow') c.pow.push(v); else c[k] = ['var', 'trt', 'wpn', 'abs', 'frc'].includes(k) ? v : F.gradeToValue(v); } return c; };
 const mean = (race, k) => F.slices(k, race).reduce((a, s) => a + s.p * s.g, 0);
 const duel = (x, y) => { const f = [F.fighter(x), F.fighter(y)]; let t = x.spd >= y.spd ? 0 : 1, n = 0; while (n++ < 400) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) F.act(a, b, F.foeMove(a, b)); if (a.hp <= 0) return [1 - t, n]; if (b.hp <= 0) return [t, n]; if (!F.extraTurn(a, b)) t = 1 - t; } return [-1, n]; };
 
@@ -53,14 +53,24 @@ test('two perfect healers still finish their fight', () => {
 });
 test('variants: six for every legendary race and above, the rarer the luckier', () => {
   const names = []; for (const r of F.RACES) {
-    const s = F.slices('var', r), V = F.VARIANTS[r.id]; assert.equal(!!V, r.t >= 4, r.id); assert.equal(F.steps(r).includes('var'), r.t >= 4); if (!V) { assert.equal(s.length, 0); continue; } names.push(...V.map(v => v.name));
+    const s = F.slices('var', r), V = F.VARIANTS[r.id]; const has = r.t >= 4 || r.id === 'angel' || r.id === 'demon'; assert.equal(!!V, has, r.id); assert.equal(F.steps(r).includes('var'), has); if (!V) { assert.equal(s.length, 0); continue; } names.push(...V.map(v => v.name));
     assert.equal(s.length, 6); assert.ok(Math.abs(s.reduce((a, x) => a + x.p, 0) - 1) < 1e-9); assert.deepEqual(s.filter(x => x.g === 8).map(x => x.p), [r.t === 6 ? .1 : .005]); assert.ok(s.every(x => x.g === 8 || x.p >= .01));
     const by = s.slice().sort((a, b) => a.val - b.val); for (let i = 1; i < 5; i++) assert.ok(by[i].p < by[i - 1].p, r.id + i);
     const luck = i => ['str', 'spd', 'dur', 'skl', 'mas', 'wpn', 'pow', 'abs', 'frc'].reduce((a, k) => a + mean(F.raceFor({ race: r.id, var: i }), k), 0); for (let i = 1; i < 6; i++) assert.ok(luck(i) > luck(i - 1), V[i].name);
     for (let i = 0; i < 6; i++) for (const k of ['str', 'wpn', 'pow', 'abs', 'frc']) { const q = F.slices(k, F.raceFor({ race: r.id, var: i })); assert.ok(Math.abs(q.reduce((a, x) => a + x.p, 0) - 1) < 1e-9 && q.every(x => x.g === 8 || x.p >= .01 - 1e-12)); }
   }
-  assert.equal(names.length, 66); assert.equal(new Set(names).size, 66);
+  assert.equal(names.length, 78); assert.equal(new Set(names).size, 78);
   const p = { ...F.GATEKEEPER, race: 'primordial' }; assert.equal(F.cleanChampion(p).var, undefined); assert.equal(F.cleanChampion({ ...p, var: 4 }).var, 4); assert.equal(F.cleanChampion({ ...p, var: 40 }).var, undefined); assert.equal(F.cleanChampion({ ...F.GATEKEEPER, race: 'human', var: 1 }).var, undefined); assert.equal(F.raceFor({ race: 'primordial', var: 4 }).name, 'Void Primordial');
+});
+test('traits: every race has its own wheel, more of it is luckier, and heights suit the race', () => {
+  for (const r of F.RACES) {
+    const T = F.TRAITS[r.id], s = F.slices('trt', r); assert.ok(T && ['age', 'size', 'mark'].includes(T.kind), r.id); assert.equal(new Set(T.list).size, 9, r.id); assert.ok(T.list.every(l => l && !/NaN|undefined|#/.test(l)), r.id); assert.ok(F.steps(r).includes('trt')); assert.ok(T.best.every(k => ['str', 'spd', 'dur', 'skl', 'mas', 'wpn', 'pow'].includes(k)));
+    assert.equal(s.length, 9); assert.ok(Math.abs(s.reduce((a, x) => a + x.p, 0) - 1) < 1e-9); assert.deepEqual(s.filter(x => x.g === 8).map(x => x.p), [r.t === 6 ? .1 : .005]); assert.ok(s.every(x => x.g === 8 || x.p >= .01));
+    for (const k of T.best) for (let i = 1; i < 9; i++) assert.ok(mean(F.raceFor({ race: r.id, trt: i }), k) > mean(F.raceFor({ race: r.id, trt: i - 1 }), k), r.id + k + i);
+    for (let i = 0; i < 9; i++) for (const k of T.best) { const q = F.slices(k, F.raceFor({ race: r.id, trt: i, var: 5 })); assert.ok(Math.abs(q.reduce((a, x) => a + x.p, 0) - 1) < 1e-9 && q.every(x => x.g === 8 || x.p >= .01 - 1e-12)); }
+  }
+  const inch = l => { const m = /^(\d+)\u2032(\d+)\u2033$/.exec(l); return m ? m[1] * 12 + +m[2] : parseFloat(l) * 12; }, H = id => F.TRAITS[id].list.map(inch); assert.ok(H('ewok').at(-1) < H('human')[0] && H('human')[6] < H('wookiee')[2] && H('ewok').at(-1) < H('wookiee')[0] && H('wookiee').at(-2) < H('giant')[0] && H('giant')[7] < H('titan')[0]);
+  assert.equal(F.cleanChampion(F.GATEKEEPER).trt, undefined); assert.equal(F.cleanChampion({ ...F.GATEKEEPER, trt: 8 }).trt, 8); assert.equal(F.cleanChampion({ ...F.GATEKEEPER, trt: 9 }).trt, undefined);
 });
 test('damaged saves are rejected', () => { assert.equal(F.cleanChampion({ race: 'nope' }), null); assert.equal(F.cleanChampion(null), null); assert.ok(F.cleanChampion(F.GATEKEEPER)); });
 test('fights end, and strength usually tells', () => {

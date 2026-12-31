@@ -101,3 +101,4 @@ main{flex:1;position:relative;z-index:2;width:100%;max-width:1240px;margin:auto;
 #oNote{color:var(--dim)}#oList{overflow-y:auto;min-height:0;flex:1;padding-right:10px;scrollbar-width:thin;scrollbar-color:var(--gold) #0000}#oList li{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center;padding:7px 0;border-top:1px solid #33235a}#oList small{display:block;font-size:14px;color:var(--dim);line-height:1.2}#oList strong{font-variant-numeric:tabular-nums}#oList i{grid-column:1/-1;height:6px;background:linear-gradient(90deg,var(--k) var(--p),#2a1c46 0)}
 #quit{justify-content:center;align-items:center}#quit[hidden]{display:none}#quit p{flex-basis:100%;text-align:center}#quit .danger{border-color:#ff6a8a;color:#ffb3c4}
 #oddsDlg label[hidden]{display:none}
+@media(max-width:480px){#oddsDlg label{flex-basis:125px}}

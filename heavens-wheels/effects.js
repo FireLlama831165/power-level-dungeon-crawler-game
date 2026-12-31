@@ -30,7 +30,7 @@ function rimTendrils(x, t, k) {
 }
 // ---------- landing on something strong ----------
 // lvl 1-4 by rarity. Particles take the wheel's own shape. s: seconds since landing, R: wheel radius in pixels.
-const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, var: STAR, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
+const BURST_TIME = [0, 1.5, 2.2, 3.2, 4.6], CHIP = { race: FEATHER, var: STAR, age: STAR, size: ROCK[0], mark: FEATHER, str: ROCK[0], dur: SHIELD, skl: SWORD, wpn: SWORD, pow: STAR, mas: STAR, abs: FEATHER, frc: STAR };
 const makeBurst = (lvl, key, c) => ({ lvl, key, c, s: 0, z: [], zAt: 0, p: Array.from({ length: 14 + lvl * 22 }, () => ({ a: rnd(TAU), v: rnd(.5, 1.2 + lvl * .45), r: rnd(TAU), w: rnd(-5, 5), k: rnd(.7, 1.5) * (1 + lvl * .12), d: rnd(0, lvl * .25), pale: Math.random() < .35 })) });
 function drawBurst(x, B, cx, cy, R, W, H, holes) {
   const { lvl, s, c } = B, T = BURST_TIME[lvl], q = s / T, ease = 1 - (1 - Math.min(1, s / .9)) ** 3, fade = Math.min(1, (1 - q) * 2.5), full = new Path2D(); full.rect(0, 0, W, H); full.arc(cx, cy, R, 0, TAU, true); full.closePath(); for (const h of holes) full.rect(h.left, h.top, h.width, h.height);
@@ -48,6 +48,18 @@ function drawBurst(x, B, cx, cy, R, W, H, holes) {
   x.restore(); x.globalAlpha = 1;
 }
 const FXS = {
+  age(x, t, k, P, dt) { // a great clock around the wheel: ticks, two sweeping hands and falling sand
+    x.strokeStyle = '#ffc05a'; for (let i = 0; i < 60; i++) { const a = i / 60 * TAU, big = i % 5 === 0; x.globalAlpha = big ? .95 : .45; x.lineWidth = big ? .022 : .009; x.beginPath(); x.moveTo(Math.cos(a) * 1.12, Math.sin(a) * 1.12); x.lineTo(Math.cos(a) * (big ? 1.23 : 1.17), Math.sin(a) * (big ? 1.23 : 1.17)); x.stroke(); }
+    for (const [r, s, w, c] of [[1.3, .9 + k * 9, .03, '#fff0c0'], [1.4, .12 + k * 1.4, .045, '#ff9a3a']]) { const a = t * s - TAU / 4; x.strokeStyle = c; x.lineCap = 'round'; for (let j = 0; j < 14; j++) { x.globalAlpha = (1 - j / 14) ** 2; x.lineWidth = w * (1 - j / 18); x.beginPath(); x.arc(0, 0, r, a - (j + 1) * .06, a - j * .06); x.stroke(); } x.globalAlpha = 1; x.fillStyle = c; x.beginPath(); x.arc(Math.cos(a) * r, Math.sin(a) * r, w * .9, 0, TAU); x.fill(); }
+    drift(P, 46, first => ({ x: (Math.random() < .5 ? -1 : 1) * rnd(1, 1.45), y: first ? rnd(-1.4, 1.4) : -1.45, v: rnd(.25, .6), l: 9 }), p => { p.y += p.v * dt * (1 + k * 3); if (p.y > 1.5) p.l = 0; }, dt); x.fillStyle = '#ffe0a0'; for (const p of P) { if (Math.hypot(p.x, p.y) < 1.05) continue; x.globalAlpha = .75; x.fillRect(p.x, p.y, .013, .03); } x.globalAlpha = 1;
+  },
+  size(x, t, k) { // measuring marks that swell outward, as if the wheel itself were growing
+    for (let i = 0; i < 90; i++) { const a = i / 90 * TAU, big = i % 9 === 0, g = .5 + .5 * Math.sin(a * 5 - t * (1.4 + k * 7)), l = (big ? .13 : .05) + g * (big ? .16 : .1); x.strokeStyle = big ? '#c8fff0' : '#3ae0b0'; x.globalAlpha = .4 + g * .6; x.lineWidth = big ? .024 : .011; x.beginPath(); x.moveTo(Math.cos(a) * 1.11, Math.sin(a) * 1.11); x.lineTo(Math.cos(a) * (1.11 + l), Math.sin(a) * (1.11 + l)); x.stroke(); }
+    for (let i = 0; i < 3; i++) { const q = (t * (.25 + k * .7) + i / 3) % 1; x.globalAlpha = (1 - q) * .8; x.strokeStyle = '#7affd8'; x.lineWidth = .02 * (1 - q) + .004; x.beginPath(); x.arc(0, 0, 1.05 + q * .43, 0, TAU); x.stroke(); } x.globalAlpha = 1;
+  },
+  mark(x, t, k) { // claw marks and rune strokes that flare one after another
+    for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + t * (.08 + k * .7), f = Math.max(0, Math.sin(t * (1.6 + k * 6) - i * TAU / 7)) ** 3; spot(x, a, 1.27, () => { x.lineCap = 'round'; for (const [c, w] of [['#5a1438', 5.5], [f > .4 ? '#fff0e8' : '#ff7a6a', 1.6 + f * 2]]) { x.strokeStyle = c; x.lineWidth = w; x.beginPath(); if (i % 2) for (const q of [-6, 0, 6]) { x.moveTo(q - 2, -11); x.quadraticCurveTo(q + 4, 0, q - 2, 11); } else { x.moveTo(0, -12); x.lineTo(8, 0); x.lineTo(0, 12); x.lineTo(-8, 0); x.closePath(); x.moveTo(0, -5); x.lineTo(0, 5); } x.stroke(); } }, .0088 * (1 + f * .35), a + TAU / 4); }
+  },
   var(x, t, k) { // a double helix of blood and light, twisting around the rim
     const N = 132, S = 11, w = t * (.7 + k * 3), pt = (i, q) => { const a = i / N * TAU + t * .06, r = 1.27 + Math.sin(i / N * TAU * S + w + q) * .115; return [Math.cos(a) * r, Math.sin(a) * r]; }, deep = (i, q) => Math.cos(i / N * TAU * S + w + q);
     for (let i = 0; i < N; i += 3) { const [a, b] = pt(i, 0), [c, d] = pt(i, Math.PI); x.strokeStyle = ['#ff8ad0', '#b07aff', '#ffc0e8', '#7a4aff'][i / 3 % 4]; x.globalAlpha = .75; x.lineWidth = .013; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); } x.globalAlpha = 1;

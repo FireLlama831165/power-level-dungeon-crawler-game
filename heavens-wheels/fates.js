@@ -119,11 +119,13 @@ const FORCES = [
 ].map(([name, g, c, fx, t]) => ({ name, g, c, fx, t }));
 
 const raceOf = id => RACES.find(r => r.id === id);
-// ---------- variants: legendary races and above spin once more for a bloodline ----------
+// ---------- variants: legendary races and above, Angels and Demons spin once more for a bloodline ----------
 // Six to a race: five ordinary, each rarer and luckier than the last, then the best. Saved by place: only add at the end.
 const VAR_GRADE = [1, 3, 4, 6, 7, 8], VAR_SHARE = [36, 27, 19, 11, 7], VAR_LUCK = [0, .2, .4, .65, .9, 1.3];
 // [name, the wheels it favours, changes to the sprite's LOOK]
 const VARIANTS = Object.fromEntries(Object.entries({
+  demon: [['Imp Demon', 'spd', { size: 'm', skin: '#d0603a', horns: 'nub' }], ['Blood Demon', 'str dur', { skin: '#7a0f1a', eye: '#ff3a3a', wingc: '#4a0a14' }], ['Frost Demon', 'pow dur', { skin: '#6aa8d8', eye: '#eafaff', wingc: '#a8dcff', hornc: '#eafaff' }], ['Shadow Demon', 'spd skl', { skin: '#241a34', eye: '#c06aff', wingc: '#5a1a9a' }], ['Archdemon', 'str pow', { skin: '#a81a2a', cape: '#1a0a14', cracks: '#ff9a2a', eye: '#ffffff', hornc: '#ffd45a' }], ['Demon King', 'str mas', { skin: '#3a0a1a', cracks: '#ff3a6a', cape: '#7a0f2a', crown: 1, halo: 3, wingc: '#ff3a4a', hornc: '#ffd45a', glow: 1 }]],
+  angel: [['Guardian Angel', 'dur', { suit: '#8ab0d8' }], ['Messenger Angel', 'spd', { suit: '#ffd45a', hairc: '#e8bc50' }], ['Warrior Angel', 'skl wpn', { helm: '#cfd6e6', suit: '#8a94a8', cape: '#c02a34' }], ['Dark Angel', 'str pow', { suit: '#1c1428', legs: '#1c1428', hairc: '#17101f', wings: 'bat', wingc: '#2a1a3c', eye: '#c06aff' }], ['Archangel', 'str skl', { suit: '#ffffff', cape: '#ffd45a', hairc: '#ffe9a0', wings: 'six', halo: 2 }], ['Angel of Death', 'pow skl', { skin: '#dcd8ea', suit: '#0f0a18', legs: '#0f0a18', cape: '#0f0a18', hood: '#17101f', wings: 'six', eye: '#ff3a5a', halo: 3 }]],
   titan: [['Stone Titan', 'dur', { skin: '#8d8a88', cracks: '#d8d4cc' }], ['Frost Titan', 'dur str', { skin: '#7fb4d8', cracks: '#eafaff', hairc: '#ffffff', eye: '#dff6ff' }], ['Storm Titan', 'spd str', { skin: '#56608a', cracks: '#ffe95a', hairc: '#cfd8ff', eye: '#ffe95a' }], ['Magma Titan', 'str pow', { skin: '#4a2a2a', cracks: '#ff6a1a', hairc: '#ff9a2a', eye: '#ffb03a' }], ['Celestial Titan', 'pow mas', { skin: '#33408f', cracks: '#ffffff', stars: 1, halo: 2, eye: '#ffffff' }], ['Titan of Time', 'spd mas', { skin: '#c9a24a', cracks: '#8affea', halo: 3, glow: 1, hairc: '#ffffff' }]],
   seraph: [['Choir Seraph', 'mas', { hairc: '#e8c878' }], ['Dawn Seraph', 'spd', { hairc: '#ff9ab0', suit: '#ffd0a0', eye: '#ff7a9a' }], ['Burning Seraph', 'pow', { hairc: '#ff7a2a', suit: '#d0401a', cape: '#ff9a2a', eye: '#ff5a1a' }], ['Fallen Seraph', 'str skl', { skin: '#b9a8c8', hairc: '#20162c', suit: '#1c1428', wings: 'bat', wingc: '#2a1a3c', halo: 0, horns: 'nub', eye: '#ff3a5a' }], ['Throne Seraph', 'dur mas', { hairc: '#ffffff', suit: '#ffd45a', crown: 1, eye: '#4aa0ff' }], ['Seraph of First Light', 'pow spd', { skin: '#fffaf0', hairc: '#ffffff', suit: '#ffffff', halo: 3, glow: 1 }]],
   dragon: [['Emerald Dragon', 'dur', { skin: '#3a9450', belly: '#d8e8a0' }], ['Frost Dragon', 'pow dur', { skin: '#6ab4e0', belly: '#eafaff', wingc: '#c8f0ff', eye: '#ffffff' }], ['Storm Dragon', 'spd pow', { skin: '#4a50a8', belly: '#a8b8ff', wingc: '#ffe95a', eye: '#ffe95a' }], ['Shadow Dragon', 'spd skl', { skin: '#2a2038', belly: '#6a4a9a', wingc: '#6a2ad0', eye: '#c06aff' }], ['Golden Dragon', 'mas str', { skin: '#e0a82a', belly: '#fff0b0', wingc: '#ffd45a', crown: 1 }], ['Dragon of the Apocalypse', 'str pow', { skin: '#1a1016', cracks: '#ff3a2a', belly: '#4a1a1a', wingc: '#ff4a2a', halo: 3, glow: 1 }]],
@@ -136,8 +138,44 @@ const VARIANTS = Object.fromEntries(Object.entries({
   primordial: [['Stone Primordial', 'dur', { skin: '#6f6a78', cracks: '#d0c8a8', stars: 0, halo: 0 }], ['Tidal Primordial', 'pow spd', { skin: '#1f6fa8', cracks: '#9ff0ff', halo: 1 }], ['Flame Primordial', 'str pow', { skin: '#7a1f1a', cracks: '#ffb03a', halo: 2 }], ['Storm Primordial', 'spd skl', { skin: '#3f4a7a', cracks: '#ffee6a', halo: 2 }], ['Void Primordial', 'pow mas', { skin: '#0f0a1a', cracks: '#c04aff' }], ['Genesis Primordial', 'mas dur', { skin: '#fff6e0', cracks: '#ff8ae4', wings: 'six' }]],
   oneabove: [['Wandering One', 'spd', { suit: '#8a7a68', cape: '#5a4a3c' }], ['Veiled One', 'mas', { suit: '#5a5a8a', cape: '#2a2a4a' }], ['Radiant One', 'pow', { cape: '#ff9ad0', suit: '#fff0f8' }], ['Shadowed One', 'str skl', { skin: '#2a2038', suit: '#17101f', cape: '#6a2ad0', legs: '#17101f' }], ['Infinite One', 'dur mas', { skin: '#3a4ab8', stars: 1, cape: '#8affea' }], ['One Beyond All', 'str spd', { skin: '#ffffff', stars: 1, cape: '#ffffff', crown: 1, wings: 'six' }]]
 }).map(([id, l]) => [id, l.map(([name, k, look], i) => ({ name, g: VAR_GRADE[i], luck: VAR_LUCK[i], best: k.split(' '), look }))]));
-// The race as its wheels see it: a variant adds its luck to every wheel and .3 more to the ones it favours
-function raceFor(c) { const r = raceOf(c.race), v = r && VARIANTS[r.id]?.[c.var]; return v ? { ...r, name: v.name, v, luck: v.luck, lean: { ...r.lean, ...Object.fromEntries(v.best.map(k => [k, (r.lean[k] || 0) + .3])) } } : r; }
+// ---------- traits: every race has one wheel of its own ----------
+// id: [kind (age, size or mark: picks the wheel's look), title, question, unit, nine values from least to best, the wheels it favours]
+// Heights are in inches. Saved by place, 0-8.
+const TRAIT_SHARE = [12, 19, 22, 18, 12, 8, 5, 4], TRAIT_LUCK = [0, .1, .2, .3, .45, .65, .85, 1.1, 1.6];
+const big = n => n >= 1e12 ? n / 1e12 + ' trillion' : n >= 1e9 ? n / 1e9 + ' billion' : n >= 1e6 ? n / 1e6 + ' million' : n.toLocaleString('en-US');
+const measure = (n, u) => typeof n === 'string' ? n : u !== 'in' ? n === 1 ? u.replace('#', 1).replace(/s$/, '') : u.replace('#', big(n)) : n < 12 ? `${n}\u2033` : n >= 120 ? `${n / 12} ft` : `${Math.floor(n / 12)}\u2032${n % 12}\u2033`;
+const TALL = 'How tall do you stand?', OLD = 'How many years have you seen?', HEFT = 'How much of you is there?';
+const TRAITS = Object.fromEntries(Object.entries({
+  human: ['size', 'Height', TALL, 'in', [58, 62, 65, 68, 71, 74, 78, 82, 96], 'str skl'], goblin: ['size', 'Height', TALL, 'in', [26, 30, 33, 36, 40, 44, 48, 54, 66], 'str dur'],
+  kobold: ['size', 'Height', TALL, 'in', [22, 25, 28, 31, 34, 38, 42, 46, 56], 'str spd'], halfling: ['size', 'Height', TALL, 'in', [28, 31, 34, 36, 39, 42, 45, 48, 56], 'skl str'],
+  skeleton: ['age', 'Years in the grave', 'How long did you rest before rising?', '# years', [1, 10, 40, 100, 250, 600, 1200, 3000, 10000], 'mas wpn'], gnome: ['size', 'Height', TALL, 'in', [26, 29, 32, 35, 38, 41, 44, 48, 58], 'mas str'],
+  zombie: ['mark', 'Mutation', 'What did the plague make of you?', '', ['Fresh corpse', 'Shambler', 'Runner', 'Bloater', 'Screamer', 'Stalker', 'Brute', 'Juggernaut', 'Patient Zero'], 'dur str'], ratfolk: ['size', 'Height', TALL, 'in', [40, 44, 47, 50, 54, 58, 62, 66, 78], 'spd str'],
+  myconid: ['size', 'Cap width', 'How far does your cap spread?', 'in', [8, 14, 20, 26, 34, 44, 58, 80, 144], 'dur pow'], slime: ['size', 'Volume', HEFT, '# gallons', [2, 8, 20, 45, 90, 200, 500, 1500, 10000], 'dur str'],
+  ewok: ['size', 'Height', TALL, 'in', [24, 28, 31, 34, 37, 40, 43, 47, 54], 'skl str'], murloc: ['size', 'Height', TALL, 'in', [34, 38, 42, 46, 50, 54, 60, 66, 78], 'spd str'],
+  elf: ['age', 'Age', OLD, '# years', [40, 110, 240, 450, 800, 1400, 2600, 5000, 12000], 'mas skl spd'], dwarf: ['mark', 'Beard length', 'How proud is your beard?', 'in', [2, 8, 16, 24, 36, 50, 66, 90, 144], 'dur wpn'],
+  orc: ['size', 'Size', HEFT, '# lb', [220, 270, 320, 380, 450, 540, 660, 800, 1200], 'str dur'], wolfkin: ['mark', 'Pack rank', 'Where do you stand in the pack?', '', ['Stray', 'Omega', 'Scout', 'Hunter', 'Warrior', 'Beta', 'Alpha', 'Pack lord', 'Moon-chosen'], 'spd str'],
+  catfolk: ['mark', 'Lives left', 'How many have you kept?', '', ['One life', 'Two lives', 'Three lives', 'Four lives', 'Five lives', 'Six lives', 'Seven lives', 'Eight lives', 'All nine lives'], 'spd dur'], lizardfolk: ['size', 'Tail length', 'How long is your tail?', 'in', [20, 30, 40, 50, 62, 76, 92, 112, 180], 'dur str'],
+  satyr: ['mark', 'Horn length', 'How grand are your horns?', 'in', [2, 4, 6, 9, 13, 18, 24, 32, 48], 'spd mas'], merfolk: ['mark', 'Home depth', 'How deep were you born?', '# ft', [30, 150, 600, 1500, 3500, 8000, 16000, 27000, 36000], 'mas pow'],
+  darkelf: ['age', 'Age', OLD, '# years', [50, 130, 280, 500, 900, 1600, 3000, 6000, 15000], 'skl mas'], fairy: ['mark', 'Wingspan', 'How wide do your wings open?', 'in', [3, 5, 7, 9, 12, 16, 21, 28, 48], 'spd pow'],
+  vulcan: ['age', 'Age', OLD, '# years', [24, 45, 70, 95, 120, 150, 180, 210, 300], 'mas skl'], klingon: ['mark', 'Battles won', 'How long is the song of your victories?', '# battles', [1, 5, 12, 30, 75, 150, 400, 1000, 10000], 'skl str'],
+  vampire: ['age', 'Age', 'How many centuries have you fed?', '# years', [60, 150, 300, 500, 900, 1600, 3000, 6000, 12000], 'spd mas pow'], giant: ['size', 'Height', TALL, '# ft', [12, 15, 18, 22, 26, 32, 40, 55, 90], 'str dur'],
+  djinn: ['age', 'Years in the lamp', 'How long has your power been bottled up?', '# years', [10, 100, 300, 700, 1200, 2500, 4000, 7000, 10000], 'pow mas'], naga: ['size', 'Length', 'How long are your coils?', '# ft', [10, 14, 18, 22, 28, 35, 45, 60, 100], 'skl str'],
+  minotaur: ['size', 'Size', HEFT, '# lb', [600, 750, 900, 1100, 1350, 1700, 2200, 3000, 5000], 'str dur'], cyclops: ['size', 'Height', TALL, '# ft', [10, 13, 16, 19, 23, 28, 34, 42, 60], 'str dur'],
+  wookiee: ['size', 'Height', TALL, 'in', [76, 80, 84, 88, 92, 97, 102, 108, 120], 'str wpn'], gorgon: ['mark', 'Snakes', 'How many hiss upon your head?', '# snakes', [6, 15, 30, 50, 80, 130, 200, 350, 1000], 'pow mas'],
+  cyborg: ['mark', 'Machine parts', 'How much of you is still flesh?', '#% machine', [10, 20, 35, 50, 60, 72, 85, 95, 100], 'wpn dur'], ent: ['age', 'Rings', 'How many rings run through your trunk?', '# rings', [80, 200, 450, 900, 1800, 3500, 7000, 12000, 30000], 'dur str'],
+  demon: ['mark', 'Souls claimed', 'How many souls have you taken?', '# souls', [3, 20, 100, 500, 2000, 10000, 50000, 300000, 1e6], 'pow str'], angel: ['mark', 'Wingspan', 'How wide do your wings open?', '# ft', [8, 11, 14, 18, 23, 30, 40, 60, 120], 'spd skl'],
+  dragonborn: ['size', 'Height', TALL, 'in', [70, 74, 78, 82, 86, 91, 97, 104, 120], 'str dur'], lich: ['age', 'Years undead', 'How long have you cheated death?', '# years', [100, 300, 700, 1500, 3000, 5000, 9000, 20000, 50000], 'mas pow'],
+  oni: ['size', 'Size', HEFT, '# lb', [500, 650, 800, 1000, 1300, 1700, 2300, 3200, 6000], 'str dur'], yautja: ['mark', 'Trophies', 'How many skulls hang on your wall?', '# skulls', [2, 6, 12, 25, 45, 80, 140, 300, 1000], 'skl wpn'],
+  xenomorph: ['mark', 'Life stage', 'What have you grown into?', '', ['Hatchling', 'Drone', 'Runner', 'Warrior', 'Spitter', 'Praetorian', 'Crusher', 'Queen', 'Empress'], 'spd str dur'], namekian: ['mark', 'Fusion', 'How many souls live in you?', '', ['Lone soul', 'Two souls', 'Three souls', 'Five souls', 'Ten souls', 'A clan as one', 'A village as one', 'A city as one', 'All Namek as one'], 'dur mas'],
+  titan: ['size', 'Height', TALL, '# ft', [80, 120, 170, 230, 320, 450, 700, 1200, 5000], 'str dur'], seraph: ['mark', 'Burning eyes', 'How many eyes watch from your wings?', '# eyes', [4, 12, 40, 100, 250, 600, 1500, 5000, 1e6], 'mas pow'],
+  dragon: ['age', 'Age', OLD, '# years', [1000, 2500, 5000, 9000, 16000, 30000, 60000, 120000, 500000], 'pow str dur'], saiyan: ['mark', 'Scouter reading', 'What does the scouter say?', '', ['Reads 800', 'Reads 1,500', 'Reads 3,000', 'Reads 5,000', 'Reads 7,000', 'Reads 8,500', 'Over 9,000', 'Off the scale', 'Scouter explodes'], 'str spd skl'],
+  asgardian: ['age', 'Age', OLD, '# years', [150, 400, 800, 1200, 1800, 2600, 3800, 5000, 10000], 'wpn dur'], cybertronian: ['size', 'Height', TALL, '# ft', [10, 14, 18, 23, 29, 36, 48, 75, 300], 'str dur'],
+  god: ['mark', 'Worshippers', 'How many pray to you?', '# faithful', [10, 500, 5000, 50000, 300000, 2e6, 2e7, 1e8, 1e9], 'mas pow'], kryptonian: ['age', 'Yellow sunlight', 'How long have you soaked up a yellow sun?', '# years', [1, 5, 12, 20, 33, 60, 150, 500, 10000], 'spd str dur'],
+  oldone: ['age', 'Aeons asleep', 'How long have you dreamed?', '# aeons', [1, 3, 8, 20, 50, 120, 300, 1000, 1e6], 'pow mas'], primordial: ['age', 'Age', 'How much of time have you seen?', '# years', [1e9, 2e9, 4e9, 6e9, 8e9, 1e10, 1.2e10, 1.3e10, 'Older than time'], 'dur pow'],
+  oneabove: ['mark', 'Universes made', 'How many worlds of worlds are yours?', '# universes', [1, 7, 40, 300, 2000, 1e5, 5e6, 1e9, 1e12], 'mas pow']
+}).map(([id, [kind, title, ask, unit, v, fav]]) => [id, { kind, title, ask, best: fav.split(' '), list: v.map(n => measure(n, unit)) }]));
+// The race as its wheels see it: a trait adds luck to the wheels it favours, and a variant adds its luck to every wheel and .3 more to the ones it favours
+function raceFor(c) { let r = raceOf(c.race); const T = r && TRAITS[r.id]; if (T?.list[c.trt]) r = { ...r, lean: { ...r.lean, ...Object.fromEntries(T.best.map(k => [k, (r.lean[k] || 0) + TRAIT_LUCK[c.trt]])) } }; const v = r && VARIANTS[r.id]?.[c.var]; return v ? { ...r, name: v.name, v, luck: v.luck, lean: { ...r.lean, ...Object.fromEntries(v.best.map(k => [k, (r.lean[k] || 0) + .3])) } } : r; }
 const muOf = (race, key) => TIER_MU[race.t] + (race.lean[key] || 0) + (race.luck || 0);
 // chance of each grade: a bell curve around the race's centre
 const gradeOdds = (mu, sd = 1.35) => { const w = Array.from({ length: 8 }, (_, i) => Math.exp(-((i - mu) ** 2) / (2 * sd * sd))), s = w.reduce((a, b) => a + b); return w.map(x => x / s); };
@@ -149,6 +187,7 @@ function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
   const top = bestOdds(race);
   if (key === 'var') { const l = VARIANTS[race.id] || []; return [0, 3, 1, 4, 2, 5].filter(i => l[i]).map(i => ({ label: l[i].name, p: i < 5 ? VAR_SHARE[i] / 100 * (1 - top) : top, g: l[i].g, val: i })); }
+  if (key === 'trt') return [0, 4, 1, 5, 2, 6, 3, 7, 8].map(i => ({ label: TRAITS[race.id].list[i], p: i < 8 ? TRAIT_SHARE[i] / 100 * (1 - top) : top, g: i, val: i }));
   const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : key === 'frc' ? FORCES : null;
   if (key === 'abs') { // silence by tier, and the bell curve over whatever is left
     const o = gradeOdds(muOf(race, key)), up = 1 - o[0], q = SILENCE[race.t]; return shuffleOrder(8).map(i => ({ label: ABYSS[i], p: lift(i ? (1 - q) * o[i] / up : q, 8, 1 - top), g: i, val: i })).concat({ label: ABYSS[BEST], p: top, g: BEST, val: BEST });
@@ -162,7 +201,7 @@ function slices(key, race, taken = []) {
 }
 const pick = (sl, r = Math.random()) => { for (let i = 0; i < sl.length; i++) if ((r -= sl[i].p) < 0) return i; return sl.length - 1; };
 const powerCount = race => race.t >= 3 ? 2 : 1; // epic races and above get a second power
-const steps = (race, d) => ['race', ...(race && VARIANTS[race.id] ? ['var'] : []), 'str', 'spd', 'dur', 'skl', 'wpn', ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas', 'abs', ...(d && d.abs > 0 ? ['frc'] : [])];
+const steps = (race, d) => ['race', ...(race && VARIANTS[race.id] ? ['var'] : []), 'trt', 'str', 'spd', 'dur', 'skl', 'wpn', ...Array(race ? powerCount(race) : 1).fill('pow'), 'mas', 'abs', ...(d && d.abs > 0 ? ['frc'] : [])];
 
 const MAX = 125; // what the best slice of a stat wheel is worth; everything else is 5-100
 const gradeToValue = (g, r = Math.random()) => g === BEST ? MAX : g * 12 + 5 + Math.floor(r * 12);
@@ -264,8 +303,8 @@ function cleanChampion(c) {
   if (!c || typeof c !== 'object' || !raceOf(c.race) || !WEAPONS[c.wpn] || !Array.isArray(c.pow) || !c.pow.length || !c.pow.every(i => POWERS[i])) return null;
   const o = { id: String(c.id), name: String(c.name || 'Nameless').slice(0, 24), race: c.race, seed: c.seed >>> 0, at: +c.at || 0, wpn: +c.wpn, pow: c.pow.slice(0, 2).map(Number), wins: Math.max(0, c.wins | 0), losses: Math.max(0, c.losses | 0) };
   for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) o[k] = clamp(Math.round(+c[k]) || 5, 5, MAX);
-  if (Number.isInteger(c.var) && VARIANTS[c.race]?.[c.var]) o.var = c.var; // champions from before variants keep their plain race
+  if (Number.isInteger(c.var) && VARIANTS[c.race]?.[c.var]) o.var = c.var; if (Number.isInteger(c.trt) && TRAITS[c.race].list[c.trt]) o.trt = c.trt; // champions from before variants keep their plain race
   o.abs = Number.isInteger(c.abs) && ABYSS[c.abs] && FORCES[c.frc] ? c.abs : 0; if (o.abs) o.frc = +c.frc; // champions from before the abyss simply have none
   if (c.synced) o.synced = true; return /^[\w-]{1,40}$/.test(o.id) ? o : null;
 }
-if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, raceFor, VARIANTS, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };
+if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, raceFor, VARIANTS, TRAITS, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };
