@@ -82,6 +82,17 @@ test('tournaments: brackets fill, seeds stay apart, and bad saves are dropped', 
   }
   for (const b of [null, 3, {}, { size: 5, t: [], w: [] }, { size: 4, t: [1, 2, 3, 4], w: [] }]) assert.equal(F.cleanCup(b), null); assert.equal(F.cleanChampion(F.GATEKEEPER).cups, 0);
 });
+test('unique powers: the rarest traits and variants each grant one, and every one helps', () => {
+  const names = new Set(), dup = n => { assert.ok(!names.has(n), n); names.add(n); };
+  for (const r of F.RACES) {
+    const size = F.TRAITS[r.id].kind === 'size'; assert.equal(!!F.GIFTS[r.id], !size, r.id); for (let i = 0; i < 9; i++) assert.equal(!!F.giftOf({ race: r.id, trt: i }), !size && i > 5); assert.equal(F.giftOf({ race: r.id }), null);
+    if (!size) for (const n of new Set(F.GIFTS[r.id].map(g => g.name))) dup(n); (F.VARIANTS[r.id] || []).forEach((v, i) => { assert.equal(!!v.own, i > 2, v.name); if (v.own) dup(v.own.name); });
+  }
+  const B = [[55, 55, 60, 55, 60, 4, [6, 3]], [85, 30, 85, 50, 40, 12, [0]], [40, 90, 35, 70, 75, 20, [9, 14]], [90, 85, 90, 85, 90, 30, [20, 30]]].map(([str, spd, dur, skl, mas, wpn, pow]) => ({ ...F.GATEKEEPER, str, spd, dur, skl, mas, wpn, pow }));
+  const rate = x => { let w = 0, n = 600; for (const b of B) { const p = { ...b, race: x.race }, q = { ...b, ...x }; for (let i = 0; i < n; i++) w += duel(i % 2 ? q : p, i % 2 ? p : q)[0] === (i % 2 ? 0 : 1); } return w / n / B.length; }, out = [[], []];
+  for (const r of F.RACES) { if (F.GIFTS[r.id]) out[0].push([F.GIFTS[r.id][0].name, [6, 7, 8].map(trt => rate({ race: r.id, trt }))]); if (F.VARIANTS[r.id]) out[1].push([F.VARIANTS[r.id].slice(3).map(v => v.own.name).join(', '), [3, 4, 5].map(v => rate({ race: r.id, var: v }))]); }
+  for (const l of out) for (const [n, w] of l) { if (process.env.SHOW) console.log(n, w.map(x => (x * 100).toFixed(0)).join(' ')); assert.ok(w[0] > .55 && w[0] < .93 && w[2] > w[1] && w[1] > w[0], n + w); }
+});
 test('damaged saves are rejected', () => { assert.equal(F.cleanChampion({ race: 'nope' }), null); assert.equal(F.cleanChampion(null), null); assert.ok(F.cleanChampion(F.GATEKEEPER)); });
 test('fights end, and strength usually tells', () => {
   let turns = 0, worst = 0, up = 0, n = 4000; for (let i = 0; i < n; i++) { const s = F.slices('race'), a = roll(F.raceOf(s[F.pick(s)].val)), b = roll(F.raceOf(s[F.pick(s)].val)), [w, t] = duel(a, b); assert.notEqual(w, -1); turns += t; worst = Math.max(worst, t); up += (F.powerLevel(a) >= F.powerLevel(b)) === (w === 0); }
