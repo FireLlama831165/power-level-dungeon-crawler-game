@@ -31,7 +31,8 @@ const RACES = [
     ['oneabove', 'One Above All', {}]
   ]
 ].flatMap((l, t) => l.map(([id, name, lean]) => ({ id, name, t, w: TIER_SHARE[t], lean })));
-const BEST = 8, BEST_ODDS = .005; // the single best slice of each wheel: grade 8, the same chance for every race
+const BEST = 8, BEST_ODDS = .005, SUPREME_ODDS = .1; // the single best slice of each wheel: grade 8, the same chance for every race but the supreme one
+const bestOdds = race => race.t === 6 ? SUPREME_ODDS : BEST_ODDS;
 const FLOOR = .01; // no other slice is ever thinner than this (the race wheel's own minimum is in TIER_SHARE)
 const lift = (p, n, all = 1) => FLOOR + (all - FLOOR * n) * p; // gives each of n slices the floor, then shares out the rest of `all` by p
 const STATS = {
@@ -127,16 +128,17 @@ const shuffleOrder = n => { const h = Math.ceil(n / 2), o = []; for (let i = 0; 
 // The slices of one wheel: [{label, p, g, val}], where p sums to 1 and is also the slice's true size
 function slices(key, race, taken = []) {
   if (key === 'race') { const s = RACES.reduce((a, r) => a + r.w, 0); return shuffleOrder(RACES.length).map(i => ({ label: RACES[i].name, p: RACES[i].w / s, g: RACES[i].t, val: RACES[i].id })); }
+  const top = bestOdds(race);
   const list = key === 'wpn' ? WEAPONS : key === 'pow' ? POWERS : key === 'frc' ? FORCES : null;
   if (key === 'abs') { // silence by tier, and the bell curve over whatever is left
-    const o = gradeOdds(muOf(race, key)), up = 1 - o[0], q = SILENCE[race.t]; return shuffleOrder(8).map(i => ({ label: ABYSS[i], p: lift(i ? (1 - q) * o[i] / up : q, 8, 1 - BEST_ODDS), g: i, val: i })).concat({ label: ABYSS[BEST], p: BEST_ODDS, g: BEST, val: BEST });
+    const o = gradeOdds(muOf(race, key)), up = 1 - o[0], q = SILENCE[race.t]; return shuffleOrder(8).map(i => ({ label: ABYSS[i], p: lift(i ? (1 - q) * o[i] / up : q, 8, 1 - top), g: i, val: i })).concat({ label: ABYSS[BEST], p: top, g: BEST, val: BEST });
   }
   if (list) {
-    const odds = gradeOdds(muOf(race, key), 1.2), best = list.findIndex(x => x.g === BEST), all = taken.includes(best) && key === 'pow' ? 1 : 1 - BEST_ODDS, byGrade = list.map((_, i) => i).filter(i => i !== best).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
+    const odds = gradeOdds(muOf(race, key), 1.2), best = list.findIndex(x => x.g === BEST), all = taken.includes(best) && key === 'pow' ? 1 : 1 - top, byGrade = list.map((_, i) => i).filter(i => i !== best).sort((a, b) => list[a].g - list[b].g || a - b), size = g => list.filter(x => x.g === g).length;
     const out = shuffleOrder(byGrade.length).map(n => byGrade[n]).filter(i => key !== 'pow' || !taken.includes(i)).map(i => ({ label: list[i].name, p: odds[list[i].g] / size(list[i].g), g: list[i].g, val: i })), s = out.reduce((a, x) => a + x.p, 0);
-    out.forEach(x => x.p = lift(x.p / s, out.length, all)); if (all < 1) out.push({ label: list[best].name, p: BEST_ODDS, g: BEST, val: best }); return out;
+    out.forEach(x => x.p = lift(x.p / s, out.length, all)); if (all < 1) out.push({ label: list[best].name, p: top, g: BEST, val: best }); return out;
   }
-  const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: lift(odds[i], 8, 1 - BEST_ODDS), g: i, val: i })).concat({ label: STATS[key][BEST], p: BEST_ODDS, g: BEST, val: BEST });
+  const odds = gradeOdds(muOf(race, key)); return shuffleOrder(8).map(i => ({ label: STATS[key][i], p: lift(odds[i], 8, 1 - top), g: i, val: i })).concat({ label: STATS[key][BEST], p: top, g: BEST, val: BEST });
 }
 const pick = (sl, r = Math.random()) => { for (let i = 0; i < sl.length; i++) if ((r -= sl[i].p) < 0) return i; return sl.length - 1; };
 const powerCount = race => race.t >= 3 ? 2 : 1; // epic races and above get a second power

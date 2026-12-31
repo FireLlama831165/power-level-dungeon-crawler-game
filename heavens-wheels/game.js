@@ -17,7 +17,7 @@ const W = {
   mas: ['Power mastery', '#17104a', '#05040f', '#7a6aff', 'How well do you wield it? Low mastery can fizzle.', 'M12 2l2.500 7H22l-6 4.500 2.300 7.500L12 16.500 5.700 21 8 13.500 2 9h7.500z']
 };
 const TCOL = ['#352c4c', '#453c8c', '#6440c4', '#9440d4', '#c850cc', '#ff8ae4', '#f6eeff'];
-const aRace = r => (/^[AEIO]/.test(r.name) ? 'an ' : 'a ') + r.name;
+const aRace = r => r.t === 6 ? 'the ' + r.name : (/^[AEIO]/.test(r.name) ? 'an ' : 'a ') + r.name;
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${W[k][5]}"/></svg>`;
 const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wpn' ? WEAPONS[c.wpn].name : k === 'pow' ? POWERS[c.pow[n]].name : k === 'abs' ? ABYSS[c.abs] : k === 'frc' ? FORCES[c.frc].name : `${STATS[k][gradeOf(c[k])]}, ${c[k]}`;
 
@@ -64,7 +64,7 @@ function begin(fresh) { D = !fresh && cleanDraft(S.draft) || { i: 0, pow: [], se
 function setWheel() {
   const race = raceOf(D.race), st = stepsOf(); key = st[D.i]; sl = slices(key, race, D.pow); won = null; rot = rnd(TAU); P = []; lastI = -1; let a = 0; for (const s of sl) { s.a = a; a += s.p * TAU; }
   show('spin', key); const second = key === 'pow' && D.pow.length; $('wName').textContent = second ? 'Second power' : W[key][0];
-  $('note').textContent = second ? `${aRace(race).replace('a', 'A')} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); buttons(); sides(); build();
+  $('note').textContent = second ? `${aRace(race).replace(/^./, c => c.toUpperCase())} carries two powers. Which is the other?` : W[key][4]; $('plaque').className = ''; label(); buttons(); sides(); build();
 }
 const label = () => { $('bSpin').textContent = won === null ? spinning ? 'Hurry it along' : 'Spin the wheel' : D.i >= stepsOf().length ? 'Meet your champion' : `On to ${(W[stepsOf()[D.i]][0]).toLowerCase()}`; };
 const buttons = label;
@@ -136,7 +136,7 @@ function settle() {
   if (key === 'race') D.race = s.val; else if (key === 'pow') D.pow.push(s.val); else D[key] = key === 'wpn' || key === 'abs' || key === 'frc' ? s.val : gradeToValue(s.g);
   D.i++; S.draft = D; save(); const race = raceOf(D.race), chance = `${pct(s.p)} chance`;
   $('plaque').textContent = s.label; $('plaque').className = 'won';
-  $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'The abyss itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await.'][race.t]}`
+  $('note').textContent = key === 'race' ? `${TIERS[race.t]} race, ${chance}. ${['The other wheels are not on your side, but any slice can hit.', 'The other wheels lean slightly your way.', 'The other wheels now favour you.', 'The other wheels bend toward you, and you will spin for two powers.', 'The other wheels are heavy with glory, and you will spin for two powers.', 'The abyss itself holds its breath. Two powers await.', 'Nothing stands higher. Two powers await, and the best slice of every wheel is now 10%.'][race.t]}`
     : key === 'abs' ? `${chance}. ${s.g ? 'Something answers. One more wheel will name it.' : 'Nothing answers. You walk on alone.'}` : key === 'frc' ? `${chance}. ${FORCES[s.val].t}.`
     : key === 'pow' ? `${chance}. ${FX_TEXT[POWERS[s.val].fx]}.` : key === 'wpn' ? `${chance}. ${WEAPONS[s.val].fx ? WEAPONS[s.val].fx.t + '.' : 'It is yours now.'}` : s.g === BEST ? `${D[key]}, past the limit of 100. ${chance}, the best there is.` : `${D[key]} out of 100, ${chance}.`;
   label(); sides(); harp(key === 'race' ? s.g + 1 : Math.max(0, s.g - 1), W[key] === W.mas ? 330 : 392); lit = 0;
