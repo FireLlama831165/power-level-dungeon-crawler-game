@@ -36,6 +36,10 @@ test('auto fight picks better moves than the ordinary opponent, and picks them q
   for (let g = 0; g < n; g++) { const f = [F.fighter(F1), F.fighter(F1)]; let t = g % 2; for (;;) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) { const m = t ? F.foeMove(a, b) : (calls++, F.bestMove(a, b, 60)); assert.ok(F.movesOf(a).includes(m)); F.act(a, b, m); } if (a.hp <= 0 || b.hp <= 0) break; if (!F.extraTurn(a, b)) t = 1 - t; } w += f[0].hp > 0; }
   console.log('auto beats the ordinary opponent', (w / n * 100).toFixed(0) + '%', 'at 60 tries', ((Date.now() - t0) / calls).toFixed(1), 'ms a move'); assert.ok(w / n > .54);
 });
+test('nobody can guard two turns running', () => {
+  const a = F.fighter(F.GATEKEEPER), b = F.fighter(F.GATEKEEPER); a.hp = 5; F.act(a, b, 'guard'); assert.ok(!F.movesOf(a).includes('guard')); for (let i = 0; i < 300; i++) assert.notEqual(F.foeMove(a, b), 'guard');
+  F.act(a, b, 'strike'); assert.ok(F.movesOf(a).includes('guard'));
+});
 test('two perfect healers still finish their fight', () => {
   const H = { ...F.GATEKEEPER, str: 60, spd: 60, dur: 70, skl: 60, mas: 70, wpn: 40, pow: [3, 6], abs: 7, frc: 21 }; let worst = 0;
   for (let g = 0; g < 25; g++) { const f = [F.fighter(H), F.fighter(H)]; let t = 0, n = 0; for (; n < 200; n++) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) F.act(a, b, F.bestMove(a, b, 25)); if (a.hp <= 0 || b.hp <= 0) break; if (!F.extraTurn(a, b)) t = 1 - t; } worst = Math.max(worst, n); }

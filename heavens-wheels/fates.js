@@ -154,14 +154,14 @@ function powerLevel(c) {
 // ---------- combat ----------
 // Long fights must end: past TIRE turns each blow lands harder and healing fades, a little more every turn
 const TIRE = 12, weary = f => Math.max(0, f.turns - TIRE);
-const fighter = c => ({ c, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!WEAPONS[c.wpn].fx?.ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, turns: 0, fcd: 2 }); // an abyss force needs two turns to wake
+const fighter = c => ({ c, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!WEAPONS[c.wpn].fx?.ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, turns: 0, gcd: 0, fcd: 2 }); // an abyss force needs two turns to wake
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // One action. Returns events for the screen to play: {who, type, n, text}
 function act(a, b, move, rnd = Math.random) {
-  const ev = [], A = a.c, B = b.c, w = WEAPONS[A.wpn], W = w.fx || {}; a.guard = false; a.turns++; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1);
+  const ev = [], A = a.c, B = b.c, w = WEAPONS[A.wpn], W = w.fx || {}; a.guard = false; a.turns++; a.gcd = Math.max(0, a.gcd - 1); a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1);
   const heal = n => { const h = Math.min(a.max - a.hp, Math.round(n * Math.max(0, 1 - weary(a) * .12))); a.hp += h; return h; }, daze = () => { if (b.dazed || b.stun) return false; return b.stun = true; }; // nobody can be stunned twice running
   const hurt = (n, kind, X = {}) => { n *= (1 - B.dur * (1 - b.sunder) * (1 - (X.pierce || 0)) / 300) * (.88 + rnd() * .24) * (1 + a.might) * (1 - a.weak) * (1 + weary(a) * .12) * (WEAPONS[B.wpn].fx?.armor || 1); if (!X.through) { if (b.ward) { n *= .35; b.ward = false; } if (b.guard) n *= .5; } n = Math.max(1, Math.round(n)); b.hp = Math.max(0, b.hp - n); ev.push({ type: kind, n }); return n; };
-  if (move === 'guard') { const h = heal(a.max * .07); a.guard = true; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
+  if (move === 'guard') { const h = heal(a.max * .07); a.guard = true; a.gcd = 1; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
   else if (move === 'strike') {
     if (!W.sure && rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98)) ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` });
     else {
@@ -215,10 +215,10 @@ function upkeep(f) {
   f.dazed = false; return { ev, go: f.hp > 0 };
 }
 const extraTurn = (a, b, rnd = Math.random) => { if (a.again) { a.again = false; return true; } return rnd() < clamp((a.c.spd - b.c.spd) / 160, 0, .4); };
-const foeMove = (a, b, rnd = Math.random) => { if (a.c.abs && !a.fcd && rnd() < .85) return 'abyss'; const r = a.cd.findIndex(x => x === 0); if (r >= 0 && a.c.mas > 14 && rnd() < .75) return r; if (a.hp < a.max * .35 && !a.guard && rnd() < .3) return 'guard'; return 'strike'; };
+const foeMove = (a, b, rnd = Math.random) => { if (a.c.abs && !a.fcd && rnd() < .85) return 'abyss'; const r = a.cd.findIndex(x => x === 0); if (r >= 0 && a.c.mas > 14 && rnd() < .75) return r; if (a.hp < a.max * .35 && !a.gcd && rnd() < .3) return 'guard'; return 'strike'; };
 
 // ---------- auto fight ----------
-const movesOf = f => ['strike', 'guard', ...f.cd.flatMap((x, i) => x ? [] : [i]), ...(f.c.abs && !f.fcd ? ['abyss'] : [])];
+const movesOf = f => ['strike', ...(f.gcd ? [] : ['guard']), ...f.cd.flatMap((x, i) => x ? [] : [i]), ...(f.c.abs && !f.fcd ? ['abyss'] : [])];
 // Plays a copy of the fight to its end from the moment `me` makes `move`: 1 for a win, 0 for a loss, plus a little for health left
 function playOut(me, foe, move) {
   const f = [me, foe].map(x => ({ ...x, cd: [...x.cd] })); let t = 0, m = move;
