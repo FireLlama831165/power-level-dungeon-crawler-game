@@ -68,89 +68,107 @@ function trim(l, w) {
   const a = l.c.getImageData(0, 0, w, w).data; let x0 = w, y0 = w, x1 = 0, y1 = 0; for (let y = 0; y < w; y += 2) for (let x = 0; x < w; x += 2) if (a[(y * w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(w, x1 + 3); y1 = Math.min(w, y1 + 3); const el = document.createElement('canvas'); el.width = Math.max(1, x1 - x0); el.height = Math.max(1, y1 - y0); el.getContext('2d').drawImage(l.el, -x0, -y0); l.el.width = l.el.height = 0; l.el = el; l.dx = x0; l.dy = y0; l.c = null;
 }
-function buildRig(name, size) {
+function buildRig(draw, size, box = 200) {
   const w = Math.ceil(size * 1.24), layers = [], old = g; rig = { layer(kind, x, y, s, ph) { let l = layers[layers.length - 1]; if (!l || l.c.dirty) { const el = document.createElement('canvas'); el.width = el.height = w; l = { el, c: el.getContext('2d') }; layers.push(l); } Object.assign(l, { kind, x, y, s, ph }); return l.c; } };
-  g = rig.layer('', 0, 0, 1, 0); g.scale(size / 200, size / 200); g.translate(24, 24); try { BOSSES[name](); } finally { rig = null; g = old; }
+  g = rig.layer('', 0, 0, 1, 0); g.scale(size / box, size / box); g.translate(box * .12, box * .12); try { draw(); } finally { rig = null; g = old; }
   const use = layers.filter(l => l.c.dirty); use.forEach(l => { relight(l.c, w); trim(l, w); }); return { w, u: size / 200, layers: use };
 }
 const MOVE = { // kind: [turn, turn speed, lift, lift speed]
-  '': [0, 0, 0, 0], head: [.028, 1.15, 1.7, 1.75], neck: [.05, 1.25, 1.2, 1.7], wing: [.085, 2.1, 1.5, 2.1], tail: [.075, 1.6, 0, 0], arm: [.05, 1.4, .8, 1.75], tent: [.075, 1.7, 0, 0]
+  '': [0, 0, 0, 0], head: [.028, 1.15, 1.7, 1.75], neck: [.05, 1.25, 1.2, 1.7], wing: [.085, 2.1, 1.5, 2.1], tail: [.075, 1.6, 0, 0], arm: [.05, 1.4, .8, 1.75], tent: [.075, 1.7, 0, 0],
+  hair: [.035, 1.5, 0, 0], leg: [0, 0, 0, 0], weapon: [.05, 1.6, .8, 1.75], flap: [.3, 9, 4, 9], claw: [.13, 2.6, 1.5, 2.6], lid: [.02, 1.3, 5, 2.3], float: [.03, 1.2, 5, 1.6], jelly: [.03, 1.7, 0, 0]
 };
-function drawRig(X, r, t, amp = 1) {
-  for (const l of r.layers) { X.save(); if (l.kind === 'spin') { X.translate(l.x, l.y); X.rotate(t * .7 * amp); X.translate(-l.x, -l.y); } else if (l.kind) { const [a, b, u, v] = MOVE[l.kind]; X.translate(l.x, l.y + Math.sin(t * v + l.ph) * u * r.u * amp); X.rotate(l.s * Math.sin(t * b + l.ph) * a * amp); X.translate(-l.x, -l.y); } X.drawImage(l.el, l.dx, l.dy); X.restore(); }
+// o.walk (0 to 1) blends in a stride, o.swing (0 to 1) carries a weapon through its blow
+function drawRig(X, r, t, amp = 1, o = {}) {
+  const walk = o.walk || 0, sw = o.swing || 0, step = t * 21;
+  for (const l of r.layers) {
+    X.save();
+    if (l.kind === 'spin') { X.translate(l.x, l.y); X.rotate(t * .7 * amp); X.translate(-l.x, -l.y); }
+    else if (l.kind) {
+      const [a, b, u, v] = MOVE[l.kind], side = l.x > r.w / 2 ? 1 : -1; let turn = l.s * Math.sin(t * b + l.ph) * a * amp, lift = Math.sin(t * v + l.ph) * u * r.u * amp;
+      if (l.kind === 'leg') { const q = Math.sin(step + (side > 0 ? Math.PI : 0)); lift = -Math.max(0, q) * 13 * r.u * walk; turn = q * .2 * walk; }
+      if (l.kind === 'arm' || l.kind === 'weapon') turn += Math.sin(step + (side > 0 ? 0 : Math.PI)) * .16 * walk;
+      if (l.kind === 'weapon') turn += side * (.95 * sw * sw - .7 * Math.sin(sw * Math.PI));
+      if (l.kind === 'hair' || l.kind === 'tail') turn += Math.sin(step * .5) * .07 * walk;
+      X.translate(l.x, l.y + lift); X.rotate(turn); if (l.kind === 'jelly') { const q = Math.sin(t * 3.2 + l.ph) * .055 * amp; X.scale(1 - q, 1 + q); } X.translate(-l.x, -l.y);
+    }
+    X.drawImage(l.el, l.dx, l.dy); X.restore();
+  }
 }
 
 const HEROES = {
   mage(w = 0, a = 0) {
     const m = TIER[a], o = TIER[w];
-    P('M31 36 Q17 62 25 86 Q36 92 50 86 Q66 92 76 85 Q83 60 69 36Z', '#d8572a');
+    part('hair', 50, 38, () => { P('M31 36 Q17 62 25 86 Q36 92 50 86 Q66 92 76 85 Q83 60 69 36Z', '#d8572a'); });
     P('M39 54 L61 54 Q72 74 79 92 Q50 100 21 92 Q28 74 39 54Z', '#2f6fb8');
     P('M45 56 L55 56 L60 96 L40 96Z', a ? m : '#f0e2c0', 2);
     P('M36 67 L64 67 L65 73 L35 73Z', '#6e3a22', 2); D(50, 70, 4, 4, m);
-    P('M39 56 Q26 62 22 77 L32 81 Q37 70 43 64Z', '#2f6fb8'); E(26, 80, 5, 5, '#f7c9a4', 2.5);
-    T('M80 95 L80 30', '#8a5a35', 4); glow(80, 20, 22, w ? o + 'aa' : '#ffd9a066');
+    part('arm', 38, 59, () => { P('M39 56 Q26 62 22 77 L32 81 Q37 70 43 64Z', '#2f6fb8'); E(26, 80, 5, 5, '#f7c9a4', 2.5); });
+    part('weapon', 64, 61, () => { T('M80 95 L80 30', '#8a5a35', 4); glow(80, 20, 22, w ? o + 'aa' : '#ffd9a066');
     P('M70 30 Q66 14 80 12 Q94 14 90 30 Q86 22 80 34 Q74 22 70 30Z', w ? o : '#8a5a35', 2.5); E(80, 20, 6 + w, 6 + w, w ? '#fff' : '#7fe0d0', 2.5);
-    P('M61 56 Q74 60 82 66 L77 75 Q66 70 58 65Z', '#2f6fb8'); E(80, 70, 5, 5, '#f7c9a4', 2.5);
+    P('M61 56 Q74 60 82 66 L77 75 Q66 70 58 65Z', '#2f6fb8'); E(80, 70, 5, 5, '#f7c9a4', 2.5); });
     if (a) mirror(50, () => P('M36 52 Q26 52 26 62 Q35 64 42 58Z', m, 2.5));
-    E(50, 42, 17, 16, '#fbd3b0');
+    part('head', 50, 56, () => { E(50, 42, 17, 16, '#fbd3b0');
     mirror(50, () => { D(43, 44, 3.6, 5, INK); D(42.2, 42.4, 1.4, 1.8, '#fff'); L_('M39 40 Q38 38 36.5 38', INK, 1.8); D(38, 50, 3, 2, '#f08a7a88'); });
     L_('M47 52 Q50 54.5 53 52', '#a03a3a', 2);
     P('M31 42 Q30 27 50 26 Q70 27 69 42 Q62 38 58 31 Q48 40 31 42Z', '#ee6c33', 2.5); mirror(50, () => P('M32 38 Q26 52 31 66 Q36 58 35 44Z', '#ee6c33', 2.5));
-    P('M20 32 Q50 20 80 31 Q72 39 50 36 Q28 40 20 32Z', '#254f8c'); P('M32 30 Q38 8 66 1 Q60 9 68 29 Q50 25 32 30Z', '#2f6fb8'); P('M33 25 Q50 20 66.5 24 L68 30 Q50 25 32 31Z', a ? m : '#f0c453', 2);
+    P('M20 32 Q50 20 80 31 Q72 39 50 36 Q28 40 20 32Z', '#254f8c'); P('M32 30 Q38 8 66 1 Q60 9 68 29 Q50 25 32 30Z', '#2f6fb8'); P('M33 25 Q50 20 66.5 24 L68 30 Q50 25 32 31Z', a ? m : '#f0c453', 2); });
   },
   rogue(w = 0, a = 0) {
     const m = TIER[a], o = TIER[w], c = '#33394f';
-    P('M62 52 Q84 48 96 60 Q88 60 90 68 Q80 60 62 62Z', '#d62f3c');
+    part('tail', 64, 57, () => { P('M62 52 Q84 48 96 60 Q88 60 90 68 Q80 60 62 62Z', '#d62f3c'); });
     const blade = () => { P('M17 74 L5 44 Q14 46 22 70Z', w ? o : '#aab3bf', 2.5); P('M12 74 L25 68 L27 72 L14 78Z', '#6e3a22', 2); };
-    blade(); g.save(); g.translate(100, 0); g.scale(-1, 1); blade(); g.restore();
-    mirror(50, () => { P('M38 72 L49 72 L48 92 L34 92 Q35 84 38 72Z', '#262b3e'); P('M34 86 L48 86 L48 94 L31 94Z', a ? m : '#5b4636', 2.5); });
+    mirror(50, () => part('weapon', 38, 58, blade));
+    mirror(50, () => part('leg', 43, 74, () => { P('M38 72 L49 72 L48 92 L34 92 Q35 84 38 72Z', '#262b3e'); P('M34 86 L48 86 L48 94 L31 94Z', a ? m : '#5b4636', 2.5); }));
     P('M36 52 L64 52 L66 78 Q50 84 34 78Z', c); L_('M38 56 L63 74 M62 56 L37 74', a ? m : '#8a6a4c', 4);
     P('M34 71 L66 71 L66 77 L34 77Z', '#d62f3c', 2);
-    mirror(50, () => { P('M38 53 Q24 56 18 70 L26 77 Q33 67 41 64Z', c); E(21, 74, 5.5, 5.5, '#6e4a34', 2.5); if (a) P('M38 50 Q25 49 24 62 Q33 63 41 58Z', m, 2.5); });
+    mirror(50, () => part('weapon', 38, 58, () => { P('M38 53 Q24 56 18 70 L26 77 Q33 67 41 64Z', c); E(21, 74, 5.5, 5.5, '#6e4a34', 2.5); if (a) P('M38 50 Q25 49 24 62 Q33 63 41 58Z', m, 2.5); }));
     P('M34 52 Q50 62 66 52 L68 58 Q50 68 32 58Z', '#d62f3c', 2.5);
-    P('M50 12 Q74 14 71 42 Q68 58 50 59 Q32 58 29 42 Q26 14 50 12Z', c);
+    part('head', 50, 56, () => { P('M50 12 Q74 14 71 42 Q68 58 50 59 Q32 58 29 42 Q26 14 50 12Z', c);
     P('M33 36 Q50 30 67 36 L66 47 Q50 51 34 47Z', '#d99b6c', 2);
     mirror(50, () => { F('M38 40 Q43 37 48 42 Q43 47 38 44Z', '#fff'); D(44, 42.4, 2.2, 2.8, INK); L_('M36 36 L47 39', INK, 2.6); });
-    P('M29 28 Q50 20 71 28 L70 35 Q50 27 30 35Z', '#d62f3c', 2.5); P('M42 23 Q50 20 58 23 L57 32 Q50 30 43 32Z', a ? m : '#cfd8e2', 2);
+    P('M29 28 Q50 20 71 28 L70 35 Q50 27 30 35Z', '#d62f3c', 2.5); P('M42 23 Q50 20 58 23 L57 32 Q50 30 43 32Z', a ? m : '#cfd8e2', 2); });
   },
   orc(w = 0, a = 0) {
     const m = TIER[a], o = TIER[w], s = '#7fae45';
-    T('M86 96 L78 22', '#7a4a2a', 5); P('M76 14 Q92 2 99 22 Q98 38 84 42 Q88 28 76 26Z', w ? o : '#9aa3ab'); P('M76 16 Q62 8 58 24 Q60 38 72 40 Q70 28 78 26Z', w ? o : '#9aa3ab');
-    mirror(50, () => { P('M34 74 L49 74 L48 90 L32 90Z', s); P('M29 84 L49 84 L49 95 L26 95Z', a ? m : '#6e4a34', 2.5); });
+    part('weapon', 74, 55, () => { T('M86 96 L78 22', '#7a4a2a', 5); P('M76 14 Q92 2 99 22 Q98 38 84 42 Q88 28 76 26Z', w ? o : '#9aa3ab'); P('M76 16 Q62 8 58 24 Q60 38 72 40 Q70 28 78 26Z', w ? o : '#9aa3ab'); });
+    mirror(50, () => part('leg', 42, 76, () => { P('M34 74 L49 74 L48 90 L32 90Z', s); P('M29 84 L49 84 L49 95 L26 95Z', a ? m : '#6e4a34', 2.5); }));
     P('M24 50 Q50 38 76 50 Q74 72 66 80 L34 80 Q26 72 24 50Z', s); L_('M38 62 Q44 67 50 62 Q56 67 62 62 M50 64 L50 73', '#4f7628', 2.5);
     L_('M28 52 L66 78', '#6e3a22', 6); if (a) P('M30 50 L70 50 L66 68 Q50 76 34 68Z', m);
     P('M30 74 L70 74 L73 86 L66 82 L60 90 L54 83 L47 91 L41 83 L34 89 L27 86Z', '#8c5a34'); D(50, 77, 5, 4.5, '#efe3c8');
-    P('M26 49 Q12 54 12 70 Q14 80 22 80 Q28 66 34 60Z', s); E(18, 79, 7, 7, s);
-    P('M74 49 Q90 52 90 68 Q86 78 78 74 Q74 66 66 60Z', s); E(82, 72, 7, 7, s);
+    part('arm', 28, 55, () => { P('M26 49 Q12 54 12 70 Q14 80 22 80 Q28 66 34 60Z', s); E(18, 79, 7, 7, s); });
+    part('weapon', 74, 55, () => { P('M74 49 Q90 52 90 68 Q86 78 78 74 Q74 66 66 60Z', s); E(82, 72, 7, 7, s); });
     mirror(50, () => { P('M36 45 Q18 40 14 58 Q24 64 38 56Z', a ? m : '#8c5a34', 2.5); P('M22 44 L15 34 L28 42Z', '#efe3c8', 2); });
-    P('M44 14 Q48 0 60 3 Q56 8 60 16Z', '#2a1a18');
+    part('head', 50, 52, () => { P('M44 14 Q48 0 60 3 Q56 8 60 16Z', '#2a1a18');
     mirror(50, () => P('M32 32 L17 25 L31 42Z', s, 2.5));
     P('M50 12 Q70 13 69 34 Q72 50 62 54 Q50 58 38 54 Q28 50 31 34 Q30 13 50 12Z', s);
     L_('M34 31 L46 35 M66 31 L54 35', INK, 4); mirror(50, () => { D(42, 38, 3.4, 3, '#ffe9a8'); D(42.8, 38.4, 1.6, 2, '#a01818'); });
-    L_('M41 48 Q50 45 59 48', INK, 2.5); mirror(50, () => P('M40 49 L42 39.5 L46 48Z', '#fff6dc', 2)); L_('M60 18 L57 27', '#c5352b', 3); L_('M65 21 L61 29', '#c5352b', 3);
+    L_('M41 48 Q50 45 59 48', INK, 2.5); mirror(50, () => P('M40 49 L42 39.5 L46 48Z', '#fff6dc', 2)); L_('M60 18 L57 27', '#c5352b', 3); L_('M65 21 L61 29', '#c5352b', 3); });
   }
 };
 
 const MONSTERS = {
-  slime(c = '#46c46b') { g.globalAlpha = .94; P('M12 88 Q6 58 30 46 Q50 30 70 46 Q94 58 88 88 Q50 98 12 88Z', c); g.globalAlpha = 1; D(62, 78, 7, 5, '#ffffff33'); D(28, 80, 5, 4, '#ffffff33'); D(33, 54, 9, 5, '#ffffff99'); eye(38, 66, 7); eye(62, 66, 7); P('M42 78 Q50 88 58 78Z', '#5a1030', 2); },
-  bat(c = '#6d4a8c') { mirror(50, () => P('M42 48 Q28 24 4 30 Q12 42 8 60 Q18 52 24 62 Q32 54 42 66Z', c)); mirror(50, () => P('M38 36 L34 16 L48 30Z', c)); E(50, 52, 17, 20, c); mirror(50, () => { eye(43, 47, 5, '#ffe14d'); F('M43 61 L46 69 L49 61Z', '#fff'); }); L_('M41 60 Q50 63 59 60', INK, 2.2); },
+  slime(c = '#46c46b') { part('jelly', 50, 92, () => { g.globalAlpha = .94; P('M12 88 Q6 58 30 46 Q50 30 70 46 Q94 58 88 88 Q50 98 12 88Z', c); g.globalAlpha = 1; D(62, 78, 7, 5, '#ffffff33'); D(28, 80, 5, 4, '#ffffff33'); D(33, 54, 9, 5, '#ffffff99'); eye(38, 66, 7); eye(62, 66, 7); P('M42 78 Q50 88 58 78Z', '#5a1030', 2); }); },
+  bat(c = '#6d4a8c') { mirror(50, () => part('flap', 42, 57, () => P('M42 48 Q28 24 4 30 Q12 42 8 60 Q18 52 24 62 Q32 54 42 66Z', c))); mirror(50, () => P('M38 36 L34 16 L48 30Z', c)); E(50, 52, 17, 20, c); mirror(50, () => { eye(43, 47, 5, '#ffe14d'); F('M43 61 L46 69 L49 61Z', '#fff'); }); L_('M41 60 Q50 63 59 60', INK, 2.2); },
   skeleton() {
-    const b = '#efe6d0'; T('M84 90 L70 58', '#9aa3ab', 5); L_('M64 66 L78 60', '#6e3a22', 5);
-    mirror(50, () => { T('M45 74 L41 92 L36 93', b, 4); T('M40 56 Q30 60 30 72', b, 4); }); T('M50 52 L50 76', b, 5);
-    for (const y of [56, 63, 70]) T(`M39 ${y} Q50 ${y + 5} 61 ${y}`, b, 3); E(12 + 14, 72, 13, 14, '#8a4a34'); D(26, 72, 4, 4, '#cfd8e2');
-    P('M50 10 Q74 11 72 34 Q71 42 63 43 L62 51 L38 51 L37 43 Q29 42 28 34 Q26 11 50 10Z', b); mirror(50, () => { D(41, 31, 7, 8, INK); D(41, 32, 2.6, 2.6, '#ff5a3c'); }); F('M50 37 L46.5 43 L53.5 43Z', INK); L_('M44 45 L44 51 M50 46 L50 51 M56 45 L56 51', INK, 2);
+    const b = '#efe6d0'; part('arm', 62, 58, () => { T('M84 90 L70 58', '#9aa3ab', 5); L_('M64 66 L78 60', '#6e3a22', 5); });
+    mirror(50, () => { part('leg', 45, 74, () => T('M45 74 L41 92 L36 93', b, 4)); part('arm', 40, 57, () => T('M40 56 Q30 60 30 72', b, 4)); }); T('M50 52 L50 76', b, 5);
+    for (const y of [56, 63, 70]) T(`M39 ${y} Q50 ${y + 5} 61 ${y}`, b, 3); part('arm', 40, 57, () => { E(12 + 14, 72, 13, 14, '#8a4a34'); D(26, 72, 4, 4, '#cfd8e2'); });
+    part('head', 50, 52, () => { P('M50 10 Q74 11 72 34 Q71 42 63 43 L62 51 L38 51 L37 43 Q29 42 28 34 Q26 11 50 10Z', b); mirror(50, () => { D(41, 31, 7, 8, INK); D(41, 32, 2.6, 2.6, '#ff5a3c'); }); F('M50 37 L46.5 43 L53.5 43Z', INK); L_('M44 45 L44 51 M50 46 L50 51 M56 45 L56 51', INK, 2); });
   },
   goblin(c = '#8fae3a') {
-    P('M74 82 L90 48 L94 54 L80 86Z', '#b8c0c8', 2.5); mirror(50, () => P('M40 76 L49 76 L48 93 L35 93Z', c, 2.5));
-    P('M34 58 L66 58 L70 84 Q50 90 30 84Z', '#8a4a2a'); L_('M34 74 L66 74', '#e0b04a', 4); mirror(50, () => T('M36 62 Q24 68 24 80', c, 7)); T('M66 62 Q76 70 78 80', c, 7);
-    mirror(50, () => P('M32 38 L4 26 Q12 46 34 50Z', c)); P('M50 16 Q72 18 70 42 Q66 60 50 60 Q34 60 30 42 Q28 18 50 16Z', c); eye(41, 38, 6, '#ffe14d'); eye(59, 38, 6, '#ffe14d'); L_('M33 28 L46 33 M67 28 L54 33', INK, 3); P('M46 42 L50 52 L54 42Z', '#7a942e', 2); L_('M38 53 Q50 58 62 53', INK, 2.5); F('M42 54 L44 49 L47 55Z M54 55 L57 49 L59 54Z', '#fff');
+    part('arm', 66, 63, () => P('M74 82 L90 48 L94 54 L80 86Z', '#b8c0c8', 2.5)); mirror(50, () => part('leg', 43, 78, () => P('M40 76 L49 76 L48 93 L35 93Z', c, 2.5)));
+    P('M34 58 L66 58 L70 84 Q50 90 30 84Z', '#8a4a2a'); L_('M34 74 L66 74', '#e0b04a', 4); part('arm', 36, 62, () => T('M36 62 Q24 68 24 80', c, 7)); part('arm', 66, 63, () => T('M66 62 Q76 70 78 80', c, 7));
+    part('head', 50, 58, () => { mirror(50, () => P('M32 38 L4 26 Q12 46 34 50Z', c)); P('M50 16 Q72 18 70 42 Q66 60 50 60 Q34 60 30 42 Q28 18 50 16Z', c); eye(41, 38, 6, '#ffe14d'); eye(59, 38, 6, '#ffe14d'); L_('M33 28 L46 33 M67 28 L54 33', INK, 3); P('M46 42 L50 52 L54 42Z', '#7a942e', 2); L_('M38 53 Q50 58 62 53', INK, 2.5); F('M42 54 L44 49 L47 55Z M54 55 L57 49 L59 54Z', '#fff'); });
   },
-  spider(c = '#4a3550') { mirror(50, () => { for (const [a, b] of [[24, 20], [6, 44], [4, 72], [18, 94]]) { L_(`M42 62 Q${a + 6} ${b - 24} ${a} ${b + 2}`, INK, 8); L_(`M42 62 Q${a + 6} ${b - 24} ${a} ${b + 2}`, c, 4); } }); E(50, 48, 25, 22, c); P('M50 32 L58 44 L50 54 L42 44Z', '#e0403a', 2); E(50, 70, 17, 14, c); eye(43, 68, 5, '#ff6a4a'); eye(57, 68, 5, '#ff6a4a'); D(36, 62, 2.4, 2.4, '#ff6a4a'); D(64, 62, 2.4, 2.4, '#ff6a4a'); mirror(50, () => P('M44 80 L43 90 L49 82Z', '#fff', 2)); },
-  ghost(c = '#cfeaf0') { glow(50, 52, 50, c + '55'); g.globalAlpha = .92; P('M50 12 Q80 14 78 50 Q80 74 86 90 Q74 84 68 92 Q60 84 50 94 Q40 84 32 92 Q26 84 14 90 Q20 74 22 50 Q20 14 50 12Z', c); g.globalAlpha = 1; mirror(50, () => { D(40, 42, 6, 9, INK); D(39, 40, 2, 3, '#7ff'); }); D(50, 62, 7, 10, INK); mirror(50, () => P('M24 56 Q8 54 8 66 Q18 70 27 66Z', c, 2.5)); },
-  gazer(c = '#c2455c') { for (const [x, y] of [[20, 22], [38, 10], [62, 10], [80, 22]]) { T(`M50 50 Q${x} ${y + 22} ${x} ${y}`, c, 5); eye(x, y, 6, '#ffe9a8'); } E(50, 56, 33, 31, c); eye(50, 48, 17, '#fff', '#1e7f78'); D(50, 50, 5, 7, INK); P('M28 70 Q50 84 72 70 Q66 88 50 88 Q34 88 28 70Z', '#3a0a1a', 2.5); F('M34 73 L38 81 L42 76Z M46 77 L50 84 L54 77Z M58 76 L62 81 L66 73Z', '#fff'); },
-  imp(c = '#e0472e') { mirror(50, () => P('M38 58 Q18 34 6 42 Q12 52 10 66 Q20 60 26 70 Q32 64 40 70Z', '#8f1f2e')); T('M58 84 Q84 92 84 70', c, 4); P('M78 72 L84 58 L91 72Z', c, 2.5); mirror(50, () => P('M40 76 L49 76 L48 93 L36 93Z', c, 2.5)); E(50, 70, 16, 17, c); mirror(50, () => P('M34 28 Q20 20 24 4 Q32 14 44 20Z', '#f3e3bf', 2.5)); E(50, 38, 21, 20, c); eye(42, 37, 6, '#ffe14d'); eye(58, 37, 6, '#ffe14d'); L_('M34 27 L46 32 M66 27 L54 32', INK, 3); P('M38 47 Q50 60 62 47 Q50 52 38 47Z', '#fff', 2); },
-  golem(c = '#8d8a80') { mirror(50, () => { P('M34 74 L48 74 L48 94 L28 94Z', c); P('M28 42 L10 48 L6 78 L20 86 L30 64Z', c); }); P('M28 38 L72 38 L78 62 L66 80 L34 80 L22 62Z', c); P('M36 14 L64 12 L70 32 L60 44 L40 44 L31 32Z', c); mirror(50, () => { D(43, 29, 4.5, 3, '#7dffe0'); }); glow(50, 60, 18, '#7dffe0aa'); P('M50 50 L58 60 L50 70 L42 60Z', '#7dffe0', 2); L_('M30 48 L37 53 L35 60 M68 72 L62 66', INK, 2); D(66, 42, 6, 3, '#6f9a45'); D(16, 52, 5, 3, '#6f9a45'); },
-  mimic() { P('M12 58 L88 58 L84 92 L16 92Z', '#8a5230'); P('M10 44 Q12 16 50 15 Q88 16 90 44 L88 50 L12 50Z', '#a5653a'); F('M14 48 L86 48 L86 62 L14 62Z', '#3a0a1a'); for (let i = 0; i < 7; i++) { F(`M${15 + i * 10} 47 L${20 + i * 10} 57 L${25 + i * 10} 47Z`, '#fff6dc'); F(`M${15 + i * 10} 66 L${20 + i * 10} 57 L${25 + i * 10} 66Z`, '#fff6dc'); } L_('M24 20 L22 44 M76 20 L78 44 M22 66 L25 90 M78 66 L75 90', '#e0b04a', 5); P('M44 60 Q52 56 60 60 Q64 82 54 86 Q46 82 44 60Z', '#e0506a', 2.5); eye(36, 33, 7, '#ffe14d'); eye(64, 33, 7, '#ffe14d'); }
+  spider(c = '#4a3550') { mirror(50, () => { for (const [a, b] of [[24, 20], [6, 44], [4, 72], [18, 94]]) part('claw', 42, 62, () => T(`M42 62 Q${a + 6} ${b - 24} ${a} ${b + 2}`, c, 4.5), b * .06); }); E(50, 48, 25, 22, c); P('M50 32 L58 44 L50 54 L42 44Z', '#e0403a', 2); part('head', 50, 62, () => { E(50, 70, 17, 14, c); eye(43, 68, 5, '#ff6a4a'); eye(57, 68, 5, '#ff6a4a'); D(36, 62, 2.4, 2.4, '#ff6a4a'); D(64, 62, 2.4, 2.4, '#ff6a4a'); mirror(50, () => P('M44 80 L43 90 L49 82Z', '#fff', 2)); }); },
+  ghost(c = '#cfeaf0') { glow(50, 52, 50, c + '55'); g.globalAlpha = .92; P('M50 12 Q80 14 78 50 Q80 74 86 90 Q74 84 68 92 Q60 84 50 94 Q40 84 32 92 Q26 84 14 90 Q20 74 22 50 Q20 14 50 12Z', c); g.globalAlpha = 1; mirror(50, () => { D(40, 42, 6, 9, INK); D(39, 40, 2, 3, '#7ff'); }); D(50, 62, 7, 10, INK); mirror(50, () => part('claw', 26, 60, () => P('M24 56 Q8 54 8 66 Q18 70 27 66Z', c, 2.5))); },
+  gazer(c = '#c2455c') { for (const [x, y] of [[20, 22], [38, 10], [62, 10], [80, 22]]) part('claw', 50, 46, () => { T(`M50 50 Q${x} ${y + 22} ${x} ${y}`, c, 5); eye(x, y, 6, '#ffe9a8'); }, x * .07); E(50, 56, 33, 31, c); eye(50, 48, 17, '#fff', '#1e7f78'); D(50, 50, 5, 7, INK); P('M28 70 Q50 84 72 70 Q66 88 50 88 Q34 88 28 70Z', '#3a0a1a', 2.5); F('M34 73 L38 81 L42 76Z M46 77 L50 84 L54 77Z M58 76 L62 81 L66 73Z', '#fff'); },
+  imp(c = '#e0472e') { mirror(50, () => part('flap', 38, 64, () => P('M38 58 Q18 34 6 42 Q12 52 10 66 Q20 60 26 70 Q32 64 40 70Z', '#8f1f2e'))); part('tail', 58, 84, () => { T('M58 84 Q84 92 84 70', c, 4); P('M78 72 L84 58 L91 72Z', c, 2.5); }); mirror(50, () => part('leg', 44, 78, () => P('M40 76 L49 76 L48 93 L36 93Z', c, 2.5))); E(50, 70, 16, 17, c); part('head', 50, 56, () => { mirror(50, () => P('M34 28 Q20 20 24 4 Q32 14 44 20Z', '#f3e3bf', 2.5)); E(50, 38, 21, 20, c); eye(42, 37, 6, '#ffe14d'); eye(58, 37, 6, '#ffe14d'); L_('M34 27 L46 32 M66 27 L54 32', INK, 3); P('M38 47 Q50 60 62 47 Q50 52 38 47Z', '#fff', 2); }); },
+  golem(c = '#8d8a80') { mirror(50, () => { part('leg', 41, 76, () => P('M34 74 L48 74 L48 94 L28 94Z', c)); part('arm', 27, 48, () => { P('M28 42 L10 48 L6 78 L20 86 L30 64Z', c); }); }); P('M28 38 L72 38 L78 62 L66 80 L34 80 L22 62Z', c); part('head', 50, 42, () => { P('M36 14 L64 12 L70 32 L60 44 L40 44 L31 32Z', c); mirror(50, () => { D(43, 29, 4.5, 3, '#7dffe0'); }); }); glow(50, 60, 18, '#7dffe0aa'); P('M50 50 L58 60 L50 70 L42 60Z', '#7dffe0', 2); L_('M30 48 L37 53 L35 60 M68 72 L62 66', INK, 2); D(66, 42, 6, 3, '#6f9a45'); D(16, 52, 5, 3, '#6f9a45'); },
+  mimic() {
+    P('M12 58 L88 58 L84 92 L16 92Z', '#8a5230'); F('M14 40 L86 40 L86 66 L14 66Z', '#3a0a1a'); for (let i = 0; i < 7; i++) F(`M${15 + i * 10} 68 L${20 + i * 10} 58 L${25 + i * 10} 68Z`, '#fff6dc'); L_('M22 68 L25 90 M78 68 L75 90', '#e0b04a', 5); part('claw', 52, 60, () => P('M44 60 Q52 56 60 60 Q64 82 54 86 Q46 82 44 60Z', '#e0506a', 2.5));
+    part('lid', 50, 50, () => { P('M10 44 Q12 16 50 15 Q88 16 90 44 L88 50 L12 50Z', '#a5653a'); for (let i = 0; i < 7; i++) F(`M${15 + i * 10} 48 L${20 + i * 10} 58 L${25 + i * 10} 48Z`, '#fff6dc'); L_('M24 20 L22 46 M76 20 L78 46', '#e0b04a', 5); eye(36, 33, 7, '#ffe14d'); eye(64, 33, 7, '#ffe14d'); });
+  }
 };
 
 const BOSSES = {
@@ -251,5 +269,7 @@ function sprite(key, box, px, draw) {
 const heroSprite = (h, w, a, px) => sprite('h' + h + w + a, 100, px, () => HEROES[h](w, a));
 const monSprite = (k, col, px) => sprite('m' + k + (col || ''), 100, px, () => MONSTERS[k](col));
 const bossSprite = (k, px) => sprite('b' + k, 200, px, () => BOSSES[k]());
-const bossRig = (k, px) => cache['b' + k + '|rig' + px] ??= buildRig(k, px);
+const bossRig = (k, px) => cache['b' + k + '|rig' + px] ??= buildRig(BOSSES[k], px);
+const heroRig = (h, w, a, px) => cache['h' + h + w + a + '|rig' + px] ??= buildRig(() => HEROES[h](w, a), px, 100);
+const monRig = (k, col, px) => cache['m' + k + (col || '') + '|rig' + px] ??= buildRig(() => MONSTERS[k](col), px, 100);
 const itemSprite = (k, c, px) => sprite('i' + k + (c || ''), 100, px, () => ITEMS[k](c));

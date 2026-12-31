@@ -70,7 +70,7 @@ const SFX = {
 
 // ---------- state ----------
 let S = null, L = null, th = TH(1), tile = [], stat = null, busy = false, path = [], goal = null, warned = null, mapMode = false, hintE = null, tweens = [], parts = [], pops = [], shake = 0, shown = 0, fogA = null, now = 0, fight = null;
-const cam = { x: 0, y: 0, z: 50, tz: 50, px: 0, py: 0, free: false }, H = { ox: 0, oy: 0, a: 1, rot: 0, face: 1 };
+const cam = { x: 0, y: 0, z: 50, tz: 50, px: 0, py: 0, free: false }, H = { ox: 0, oy: 0, a: 1, rot: 0, face: 1, walk: 0, sw: 0 };
 let VW = 0, VH = 0, DPR = 1, SP = 160;
 const wait = (ms, fn) => new Promise(r => tweens.push({ t: 0, ms, fn, r }));
 const bit = e => 1 << e.i, taken = e => S.mask & bit(e), openTo = e => (S.mask & e.req) === e.req;
@@ -151,7 +151,7 @@ function start(o) {
   const R = rng(S.seed + 9); L.ents.filter(e => e.kind === 'mon').forEach(e => e.art = th.mons[Math.floor(R() * th.mons.length)]);
   if (S.x == null) { S.x = L.rooms[0].x; S.y = L.rooms[0].y; }
   if (S.hero === 'rogue') L.secrets.forEach(s => S.seen.add(s.room));
-  carve(); fogA = null; reveal(true); paint(); path = []; goal = warned = hintE = fight = null; busy = false; tweens = []; parts = []; pops = []; shown = S.p; Object.assign(H, { ox: 0, oy: 0, a: 1, rot: 0 }); setMap(false); cam.free = false; follow(1); if (!S.mask) say(th.lore, 4500);
+  carve(); fogA = null; reveal(true); paint(); path = []; goal = warned = hintE = fight = null; busy = false; tweens = []; parts = []; pops = []; shown = S.p; Object.assign(H, { sw: 0, ox: 0, oy: 0, a: 1, rot: 0 }); setMap(false); cam.free = false; follow(1); if (!S.mask) say(th.lore, 4500);
   $('title').hidden = true; $('hud').hidden = false; $('sheet').hidden = true;
   const f = $('face').getContext('2d'); f.clearRect(0, 0, 156, 156); f.drawImage(bossSprite(th.boss, 126), 0, 0, 156, 156); hud(); save();
 }
@@ -198,12 +198,12 @@ const orbs = (x, y, c, n = 12) => { for (let i = 0; i < n; i++) parts.push({ x: 
 const pop = (s, x, y, c, z = 1) => pops.push({ s, x, y, c, l: 1, z });
 async function act(e) {
   const dx = Math.sign(e.x - S.x), dy = Math.sign(e.y - S.y); if (dx) H.face = dx;
-  const lunge = (k = .5) => wait(90, t => { H.ox = dx * k * t; H.oy = dy * k * t; }), back = () => wait(110, t => { H.ox *= 1 - t; H.oy *= 1 - t; });
+  const lunge = (k = .5, hit) => wait(hit ? 150 : 90, t => { H.ox = dx * k * t; H.oy = dy * k * t; if (hit) H.sw = t; }), back = () => wait(hitBack, t => { H.ox *= 1 - t; H.oy *= 1 - t; H.sw *= 1 - t; }), hitBack = 140;
   if (e === L.boss) return boss();
-  if (e.room != null) { await lunge(); shake = 9; SFX.wall(); burst(e.x + .5, e.y + .5, th.wf, 34, 5); S.open.add(e.room); S.seen.add(e.room); carve(); paint(); await back(); return say('A hidden room! Treasure lies inside.'); }
+  if (e.room != null) { await lunge(.5, 1); shake = 9; SFX.wall(); burst(e.x + .5, e.y + .5, th.wf, 34, 5); S.open.add(e.room); S.seen.add(e.room); carve(); paint(); await back(); return say('A hidden room! Treasure lies inside.'); }
   if (e.kind === 'mon') {
     if (S.p <= e.n && warned !== e) { warned = e; SFX.no(); return say(S.p === e.n ? 'An even match still loses. Tap again to fight anyway.' : 'It is stronger than you. Tap again to fight anyway.'); }
-    warned = null; snap(); await lunge(.6); SFX.hit(); shake = 7; burst(e.x + .5, e.y + .4, '#fff6dc', 10, 5);
+    warned = null; snap(); await lunge(.6, 1); SFX.hit(); shake = 7; burst(e.x + .5, e.y + .4, '#fff6dc', 10, 5);
     if (S.p > e.n) { const add = absorb(S.hero, e.n); e.die = 0; back(); await wait(170, t => e.die = t); S.mask |= bit(e); delete e.die; burst(e.x + .5, e.y + .5, e.art[1] || '#efe6d0', 20); orbs(e.x + .5, e.y + .5, '#46d6bd'); SFX.absorb(); S.p += add; pop('+' + fmt(add), S.x + .5, S.y - .5, '#7ff0da'); await wait(240); hud(); return; }
     return fall(e.n, e.kind === 'mon' ? 'The monster was stronger.' : '');
   }
@@ -227,7 +227,7 @@ async function boss() {
   if (S.p <= L.boss.n && warned !== L.boss) { warned = L.boss; SFX.no(); return say(`${th.bname} is stronger than you. Tap again to fight anyway.`); }
   warned = null; snap(); const b = L.boss; fight = { t: 0, by: 0, flash: 0, a: 1 }; SFX.roar(); shake = 16; await wait(850, t => fight.t = t);
   const dx = b.x - S.x, dy = 3.6 - S.y; if (dx) H.face = Math.sign(dx);
-  for (let i = 0; i < 3; i++) { await wait(130, t => { H.ox = dx * .4 * t; H.oy = dy * .4 * t; }); SFX.hit(); shake = 12; fight.flash = 1; burst(b.x + .5, 3, '#fff6dc', 14, 6); await wait(210, t => { H.ox = dx * .4 * (1 - t); H.oy = dy * .4 * (1 - t); fight.flash = 1 - t; }); }
+  for (let i = 0; i < 3; i++) { await wait(130, t => { H.ox = dx * .4 * t; H.oy = dy * .4 * t; H.sw = t; }); SFX.hit(); shake = 12; fight.flash = 1; burst(b.x + .5, 3, '#fff6dc', 14, 6); await wait(210, t => { H.ox = dx * .4 * (1 - t); H.oy = dy * .4 * (1 - t); fight.flash = 1 - t; H.sw = 1 - t; }); }
   if (S.p <= b.n) { SFX.roar(); await fall(b.n, `${th.bname} was stronger.`); fight = null; return; }
   SFX.roar(); await wait(900, t => { fight.a = 1 - t; if (Math.random() < .5) burst(b.x + Math.random() * 3 - 1, 1.5 + Math.random() * 3, th.li, 5, 5); shake = 8; });
   S.won = true; const add = absorb(S.hero, b.n); orbs(b.x + .5, 3, '#46d6bd', 36); S.p += add; pop('+' + fmt(add), S.x + .5, S.y - .6, '#7ff0da', 1.6); SFX.win(); hud(); await wait(1300); fight = null;
@@ -239,7 +239,7 @@ async function boss() {
   S.next = { hero: S.hero, f: f + 1, p0, p: p0, seed: Math.random() * 1e9 | 0, mask: 0, x: null, y: null, w: S.w, a: S.a, seen: [], open: [], hist: [], rew: S.hero === 'rogue' ? 5 : 3, ora: 1, best, snd };
 }
 function rewind() {
-  if (!S.rew || !S.hist.length || (busy && $('sheet').hidden && H.rot === 0)) return; const h = S.hist.pop(); Object.assign(S, h); S.rew--; Object.assign(H, { ox: 0, oy: 0, rot: 0, a: 1 }); path = []; goal = warned = hintE = fight = null; SFX.rew(); burst(S.x + .5, S.y + .4, '#46d6bd', 24); hud(); save(); say('Time turns back one step.', 1500);
+  if (!S.rew || !S.hist.length || (busy && $('sheet').hidden && H.rot === 0)) return; const h = S.hist.pop(); Object.assign(S, h); S.rew--; Object.assign(H, { sw: 0, ox: 0, oy: 0, rot: 0, a: 1 }); path = []; goal = warned = hintE = fight = null; SFX.rew(); burst(S.x + .5, S.y + .4, '#46d6bd', 24); hud(); save(); say('Time turns back one step.', 1500);
 }
 function oracle() {
   if (busy || !S.ora) return; const r = solve(L, S.hero, S.mask, S.p); S.ora--; hud(); save();
@@ -278,7 +278,7 @@ function drawCut(dt) {
   if (dark && i > 0) { X.fillStyle = `rgba(16,4,30,${.42 * dark})`; X.fillRect(-20, -20, W + 40, gy + 40); }
   X.fillStyle = '#2a0c18'; X.fillRect(-20, gy, W + 40, VH); X.fillStyle = '#5a2436'; X.fillRect(-20, gy, W + 40, 6);
   const glowAt = (x, y, r, col) => { const g2 = X.createRadialGradient(x, y, 0, x, y, r); g2.addColorStop(0, col); g2.addColorStop(1, 'transparent'); X.fillStyle = g2; X.fillRect(x - r, y - r, r * 2, r * 2); };
-  const spr = (im, x, y, w, op = {}) => { X.save(); X.globalAlpha = op.a ?? 1; X.translate(x, y); X.rotate(op.r || 0); X.scale(op.f || 1, 1); X.drawImage(im, -w * .62, -w * 1.12, w * 1.24, w * 1.24); X.restore(); };
+  const spr = (im, x, y, w, op = {}) => { X.save(); X.globalAlpha = op.a ?? 1; X.translate(x, y); X.rotate(op.r || 0); X.scale(op.f || 1, 1); if (im.layers) { const k = w * 1.24 / im.w; X.translate(-w * .62, -w * 1.12); X.scale(k, k); drawRig(X, im, calm ? 0 : now / 1000, 1, op); } else X.drawImage(im, -w * .62, -w * 1.12, w * 1.24, w * 1.24); X.restore(); };
   const drain = i < 2 ? 0 : i > 2 ? 1 : ez((u - .18) / .6), hop = calm ? 0 : Math.sin(now / 260) * z * .012;
   // the lich: rises, drains, then slips into the dark
   const flee = i === 3 ? ez((u - .55) / .42) : i > 3 ? 1 : 0, la = i < 1 ? 0 : i === 1 ? ez((u - .15) / .35) : 1 - ez((flee - .55) / .45), lx = lx0 + (gx - lx0) * flee, ly = gy + 14 - z * .1 + hop * 3 - (i === 1 ? (1 - la) * z * .3 : 0), lz = z * 1.32 * (1 - flee * .42);
@@ -286,7 +286,7 @@ function drawCut(dt) {
   const go = i === 4 ? ez((u - .38) / .5) : 0, hz = z * .84 * (1 - go * .25), hxx = hx0 + (gx - hx0) * go - (i === 2 ? drain * z * .1 : i > 2 ? z * .1 * (1 - go) : 0), hurt = i === 2 ? drain : i === 3 ? 1 : i === 4 ? 1 - ez(u / .3) : 0, hy = gy + 12 - (go > 0 && go < 1 && !calm ? Math.abs(Math.sin(now / 70)) * z * .06 : 0);
   if (la > 0) { glowAt(lx, ly - lz * .5, lz * .9, `rgba(125,255,176,${.3 * la})`); { const rg = bossRig('lich', Math.ceil(z * 1.32 * DPR)), k = lz * 1.24 / rg.w; X.save(); X.globalAlpha = la; X.translate(lx, ly); X.scale(k, k); X.translate(-rg.w / 2, -rg.w * .903); drawRig(X, rg, calm ? 0 : now / 1000, i === 2 ? 2 : 1); X.restore(); } }
   if (i === 2 && drain > 0 && drain < 1) for (let k = 0; k < 3; k++) { X.strokeStyle = ['#7dffb055', '#7dffb0', '#f2fff7'][k]; X.lineWidth = [16, 6, 2][k]; X.lineCap = 'round'; X.beginPath(); for (let j = 0; j <= 10; j++) { const v = j / 10, x = hxx + (lx - lz * .36 - hxx) * v, y = hy - hz * .45 + (ly - lz * .3 - hy + hz * .45) * v + Math.sin(now / 60 + j * 1.6 + k) * 9 * Math.sin(v * Math.PI); j ? X.lineTo(x, y) : X.moveTo(x, y); } X.stroke(); }
-  spr(heroSprite(c.hero, 0, 0, Math.ceil(z * .84 * DPR)), hxx, hy, hz, { r: -hurt * .3, a: i === 4 ? 1 - ez((u - .8) / .12) : 1 });
+  spr(heroRig(c.hero, 0, 0, Math.ceil(z * .84 * DPR)), hxx, hy, hz, { walk: go > 0 && go < 1 && !calm ? 1 : 0, r: -hurt * .3, a: i === 4 ? 1 - ez((u - .8) / .12) : 1 });
   // the stolen treasure
   const iw = z * .36, sx1 = hx0 + z * .42, sy1 = gy - z * .3 + hop * 2, it = i < 2 ? 0 : i === 2 ? ez((u - .3) / .4) : 1; if (la > 0 || i < 2) spr(itemSprite(c.o.item, '', Math.ceil(iw * DPR)), sx1 + (lx - lz * .42 - sx1) * it, sy1 + (ly - lz * .28 - sy1) * it - Math.sin(it * Math.PI) * z * .4 + iw * .5, iw * (1 - flee * .4), { a: i < 2 ? 1 : la, r: it * 6.28 });
   // numbers: his climbs by what the hero loses
@@ -317,6 +317,8 @@ function poster() {
   k.fillStyle = '#4a1322'; for (const s of [-1, 1]) { const x = m + s * Math.min(w * .43, 270); k.fillRect(x - 26, gy - z * .5, 52, h); for (let i = -1; i < 2; i++) k.fillRect(x + i * 22 - 8, gy - z * .5 - 16, 16, 20); k.fillStyle = '#ffb35a'; k.beginPath(); k.roundRect(x - 7, gy - z * .36, 14, 26, 7); k.fill(); k.fillStyle = '#4a1322'; }
   q = k.createLinearGradient(0, gy - z * .3, 0, gy + 30); q.addColorStop(0, '#3a0f1c00'); q.addColorStop(1, '#3a0f1c'); k.fillStyle = q; k.fillRect(0, gy - z * .3, w, h); k.fillStyle = '#3a0f1c'; k.fillRect(0, gy + 28, w, h);
 }
+// a hero standing alive in a small canvas: the title choices and the victory card
+const pose = (c, rg) => { const k = c.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, c.width, c.height); k.scale(c.width / rg.w, c.width / rg.w); drawRig(k, rg, calm ? 0 : now / 1000); };
 let armed = false;
 $('bNew').onclick = () => { wake(); const s = load(); if (s?.f > 1 && !armed) { armed = true; $('bNew').textContent = `Tap again to replace your floor ${s.f} run`; return; } const h = pick; cutscene(h, () => { newFloor(h, 1, 10, 0, 0, s?.best); help(() => { close(); say('Tap a creature with a teal number.', 6000); }); }); };
 $('bCont').onclick = () => { wake(); start(load()); };
@@ -352,19 +354,19 @@ function draw(dt) {
   const z = cam.z, bob = i => calm ? 0 : Math.sin(now / 330 + i * 1.7) * .035; X.imageSmoothingQuality = 'medium';
   X.drawImage(stat, sx(0), sy(0), L.W * z, L.H * z);
   for (const s of L.secrets) if (!S.open.has(s.room) && lit(s.x, s.y)) { const a = S.hero === 'rogue' ? .55 + .3 * Math.sin(now / 300) : Math.max(0, Math.sin(now / 700 + s.x)) ** 8 * .7; X.fillStyle = `rgba(255,240,180,${a * .5})`; X.beginPath(); X.arc(sx(s.x + .5), sy(s.y + .5), z * .42, 0, 7); X.fill(); }
-  const put = (im, x, y, w, sq = 0, o = {}) => { X.save(); X.globalAlpha = o.a ?? 1; X.translate(sx(x), sy(y)); if (!o.nosh) { for (const [k, a] of [[.42, .13], [.34, .16], [.24, .2]]) { X.fillStyle = `rgba(20,4,16,${a})`; X.beginPath(); X.ellipse(0, -z * .02, z * w * k, z * w * k * .3, 0, 0, 7); X.fill(); } } if (o.rot) X.rotate(o.rot); X.scale((o.face || 1) * (1 - sq), 1 + sq); X.drawImage(im, -z * w * .62, -z * w * 1.12, z * w * 1.24, z * w * 1.24); X.restore(); };
+  const put = (im, x, y, w, sq = 0, o = {}) => { X.save(); X.globalAlpha = o.a ?? 1; X.translate(sx(x), sy(y)); if (!o.nosh) { for (const [k, a] of [[.42, .13], [.34, .16], [.24, .2]]) { X.fillStyle = `rgba(20,4,16,${a})`; X.beginPath(); X.ellipse(0, -z * .02, z * w * k, z * w * k * .3, 0, 0, 7); X.fill(); } } if (o.rot) X.rotate(o.rot); X.scale((o.face || 1) * (1 - sq), 1 + sq); if (im.layers) { const k = z * w * 1.24 / im.w; X.translate(-z * w * .62, -z * w * 1.12); X.scale(k, k); drawRig(X, im, calm ? 0 : now / 1000 + (o.ph || 0), o.amp || 1, o); } else X.drawImage(im, -z * w * .62, -z * w * 1.12, z * w * 1.24, z * w * 1.24); X.restore(); };
   const list = [];
   if (S.seen.has('boss') && !S.won && sy(5.5) > 0) list.push([4.5, () => { const f = fight; const w = 3.1, r = bossRig(th.boss, SP * 3 | 0), t = calm ? 0 : now / 1000, br = calm ? 0 : Math.sin(t * 1.75) * .012, k = z * w * 1.24 / r.w * (f ? 1 + Math.sin(f.t * Math.PI) * .12 : 1);
     X.save(); X.globalAlpha = f ? f.a : 1; X.translate(sx(L.boss.x + .5 + (f?.flash ? (Math.random() - .5) * .2 : 0)), sy(4.75)); const q = X.createRadialGradient(0, 0, 0, 0, 0, z * 1.35); q.addColorStop(0, 'rgba(20,4,16,.6)'); q.addColorStop(1, 'rgba(20,4,16,0)'); X.save(); X.scale(1, .3); X.fillStyle = q; X.fillRect(-z * 1.4, -z * 1.4, z * 2.8, z * 2.8); X.restore();
     X.scale(k * (1 - br * .5), k * (1 + br)); X.translate(-r.w / 2, -r.w * .903); drawRig(X, r, t, f ? 2 : 1); X.restore(); }]);
   for (const e of L.ents) if (!taken(e) && lit(e.x, e.y)) list.push([e.y, () => {
     const x = e.x + .5, y = e.y + .9;
-    if (e.kind === 'mon') put(monSprite(e.art[0], e.art[1], SP), x, y, 1.02 * (1 - (e.die || 0) * .5), bob(e.i), { a: 1 - (e.die || 0), rot: (e.die || 0) * .9 });
+    if (e.kind === 'mon') { const hov = !calm && ['ghost', 'bat', 'wisp', 'gazer'].includes(e.art[0]) ? .07 + Math.sin(now / 420 + e.i * 1.7) * .05 : 0; put(monRig(e.art[0], e.art[1], SP), x, y - hov, 1.02 * (1 - (e.die || 0) * .5), bob(e.i) * .4, { amp: 1.7, ph: e.i * 1.7, a: 1 - (e.die || 0), rot: (e.die || 0) * .9 }); }
     else if (e.kind === 'lock') put(itemSprite('lock', '', SP), x, y + .08, .98, 0);
     else if (e.kind === 'key') put(itemSprite('key', '', SP), x, y - .08 + bob(e.i) * 2, .7);
     else { put(itemSprite('plinth', '', SP), x, y + .08, .82); put(itemSprite(e.slot === 'armor' ? 'armor' : 'weapon_' + S.hero, TIER[tier(e.m)], SP), x, y - .3 + bob(e.i) * 2, .72, 0, { nosh: 1 }); }
   }]);
-  const hx = S.x + .5 + H.ox, hy = S.y + .9 + H.oy, mv = path.length || H.ox || H.oy; list.push([S.y + H.oy + .01, () => put(heroSprite(S.hero, S.w, S.a, SP), hx, hy - (mv && !calm ? Math.abs(Math.sin(now / 55)) * .07 : 0), 1.12, mv ? 0 : bob(9), { face: H.face, a: H.a, rot: H.rot })]);
+  const hx = S.x + .5 + H.ox, hy = S.y + .9 + H.oy, mv = path.length || H.ox || H.oy; H.walk += ((mv && !calm && !H.sw ? 1 : 0) - H.walk) * Math.min(1, dt / 70); list.push([S.y + H.oy + .01, () => put(heroRig(S.hero, S.w, S.a, SP), hx, hy - (mv && !calm ? Math.abs(Math.sin(now / 55)) * .07 : 0), 1.12, mv ? 0 : bob(9) * .4, { walk: H.walk, swing: H.sw, face: H.face, a: H.a, rot: H.rot })]);
   list.sort((a, b) => a[0] - b[0]).forEach(o => o[1]());
   for (const t of L.torch) if (lit(t.x, t.y)) { const x = sx(t.x + .5), y = sy(t.y + .52), f = calm ? 1 : 1 + Math.sin(now / 90 + t.x * 3) * .12, r = z * 1.7 * f, q = X.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, th.li + '66'); q.addColorStop(1, th.li + '00'); X.fillStyle = q; X.fillRect(x - r, y - r, r * 2, r * 2); X.fillStyle = INK; X.fillRect(x - z * .05, y, z * .1, z * .26); X.fillStyle = th.li; X.beginPath(); X.moveTo(x, y - z * .26 * f); X.quadraticCurveTo(x + z * .16, y, x, y + z * .06); X.quadraticCurveTo(x - z * .16, y, x, y - z * .26 * f); X.fill(); X.fillStyle = '#fffbe0'; X.beginPath(); X.ellipse(x, y - z * .02, z * .04, z * .07, 0, 0, 7); X.fill(); }
   fog(dt); X.drawImage(fogC, sx(0), sy(0), L.W * z, L.H * z);
@@ -380,7 +382,7 @@ function draw(dt) {
   pops = pops.filter(p => { p.l -= dt / 1100; if (p.l <= 0) return false; X.globalAlpha = Math.min(1, p.l * 2); X.font = `${Math.max(22, z * .56) * p.z}px "Passion One","Arial Black",sans-serif`; X.textAlign = 'center'; X.lineWidth = 6; X.lineJoin = 'round'; X.strokeStyle = INK; const x = Math.max(70, Math.min(VW - 70, sx(p.x))), y = sy(p.y - (1 - p.l) * 1.3 - .7); X.strokeText(p.s, x, y); X.fillStyle = p.c; X.fillText(p.s, x, y); X.globalAlpha = 1; return true; });
 }
 let last = 0;
-function loop(t) { const dt = Math.min(50, t - last); last = now = t; if (cut) drawCut(dt); else if (S) { const q = tweens; tweens = []; for (const w of q) { w.t += dt; const k = Math.min(1, w.t / w.ms); w.fn?.(k); if (k < 1) tweens.push(w); else w.r(); } if (S) { follow(1 - .86 ** (dt / 16)); draw(dt); } } requestAnimationFrame(loop); }
+function loop(t) { const dt = Math.min(50, t - last); last = now = t; if (cut) drawCut(dt); else if (!S) { for (const h in HERO) if (h === pick) pose($('h-' + h).firstChild, heroRig(h, 0, 0, 300)); } else if (S) { if ($('won') && !$('sheet').hidden) pose($('won'), heroRig(S.hero, S.w, S.a, 307)); const q = tweens; tweens = []; for (const w of q) { w.t += dt; const k = Math.min(1, w.t / w.ms); w.fn?.(k); if (k < 1) tweens.push(w); else w.r(); } if (S) { follow(1 - .86 ** (dt / 16)); draw(dt); } } requestAnimationFrame(loop); }
 
 size(); title(); requestAnimationFrame(loop);
 document.fonts?.load('20px "Passion One"');
