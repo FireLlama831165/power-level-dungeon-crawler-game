@@ -27,7 +27,7 @@ const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'va
 
 // ---------- save ----------
 const KEY = 'heavens-wheels-1'; let mem = {};
-const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false, auto: o.auto === true, fast: o.fast === true, sort: typeof o.sort === 'string' ? o.sort : 'new' }; })();
+const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false, auto: o.auto === true, fast: o.fast === true, sort: typeof o.sort === 'string' ? o.sort : 'new', cup: cleanCup(o.cup), cupSize: CUP_SIZES.includes(o.cupSize) ? o.cupSize : 8, pace: [1, 3, 8].includes(o.pace) ? o.pace : 1 }; })();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
 const byId = id => S.champs.find(c => c.id === id), me = () => byId(S.cur) || S.champs.at(-1);
 // On claude.ai the hall also lives in the player's private storage, so it follows them between devices. Elsewhere this stays idle.
@@ -41,22 +41,23 @@ const drop = c => { S.champs = S.champs.filter(x => x !== c); if (S.cur === c.id
     const path = 'data/users/' + uid, snap = await db.collection(path).get(); cloud = { doc: p => db.doc(p), path };
     const there = new Map(snap.docs.map(d => [d.id, cleanChampion({ ...d.data(), id: d.id, synced: true })]).filter(x => x[1]));
     if (!snap.metadata?.fromCache) S.champs = S.champs.filter(c => !c.synced || there.has(c.id)); // released on another device
-    for (const [id, c] of there) { const mine = byId(id); if (!mine) S.champs.push(c); else { mine.synced = true; mine.wins = Math.max(mine.wins, c.wins); mine.losses = Math.max(mine.losses, c.losses); } }
+    for (const [id, c] of there) { const mine = byId(id); if (!mine) S.champs.push(c); else { mine.synced = true; mine.wins = Math.max(mine.wins, c.wins); mine.losses = Math.max(mine.losses, c.losses); mine.cups = Math.max(mine.cups, c.cups); } }
     S.champs.sort((a, b) => a.at - b.at); save(); S.champs.filter(c => !c.synced).forEach(push); nav(); if (view === 'hall') hall();
   } catch { }
 })();
 
 // ---------- sound ----------
 let ac; const wake = () => { try { ac ??= new (window.AudioContext || webkitAudioContext)(); if (ac.state === 'suspended') ac.resume().catch(() => { }); } catch { } };
-const tone = (f, t = 0, d = .15, type = 'sine', v = .12, to = f) => { if (!S.snd || !ac) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), s + d); a.gain.setValueAtTime(v, s); a.gain.exponentialRampToValueAtTime(.0008, s + d); o.connect(a).connect(ac.destination); o.start(s); o.stop(s + d); };
+const tone = (f, t = 0, d = .15, type = 'sine', v = .12, to = f) => { if (!S.snd || !ac || duel?.skip) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), s + d); a.gain.setValueAtTime(v, s); a.gain.exponentialRampToValueAtTime(.0008, s + d); o.connect(a).connect(ac.destination); o.start(s); o.stop(s + d); };
 const harp = (g, base = 392) => [0, 4, 7, 11, 12, 16, 19, 24].slice(0, 2 + g).forEach((n, i) => tone(base * 2 ** (n / 12), i * .08, .7, 'triangle', .11));
 const SND = { hit: () => tone(160, 0, .16, 'square', .1, 60), crit: () => { tone(220, 0, .22, 'square', .13, 50); tone(1200, .03, .2); }, power: () => tone(300, 0, .5, 'sawtooth', .09, 1100), guard: () => tone(520, 0, .25, 'triangle', .1, 660), miss: () => tone(700, 0, .12, 'sine', .07, 300), fizzle: () => tone(400, 0, .4, 'sawtooth', .06, 90), regen: () => tone(440, 0, .35, 'sine', .08, 880), burn: () => tone(240, 0, .2, 'sawtooth', .06, 120), stun: () => tone(900, 0, .3, 'sine', .08, 450) };
 
 // ---------- views ----------
-let view = '', burst = null;
-function show(v, k = 'race') { view = v; burst = null; for (const s of ['spin', 'crown', 'hall', 'arena']) $(s).hidden = s !== v; const st = document.body.style; st.setProperty('--s1', W[k][1]); st.setProperty('--s2', W[k][2]); nav(); }
-function nav() { $('bHall').textContent = view === 'hall' ? 'Back to the wheels' : `Hall (${S.champs.length})`; $('bSnd').textContent = S.snd ? 'Sound on' : 'Sound off'; }
-$('bHall').onclick = () => { wake(); if (spinning) settle(); duel = null; if (view === 'hall') begin(); else hall(); scrollTo(0, 0); };
+let view = '', burst = null, duel = null, run = null;
+function show(v, k = 'race') { view = v; burst = null; for (const s of ['spin', 'crown', 'hall', 'arena', 'cup']) $(s).hidden = s !== v; const st = document.body.style; st.setProperty('--s1', W[k][1]); st.setProperty('--s2', W[k][2]); nav(); }
+function nav() { $('bCup').textContent = view === 'cup' ? 'Back to the wheels' : 'Tournament'; $('bHall').textContent = view === 'hall' ? 'Back to the wheels' : `Hall (${S.champs.length})`; $('bSnd').textContent = S.snd ? 'Sound on' : 'Sound off'; }
+$('bCup').onclick = () => { wake(); if (spinning) settle(); duel = run = null; if (view === 'cup') begin(); else cupView(); scrollTo(0, 0); };
+$('bHall').onclick = () => { wake(); if (spinning) settle(); duel = run = null; if (view === 'hall') begin(); else hall(); scrollTo(0, 0); };
 $('bSnd').onclick = () => { S.snd = !S.snd; wake(); save(); nav(); if (S.snd) harp(1); };
 
 // ---------- wheels ----------
@@ -204,7 +205,7 @@ const SORTS = { new: ['Newest', (a, b) => b.at - a.at], old: ['Oldest', (a, b) =
 function hall() {
   show('hall'); const cur = me(), box = $('hall'), cards = el('div', 'cards');
   const card = c => {
-    const d = el('div', 'marble card' + (c === cur ? ' me' : '')), r = raceFor(c), row = el('div', 'row'); d.append(sprite(c), el('h3', '', c.name), el('p', '', `${TIERS[r.t]} ${r.name}`), el('strong', '', fmt(powerLevel(c))), el('p', '', c === GATEKEEPER ? 'Always at the gate' : `${c.wins} won, ${c.losses} lost`));
+    const d = el('div', 'marble card' + (c === cur ? ' me' : '')), r = raceFor(c), row = el('div', 'row'); d.append(sprite(c), el('h3', '', c.name), el('p', '', `${TIERS[r.t]} ${r.name}`), el('strong', '', fmt(powerLevel(c))), el('p', '', c === GATEKEEPER ? 'Always at the gate' : `${c.wins} won, ${c.losses} lost${c.cups ? `, ${c.cups} tournament title${c.cups > 1 ? 's' : ''}` : ''}`));
     if (c === cur) row.append(btn('View', () => portrait(c))); else { if (cur) row.append(btn('Challenge', () => fight(cur, c))); if (c !== GATEKEEPER) row.append(btn('Play as', () => { S.cur = c.id; save(); hall(); })); }
     if (c !== GATEKEEPER) { const b = btn('Release', () => { if (b.dataset.sure) { drop(c); hall(); } else { b.dataset.sure = 1; b.textContent = 'Delete for good?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Release'; } }, 3500); } }); row.append(b); } d.append(row); return d;
   };
@@ -216,15 +217,16 @@ function hall() {
 }
 
 // ---------- arena ----------
-let duel = null; const wait = ms => new Promise(r => setTimeout(r, ms * (calm ? .6 : 1) / (S.auto && S.fast ? 3 : 1)));
-function fight(c, foe) {
-  show('arena', 'spd'); const G = duel = { f: [fighter(c), fighter(foe)], ui: [], busy: true, done: false }, ring = el('div', 'ring');
+let hurry = null; const wait = ms => new Promise(r => { if (duel?.skip) return r(); const id = setTimeout(r, ms * (calm ? .6 : 1) / (duel?.cup || run ? S.pace : S.auto && S.fast ? 3 : 1)); hurry = () => { clearTimeout(id); r(); }; });
+function fight(c, foe, cup) { // cup: {title} when this is a tournament match, which plays itself
+  show('arena', 'spd'); const G = duel = { f: [fighter(c), fighter(foe)], ui: [], busy: true, done: false, cup }, ring = el('div', 'ring');
   G.f.forEach((f, i) => { const s = el('div', 'side' + (i ? ' foe' : '')), pose = el('div', 'pose'), tag = el('div', 'marble tag'), hp = el('div', 'hp'), bar = el('i'), txt = el('span'), mv = el('div'); mv.style.cssText = 'width:100%;display:grid;justify-items:center'; mv.append(sprite(f.c)); pose.append(mv); hp.append(bar); tag.append(el('h3', '', f.c.name), hp, txt); s.append(pose, tag); ring.append(s); G.ui.push({ pose, mv, hp, bar, txt }); });
-  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'), au = el('div', 'row'); mv.id = 'moves'; au.id = 'auto'; $('arena').replaceChildren(el('h2', '', 'The abyssal arena'), ring, log, mv, au); G.log = log; G.mv = mv; G.au = au; autoBar(G); scrollTo(0, 0);
+  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'), au = el('div', 'row'); mv.id = 'moves'; au.id = 'auto'; $('arena').replaceChildren(el('h2', '', cup ? cup.title : 'The abyssal arena'), ring, log, mv, au); G.log = log; G.mv = mv; G.au = au; (cup ? cupBar : autoBar)(G); scrollTo(0, 0);
   G.turn = c.spd >= foe.spd ? 0 : 1; bars(G); moves(G); log.textContent = G.turn ? `${foe.name} is faster and moves first.` : `${c.name} is faster and moves first.`; wait(1100).then(() => next(G));
 }
 const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}${f.weak ? ', weakened' : ''}${weary(f) ? ', tiring' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
 function moves(G) {
+  if (G.cup) return;
   const f = G.f[0], c = f.c, mk = (t, s, m, off, cls) => { const b = btn(t, () => { if (!G.busy) go(G, m); }, cls); b.append(el('small', '', s)); b.disabled = G.busy || off; return b; };
   G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name + (WEAPONS[c.wpn].fx ? '. ' + WEAPONS[c.wpn].fx.t : ''), 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), ...(c.abs ? [mk(FORCES[c.frc].name, f.fcd ? `Wakes in ${f.fcd} turn${f.fcd > 1 ? 's' : ''}` : FORCES[c.frc].t, 'abyss', f.fcd > 0, 'force')] : []), mk('Guard', f.gcd ? 'Ready in 1 turn' : 'Halve the next blows, recover', 'guard', f.gcd > 0));
 }
@@ -235,10 +237,10 @@ function autoBar(G) { // auto plays the best move for both sides; it can be swit
 const flash = (n, cls, ms) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); setTimeout(() => n.classList.remove(cls), ms); };
 const pop = (u, t, c, cls = '') => { const p = el('span', 'pop ' + cls, t); if (c) p.style.color = c; u.pose.append(p); setTimeout(() => p.remove(), 1000); };
 async function next(G) { // the side to move takes its burn and stun, then acts
-  if (duel !== G) return; const a = G.f[G.turn], u = G.ui[G.turn], { ev, go: can } = upkeep(a);
+  if (duel !== G) return; if (G.paused) { G.held = true; return; } const a = G.f[G.turn], u = G.ui[G.turn], { ev, go: can } = upkeep(a);
   for (const e of ev) { G.log.textContent = e.text; SND[e.type](); pop(u, { burn: '-' + e.n, regen: '+' + e.n, stun: 'Stunned' }[e.type], e.type === 'regen' ? '#a8ffc0' : '#ffc04a'); bars(G); await wait(900); if (duel !== G) return; }
   if (a.hp <= 0) return finish(G, 1 - G.turn); if (!can) { bars(G); G.turn = 1 - G.turn; return next(G); }
-  if (S.auto) go(G, bestMove(a, G.f[1 - G.turn])); else if (G.turn) go(G, foeMove(a, G.f[0])); else { G.busy = false; moves(G); }
+  if (S.auto || G.cup) go(G, bestMove(a, G.f[1 - G.turn])); else if (G.turn) go(G, foeMove(a, G.f[0])); else { G.busy = false; moves(G); }
 }
 async function go(G, move) {
   const i = G.turn, a = G.f[i], b = G.f[1 - i], ua = G.ui[i], ub = G.ui[1 - i]; G.busy = true; const [e] = act(a, b, move); moves(G);
@@ -250,10 +252,73 @@ async function go(G, move) {
   if (extraTurn(a, b)) { G.log.textContent = `${a.c.name} is fast enough to move again.`; await wait(800); if (duel !== G) return; } else G.turn = 1 - i; next(G);
 }
 function finish(G, w) {
-  if (G.done) return; G.done = true; G.au.remove(); const [c, foe] = G.f.map(f => f.c), win = G.f[w].c, lose = G.f[1 - w].c; win.wins++; lose.losses++; for (const x of [c, foe]) if (x !== GATEKEEPER && byId(x.id)) keep(x);
+  if (G.done) return; G.done = true; if (G.cup) return cupResult(G, w); G.au.remove(); const [c, foe] = G.f.map(f => f.c), win = G.f[w].c, lose = G.f[1 - w].c; win.wins++; lose.losses++; for (const x of [c, foe]) if (x !== GATEKEEPER && byId(x.id)) keep(x);
   G.ui[1 - w].mv.classList.add('down'); $('arena').querySelector('h2').textContent = w ? 'You have fallen' : 'Victory'; G.log.textContent = w ? `${win.name} holds the arena. ${lose.name} will want another try.` : `${win.name} defeats ${lose.name}.`; if (w) tone(260, 0, 1, 'triangle', .1, 90); else harp(6);
   G.mv.replaceChildren(btn('Spin a new character', () => { duel = null; begin(); scrollTo(0, 0); }, 'gold'), btn('Fight again', () => fight(c, foe)), btn('Choose a rival', () => { duel = null; hall(); scrollTo(0, 0); }));
 }
+
+// ---------- tournament ----------
+// S.cup is the bracket: {size, t: copies of the entrants in draw order, w: winners so far}. It is saved after every match.
+let picks = [], mode = 'strong', seeded = true; // mode: how the places were filled, or 'hand' once you choose your own
+const roundName = n => ({ 2: 'Final', 4: 'Semifinals', 8: 'Quarterfinals' })[n] || `Round of ${n}`, guest = c => c.id.startsWith('guest-');
+const strongest = () => [...S.champs].sort(SORTS.strong[1]).map(c => c.id), mixed = l => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[l[i], l[j]] = [l[j], l[i]]; } return l; };
+const paceBtn = redraw => btn(`Speed: ${{ 1: 'normal', 3: 'fast', 8: 'very fast' }[S.pace]}`, () => { S.pace = { 1: 3, 3: 8, 8: 1 }[S.pace]; save(); redraw(); });
+const chips = (name, list, on, set) => { const d = el('div', 'row sort'); d.setAttribute('role', 'group'); d.setAttribute('aria-label', name); d.append(el('span', '', name), ...list.map(([k, t]) => { const b = btn(t, () => set(k)); if (on !== null) b.setAttribute('aria-pressed', k === on); return b; })); return d; };
+function cupView() { if (S.cup) cupBracket(); else cupSetup(); }
+const fill = m => { mode = m; picks = (m === 'none' ? [] : m === 'strong' ? strongest() : m === 'new' ? [...S.champs].reverse().map(c => c.id) : m === 'random' ? mixed(S.champs.map(c => c.id)) : picks.filter(byId)).slice(0, S.cupSize); };
+function cupSetup(keep) {
+  show('cup', 'frc'); const n = S.cupSize; if (!keep) fill(mode); const left = n - picks.length, again = l => { mode = 'hand'; picks = l; cupSetup(true); };
+  const cards = el('div', 'cards picks'); cards.append(...[...S.champs].sort(SORTS.strong[1]).map(c => {
+    const on = picks.includes(c.id), b = btn('', () => { if (!on && !left) return; const y = scrollY; again(on ? picks.filter(x => x !== c.id) : [...picks, c.id]); scrollTo(0, y); $('cup').querySelector(`[data-id="${c.id}"]`)?.focus({ preventScroll: true }); }), d = el('div');
+    b.dataset.id = c.id; b.setAttribute('aria-pressed', on); b.disabled = !on && !left; d.append(el('b', '', c.name), el('small', '', raceFor(c).name), el('small', '', `Power level ${fmt(powerLevel(c))}`)); b.append(sprite(c), d); return b;
+  }));
+  const go = el('div', 'row'); go.append(btn('Start the tournament', () => { wake(); startCup(); }, 'gold'));
+  $('cup').replaceChildren(el('h2', '', 'Tournament'), chips('Bracket size', CUP_SIZES.map(k => [k, `${k} fighters`]), n, k => { S.cupSize = k; save(); cupSetup(); }),
+    chips('Draw', [[true, 'Seeded'], [false, 'Random']], seeded, k => { seeded = k; cupSetup(true); }), el('p', '', seeded ? 'The strongest are kept apart until the later rounds.' : 'Anyone can meet anyone in the first round.'), go,
+    el('h3', '', 'Your champions'), el('p', '', S.champs.length ? `${picks.length} of ${n} places taken.${left ? ` Newly spun challengers of similar strength take the other ${left}.` : ' The bracket is full.'}` : `Your hall is empty, so ${n} newly spun challengers will fight it out.`), ...(S.champs.length ? [chips('Pick', [['strong', 'Strongest'], ['new', 'Newest'], ['random', 'Random'], ['none', 'Nobody']], mode, k => { fill(k); cupSetup(true); }), cards] : []));
+}
+function startCup(same) { // empty places go to the closest matches from a crowd of fresh spins
+  let t = same || picks.map(id => ({ ...byId(id) }));
+  if (!same) { const n = S.cupSize, crowd = Array.from({ length: n * 14 }, (_, i) => rollChampion('guest-' + i)), aim = t.map(powerLevel); for (let i = 0; t.length < n; i++) { const p = aim.length ? aim[i % aim.length] : null, j = p === null ? 0 : crowd.reduce((b, c, k) => Math.abs(Math.log(powerLevel(c) / p)) < Math.abs(Math.log(powerLevel(crowd[b]) / p)) ? k : b, 0); t.push(...crowd.splice(j, 1)); } }
+  t = seeded ? [...t].sort(SORTS.strong[1]) : mixed(t); if (seeded) t = seedOrder(t.length).map(s => t[s]); S.cup = cleanCup({ size: t.length, t, w: [] }); save(); playCup();
+}
+function cupBracket(note) {
+  show('cup', 'frc'); const { size, t, w } = S.cup, R = cupRounds(size, w), now = cupMatch(size, w), box = $('cup'), br = el('div', 'bracket'), row = el('div', 'row'); let hot = null;
+  for (let k = 0; k < R.length - 1; k++) {
+    const col = el('div', 'round'), list = el('div', 'ms'); col.append(el('h3', '', roundName(R[k].length)), list);
+    for (let i = 0; i < R[k].length / 2; i++) {
+      const m = el('div', 'm'), d = el('div', 'marble'), won = R[k + 1][i]; if (now && now.round === k && now.i === i) { m.classList.add('now'); hot = m; }
+      for (const p of [R[k][i * 2], R[k][i * 2 + 1]]) { const c = t[p], e = el('div', 'who' + (c ? (guest(c) ? '' : ' mine') + (won === undefined ? '' : won === p ? ' won' : ' out') : ' tba')); if (c) e.append(sprite(c), el('span', '', c.name), el('small', '', fmt(powerLevel(c)))); else e.append(el('span', '', 'To be decided')); d.append(e); }
+      m.append(d); list.append(m);
+    } br.append(col);
+  }
+  br.tabIndex = 0; br.setAttribute('role', 'region'); br.setAttribute('aria-label', 'Tournament bracket'); const fresh = btn('New tournament', () => { if (now && w.length && !fresh.dataset.sure) { fresh.dataset.sure = 1; fresh.textContent = 'Scrap this one?'; setTimeout(() => { if (fresh.isConnected) { delete fresh.dataset.sure; fresh.textContent = 'New tournament'; } }, 3500); return; } duel = run = null; S.cup = null; save(); cupSetup(); scrollTo(0, 0); }), top = [];
+  if (now) {
+    row.append(btn(run ? 'Pause' : w.length ? 'Resume the tournament' : 'Start the fights', () => { wake(); if (run) { run = null; cupBracket(); } else playCup(); }, 'gold'), paceBtn(() => { const y = scrollY; cupBracket(note); scrollTo(0, y); }), btn('Skip to the end', skipCup), fresh);
+    top.push(el('p', '', note || `${roundName(R[now.round].length)}, match ${now.i + 1} of ${now.of}: ${t[now.a].name} against ${t[now.b].name}.`));
+  } else {
+    const c = t[w.at(-1)], th = el('div', 'throne'); th.append(sprite(c)); top.push(th, el('p', 'champ', `${c.name} wins the tournament`), el('p', '', `${TIERS[raceFor(c).t]} ${raceFor(c).name}, power level ${fmt(powerLevel(c))}. ${guest(c) ? 'A wandering challenger takes the title.' : 'The title is on their card in your hall.'}`));
+    row.append(btn('Run it again', () => { wake(); startCup(t); }, 'gold'), fresh);
+  }
+  box.replaceChildren(el('h2', '', now ? `Tournament of ${size}` : 'Tournament champion'), ...top, row, br); if (hot) { br.scrollLeft = hot.offsetLeft - (br.clientWidth - hot.offsetWidth) / 2; }
+  return hot;
+}
+// run is set while the tournament is playing itself; leaving the page or pausing clears it
+async function playCup() {
+  const R = run = {}, m = cupMatch(S.cup.size, S.cup.w); duel = null; if (!m) { run = null; cupBracket(); scrollTo(0, 0); return; }
+  const hot = cupBracket(), r = hot.getBoundingClientRect(); scrollTo(0, Math.max(0, r.bottom - innerHeight + 40 + scrollY)); await wait(2200); if (run !== R || view !== 'cup') return;
+  const { t } = S.cup, name = roundName(m.of * 2); fight(t[m.a], t[m.b], { m, title: m.of > 1 ? `${name}, match ${m.i + 1} of ${m.of}` : 'The final' });
+}
+function cupBar(G) {
+  const had = [...G.au.children].indexOf(document.activeElement), pause = btn(G.paused ? 'Resume' : 'Pause', () => { G.paused = !G.paused; cupBar(G); if (!G.paused && G.held) { G.held = false; next(G); } });
+  G.au.replaceChildren(pause, paceBtn(() => cupBar(G)), btn('Skip this fight', () => { G.skip = true; G.paused = false; if (G.held) { G.held = false; next(G); } else hurry?.(); }), btn('Show the bracket', () => { duel = run = null; cupBracket(); scrollTo(0, 0); })); if (had >= 0) G.au.children[had]?.focus();
+}
+const record = p => { S.cup.w.push(p); if (S.cup.w.length === S.cup.size - 1) { const c = byId(S.cup.t[p].id); if (c) { c.cups++; keep(c); } } save(); };
+async function cupResult(G, w) {
+  const { m } = G.cup, win = G.f[w].c, lose = G.f[1 - w].c; G.skip = false; record(w ? m.b : m.a); G.au.replaceChildren(); bars(G); G.ui[1 - w].mv.classList.add('down');
+  $('arena').querySelector('h2').textContent = m.of > 1 ? `${win.name} advances` : `${win.name} is champion`; G.log.textContent = `${win.name} defeats ${lose.name}.`; harp(m.of > 1 ? 3 : 6); await wait(2000); if (duel === G) playCup();
+}
+function skipCup() { duel = run = null; for (let m; (m = cupMatch(S.cup.size, S.cup.w));) record(settleFight([fighter(S.cup.t[m.a]), fighter(S.cup.t[m.b])]) ? m.b : m.a); harp(6); cupBracket(); scrollTo(0, 0); }
 
 begin(); requestAnimationFrame(loop);
 }

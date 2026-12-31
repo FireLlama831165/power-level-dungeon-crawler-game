@@ -301,10 +301,35 @@ const GATEKEEPER = { id: 'gate', name: 'Ostiar the Gatekeeper', race: 'human', s
 // Saved data is never trusted: returns a well-formed champion or null
 function cleanChampion(c) {
   if (!c || typeof c !== 'object' || !raceOf(c.race) || !WEAPONS[c.wpn] || !Array.isArray(c.pow) || !c.pow.length || !c.pow.every(i => POWERS[i])) return null;
-  const o = { id: String(c.id), name: String(c.name || 'Nameless').slice(0, 24), race: c.race, seed: c.seed >>> 0, at: +c.at || 0, wpn: +c.wpn, pow: c.pow.slice(0, 2).map(Number), wins: Math.max(0, c.wins | 0), losses: Math.max(0, c.losses | 0) };
+  const o = { id: String(c.id), name: String(c.name || 'Nameless').slice(0, 24), race: c.race, seed: c.seed >>> 0, at: +c.at || 0, wpn: +c.wpn, pow: c.pow.slice(0, 2).map(Number), wins: Math.max(0, c.wins | 0), losses: Math.max(0, c.losses | 0), cups: Math.max(0, c.cups | 0) };
   for (const k of ['str', 'spd', 'dur', 'skl', 'mas']) o[k] = clamp(Math.round(+c[k]) || 5, 5, MAX);
   if (Number.isInteger(c.var) && VARIANTS[c.race]?.[c.var]) o.var = c.var; if (Number.isInteger(c.trt) && TRAITS[c.race].list[c.trt]) o.trt = c.trt; // champions from before variants keep their plain race
   o.abs = Number.isInteger(c.abs) && ABYSS[c.abs] && FORCES[c.frc] ? c.abs : 0; if (o.abs) o.frc = +c.frc; // champions from before the abyss simply have none
   if (c.synced) o.synced = true; return /^[\w-]{1,40}$/.test(o.id) ? o : null;
 }
-if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, raceFor, VARIANTS, TRAITS, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };
+// ---------- tournaments ----------
+// Spins every wheel at once: used for the challengers who fill a bracket
+function rollChampion(id, race) {
+  const c = { id, name: newName(), seed: Math.random() * 2 ** 31 | 0, at: 0, pow: [] };
+  for (let i = 0, k; (k = steps(raceOf(c.race), c)[i]); i++) { if (k === 'race' && race) { c.race = race; continue; } const s = slices(k, raceFor(c), c.pow), x = s[pick(s)]; if (k === 'pow') c.pow.push(x.val); else c[k] = STATS[k] ? gradeToValue(x.g) : x.val; }
+  return cleanChampion(c);
+}
+const CUP_SIZES = [4, 8, 16, 32];
+// Bracket places for seeds 0 to n-1, so the strongest two can only meet in the final
+const seedOrder = n => { let o = [0]; while (o.length < n) { const m = o.length * 2; o = o.flatMap(s => [s, m - 1 - s]); } return o; };
+// w holds the winners (places in the draw) in the order the matches were played. Returns every round, each a list of places, undefined while undecided.
+function cupRounds(size, w) { const r = [[...Array(size).keys()]]; for (let n = size / 2, at = 0; n >= 1; at += n, n /= 2) r.push(Array.from({ length: n }, (_, i) => w[at + i])); return r; }
+// The m-th match: {round, i, a, b}, or null when the tournament is over
+function cupMatch(size, w, m = w.length) { const r = cupRounds(size, w); for (let k = 0; k < r.length - 1; k++) { const n = r[k].length / 2; if (m < n) return { round: k, i: m, of: n, a: r[k][m * 2], b: r[k][m * 2 + 1] }; m -= n; } return null; }
+function cleanCup(o) {
+  if (!o || !CUP_SIZES.includes(o.size) || !Array.isArray(o.t) || !Array.isArray(o.w) || o.t.length !== o.size || o.w.length > o.size - 1) return null;
+  const t = o.t.map(cleanChampion); if (!t.every(Boolean)) return null;
+  for (let m = 0; m < o.w.length; m++) { const x = cupMatch(o.size, o.w, m); if (o.w[m] !== x.a && o.w[m] !== x.b) return null; }
+  return { size: o.size, t, w: [...o.w] };
+}
+// Plays the rest of a fight at once, both sides choosing their best moves. Returns the winning side.
+function settleFight(f, t = f[0].c.spd >= f[1].c.spd ? 0 : 1) {
+  for (let n = 0; n < 400; n++) { const a = f[t], b = f[1 - t]; if (upkeep(a).go) act(a, b, bestMove(a, b, 40)); if (a.hp <= 0) return 1 - t; if (b.hp <= 0) return t; if (!extraTurn(a, b)) t = 1 - t; }
+  return f[0].hp / f[0].max >= f[1].hp / f[1].max ? 0 : 1;
+}
+if (typeof module !== 'undefined') module.exports = { rollChampion, CUP_SIZES, seedOrder, cupRounds, cupMatch, cleanCup, settleFight, TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, raceFor, VARIANTS, TRAITS, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };
