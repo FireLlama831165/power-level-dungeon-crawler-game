@@ -23,7 +23,7 @@ const describe = (k, c, n = 0) => k === 'race' ? raceOf(c.race).name : k === 'wp
 
 // ---------- save ----------
 const KEY = 'heavens-wheels-1'; let mem = {};
-const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false }; })();
+const S = (() => { let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch { } o = o && typeof o === 'object' ? o : {}; return { champs: (Array.isArray(o.champs) ? o.champs : []).map(cleanChampion).filter(Boolean), cur: o.cur, draft: o.draft, snd: o.snd !== false, auto: o.auto === true, fast: o.fast === true }; })();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } };
 const byId = id => S.champs.find(c => c.id === id), me = () => byId(S.cur) || S.champs.at(-1);
 // On claude.ai the hall also lives in the player's private storage, so it follows them between devices. Elsewhere this stays idle.
@@ -185,17 +185,21 @@ function hall() {
 }
 
 // ---------- arena ----------
-let duel = null; const wait = ms => new Promise(r => setTimeout(r, calm ? ms * .6 : ms));
+let duel = null; const wait = ms => new Promise(r => setTimeout(r, ms * (calm ? .6 : 1) / (S.auto && S.fast ? 3 : 1)));
 function fight(c, foe) {
   show('arena', 'spd'); const G = duel = { f: [fighter(c), fighter(foe)], ui: [], busy: true, done: false }, ring = el('div', 'ring');
   G.f.forEach((f, i) => { const s = el('div', 'side' + (i ? ' foe' : '')), pose = el('div', 'pose'), tag = el('div', 'marble tag'), hp = el('div', 'hp'), bar = el('i'), txt = el('span'), mv = el('div'); mv.style.cssText = 'width:100%;display:grid;justify-items:center'; mv.append(sprite(f.c)); pose.append(mv); hp.append(bar); tag.append(el('h3', '', f.c.name), hp, txt); s.append(pose, tag); ring.append(s); G.ui.push({ pose, mv, hp, bar, txt }); });
-  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'); mv.id = 'moves'; $('arena').replaceChildren(el('h2', '', 'The abyssal arena'), ring, log, mv); G.log = log; G.mv = mv; scrollTo(0, 0);
+  const log = el('div', 'marble'); log.id = 'log'; log.setAttribute('role', 'status'); const mv = el('div'), au = el('div', 'row'); mv.id = 'moves'; au.id = 'auto'; $('arena').replaceChildren(el('h2', '', 'The abyssal arena'), ring, log, mv, au); G.log = log; G.mv = mv; G.au = au; autoBar(G); scrollTo(0, 0);
   G.turn = c.spd >= foe.spd ? 0 : 1; bars(G); moves(G); log.textContent = G.turn ? `${foe.name} is faster and moves first.` : `${c.name} is faster and moves first.`; wait(1100).then(() => next(G));
 }
-const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}${f.weak ? ', weakened' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
+const bars = G => G.f.forEach((f, i) => { const u = G.ui[i]; u.bar.style.width = f.hp / f.max * 100 + '%'; u.hp.classList.toggle('low', f.hp < f.max * .3); u.txt.textContent = `${f.hp} of ${f.max} health${f.burn ? ', burning' : ''}${f.stun ? ', stunned' : ''}${f.weak ? ', weakened' : ''}${weary(f) ? ', tiring' : ''}`; u.pose.classList.toggle('guard', f.guard); u.pose.classList.toggle('ward', f.ward); });
 function moves(G) {
   const f = G.f[0], c = f.c, mk = (t, s, m, off, cls) => { const b = btn(t, () => { if (!G.busy) go(G, m); }, cls); b.append(el('small', '', s)); b.disabled = G.busy || off; return b; };
   G.mv.replaceChildren(mk('Strike', WEAPONS[c.wpn].name + (WEAPONS[c.wpn].fx ? '. ' + WEAPONS[c.wpn].fx.t : ''), 'strike', false, 'gold'), ...c.pow.map((p, i) => mk(POWERS[p].name, f.cd[i] ? `Ready in ${f.cd[i]} turn${f.cd[i] > 1 ? 's' : ''}` : FX_TEXT[POWERS[p].fx], i, f.cd[i] > 0)), ...(c.abs ? [mk(FORCES[c.frc].name, f.fcd ? `Wakes in ${f.fcd} turn${f.fcd > 1 ? 's' : ''}` : FORCES[c.frc].t, 'abyss', f.fcd > 0, 'force')] : []), mk('Guard', 'Halve the next blows, recover', 'guard', false));
+}
+function autoBar(G) { // auto plays the best move for both sides; it can be switched at any moment and is remembered
+  const a = btn(S.auto ? 'Auto fight is on' : 'Auto fight', () => { wake(); S.auto = !S.auto; save(); autoBar(G); if (S.auto && !G.busy) go(G, bestMove(G.f[0], G.f[1])); }), s = btn(S.fast ? 'Speed: fast' : 'Speed: normal', () => { S.fast = !S.fast; save(); autoBar(G); });
+  a.id = 'bAuto'; a.setAttribute('aria-pressed', S.auto); s.id = 'bFast'; const had = document.activeElement?.id; G.au.replaceChildren(a, ...(S.auto ? [s] : []), el('p', '', S.auto ? 'Both fighters choose their best move.' : 'Let both fighters choose their best move.')); if (had === 'bAuto' || had === 'bFast') $(had)?.focus();
 }
 const flash = (n, cls, ms) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); setTimeout(() => n.classList.remove(cls), ms); };
 const pop = (u, t, c, cls = '') => { const p = el('span', 'pop ' + cls, t); if (c) p.style.color = c; u.pose.append(p); setTimeout(() => p.remove(), 1000); };
@@ -203,7 +207,7 @@ async function next(G) { // the side to move takes its burn and stun, then acts
   if (duel !== G) return; const a = G.f[G.turn], u = G.ui[G.turn], { ev, go: can } = upkeep(a);
   for (const e of ev) { G.log.textContent = e.text; SND[e.type](); pop(u, { burn: '-' + e.n, regen: '+' + e.n, stun: 'Stunned' }[e.type], e.type === 'regen' ? '#a8ffc0' : '#ffc04a'); bars(G); await wait(900); if (duel !== G) return; }
   if (a.hp <= 0) return finish(G, 1 - G.turn); if (!can) { bars(G); G.turn = 1 - G.turn; return next(G); }
-  if (G.turn) go(G, foeMove(a, G.f[0])); else { G.busy = false; moves(G); }
+  if (S.auto) go(G, bestMove(a, G.f[1 - G.turn])); else if (G.turn) go(G, foeMove(a, G.f[0])); else { G.busy = false; moves(G); }
 }
 async function go(G, move) {
   const i = G.turn, a = G.f[i], b = G.f[1 - i], ua = G.ui[i], ub = G.ui[1 - i]; G.busy = true; const [e] = act(a, b, move); moves(G);
@@ -215,7 +219,7 @@ async function go(G, move) {
   if (extraTurn(a, b)) { G.log.textContent = `${a.c.name} is fast enough to move again.`; await wait(800); if (duel !== G) return; } else G.turn = 1 - i; next(G);
 }
 function finish(G, w) {
-  if (G.done) return; G.done = true; const [c, foe] = G.f.map(f => f.c), win = G.f[w].c, lose = G.f[1 - w].c; win.wins++; lose.losses++; for (const x of [c, foe]) if (x !== GATEKEEPER && byId(x.id)) keep(x);
+  if (G.done) return; G.done = true; G.au.remove(); const [c, foe] = G.f.map(f => f.c), win = G.f[w].c, lose = G.f[1 - w].c; win.wins++; lose.losses++; for (const x of [c, foe]) if (x !== GATEKEEPER && byId(x.id)) keep(x);
   G.ui[1 - w].mv.classList.add('down'); $('arena').querySelector('h2').textContent = w ? 'You have fallen' : 'Victory'; G.log.textContent = w ? `${win.name} holds the arena. ${lose.name} will want another try.` : `${win.name} defeats ${lose.name}.`; if (w) tone(260, 0, 1, 'triangle', .1, 90); else harp(6);
   G.mv.replaceChildren(btn('Spin a new character', () => { duel = null; begin(); scrollTo(0, 0); }, 'gold'), btn('Fight again', () => fight(c, foe)), btn('Choose a rival', () => { duel = null; hall(); scrollTo(0, 0); }));
 }

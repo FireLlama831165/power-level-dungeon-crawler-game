@@ -23,13 +23,23 @@ test('legendary weapons: every one has its own effect, and it pays off', () => {
   const by = {}; for (const w of [...fx].sort((a, b) => a.g - b.g)) { const r = rate(w.name, w.name === 'Godslayer' ? 'demon' : 'human'); console.log(`grade ${w.g + 1} ${w.name.padEnd(18)} beats an iron spear ${(r * 100).toFixed(0)}%`); assert.ok(r > .53, w.name + r); (by[w.g] ??= []).push(r); }
   const av = Object.values(by).map(l => l.reduce((a, b) => a + b) / l.length); console.log('average by grade', av.map(x => x.toFixed(2)).join(' ')); for (let i = 1; i < av.length; i++) assert.ok(av[i] > av[i - 1]);
 });
-test('nobody is stunned twice running', () => { const m = F.WEAPONS.findIndex(w => w.name === 'Mjolnir'), a = F.fighter({ ...F.GATEKEEPER, wpn: m }), b = F.fighter(F.GATEKEEPER); b.stun = true; assert.equal(F.upkeep(b).go, false); for (let i = 0; i < 50; i++) { b.hp = b.max; F.act(a, b, 'strike', () => .3); assert.equal(b.stun, false); } assert.equal(F.upkeep(b).go, true); F.act(a, b, 'strike', () => .3); assert.equal(b.stun, true); });
+test('nobody is stunned twice running', () => { const m = F.WEAPONS.findIndex(w => w.name === 'Mjolnir'), a = F.fighter({ ...F.GATEKEEPER, wpn: m }), b = F.fighter(F.GATEKEEPER); b.stun = true; assert.equal(F.upkeep(b).go, false); for (let i = 0; i < 50; i++) { b.hp = b.max; a.turns = 0; F.act(a, b, 'strike', () => .3); assert.equal(b.stun, false); } assert.equal(F.upkeep(b).go, true); a.turns = 0; F.act(a, b, 'strike', () => .3); assert.equal(b.stun, true); });
 test('the abyss: 25 forces, silent for the weak, loud for the strong', () => {
   assert.equal(F.FORCES.length, 25); assert.equal(new Set(F.FORCES.map(f => f.name)).size, 25); assert.equal(new Set(F.FORCES.map(f => f.t)).size, 25);
   let q = 1; for (let t = 0; t < 7; t++) { const r = F.RACES.find(r => r.t === t), s = F.slices('abs', r), f = F.slices('frc', r), none = s.find(x => x.g === 0).p, top = l => l.filter(x => x.g > 4).reduce((a, x) => a + x.p, 0); assert.ok(t > 5 ? none <= q + 1e-9 : none < q, r.id); q = none; console.log(`${r.name.padEnd(14)} no force ${(none * 100).toFixed(1)}%  strong call ${(top(s) * 100).toFixed(1)}%  top-grade force ${(top(f) * 100).toFixed(1)}%`); }
   const god = F.raceOf('god'); assert.ok(!F.steps(god, { abs: 0 }).includes('frc') && F.steps(god, { abs: 3 }).at(-1) === 'frc');
   assert.equal(F.cleanChampion(F.GATEKEEPER).abs, 0); assert.equal(F.cleanChampion({ ...F.GATEKEEPER, abs: 4, frc: 99 }).abs, 0); assert.equal(F.cleanChampion({ ...F.GATEKEEPER, abs: 4, frc: 24 }).frc, 24); assert.equal(F.powerLevel(F.GATEKEEPER), 385);
   const c = { ...F.GATEKEEPER, abs: 4 }; F.FORCES.forEach((_, frc) => { let w = 0; for (let i = 0; i < 1500; i++) w += duel(i % 2 ? { ...c, frc } : F.GATEKEEPER, i % 2 ? F.GATEKEEPER : { ...c, frc })[0] === (i % 2 ? 0 : 1); assert.ok(w / 1500 > .55, F.FORCES[frc].name + w); });
+});
+test('auto fight picks better moves than the ordinary opponent, and picks them quickly', () => {
+  const F1 = { ...F.GATEKEEPER, str: 50, spd: 50, dur: 60, skl: 50, mas: 60, wpn: 4, pow: [6, 3], abs: 5, frc: 9 }; let w = 0, n = 400, calls = 0; const t0 = Date.now();
+  for (let g = 0; g < n; g++) { const f = [F.fighter(F1), F.fighter(F1)]; let t = g % 2; for (;;) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) { const m = t ? F.foeMove(a, b) : (calls++, F.bestMove(a, b, 60)); assert.ok(F.movesOf(a).includes(m)); F.act(a, b, m); } if (a.hp <= 0 || b.hp <= 0) break; if (!F.extraTurn(a, b)) t = 1 - t; } w += f[0].hp > 0; }
+  console.log('auto beats the ordinary opponent', (w / n * 100).toFixed(0) + '%', 'at 60 tries', ((Date.now() - t0) / calls).toFixed(1), 'ms a move'); assert.ok(w / n > .54);
+});
+test('two perfect healers still finish their fight', () => {
+  const H = { ...F.GATEKEEPER, str: 60, spd: 60, dur: 70, skl: 60, mas: 70, wpn: 40, pow: [3, 6], abs: 7, frc: 21 }; let worst = 0;
+  for (let g = 0; g < 25; g++) { const f = [F.fighter(H), F.fighter(H)]; let t = 0, n = 0; for (; n < 200; n++) { const a = f[t], b = f[1 - t]; if (F.upkeep(a).go) F.act(a, b, F.bestMove(a, b, 25)); if (a.hp <= 0 || b.hp <= 0) break; if (!F.extraTurn(a, b)) t = 1 - t; } worst = Math.max(worst, n); }
+  console.log('longest healer duel', worst); assert.ok(worst < 80);
 });
 test('damaged saves are rejected', () => { assert.equal(F.cleanChampion({ race: 'nope' }), null); assert.equal(F.cleanChampion(null), null); assert.ok(F.cleanChampion(F.GATEKEEPER)); });
 test('fights end, and strength usually tells', () => {

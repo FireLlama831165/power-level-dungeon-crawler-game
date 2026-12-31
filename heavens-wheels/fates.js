@@ -26,7 +26,7 @@ const RACES = [
     ['titan', 'Titan', { str: .8, dur: .8, spd: -.3 }], ['seraph', 'Seraph', { spd: .5, mas: .5, pow: .4 }], ['dragon', 'Elder Dragon', { str: .5, pow: .5, dur: .4 }],
     ['saiyan', 'Saiyan', { str: .5, spd: .5, skl: .5 }], ['asgardian', 'Asgardian', { wpn: .6, dur: .4, skl: .3 }], ['cybertronian', 'Cybertronian', { dur: .7, str: .5, mas: -.2 }]
   ], [ // mythic
-    ['god', 'God', {}], ['kryptonian', 'Kryptonian', { str: .5, spd: .4, dur: .4, wpn: -.3 }], ['oldone', 'Great Old One', { pow: .5, mas: .4 }], ['primordial', 'Primordial', { pow: .4, dur: .4 }]
+    ['god', 'Demigod', {}], ['kryptonian', 'Kryptonian', { str: .5, spd: .4, dur: .4, wpn: -.3 }], ['oldone', 'Great Old One', { pow: .5, mas: .4 }], ['primordial', 'Primordial', { pow: .4, dur: .4 }]
   ], [ // supreme
     ['oneabove', 'One Above All', {}]
   ]
@@ -152,14 +152,16 @@ function powerLevel(c) {
 }
 
 // ---------- combat ----------
-const fighter = c => ({ c, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!WEAPONS[c.wpn].fx?.ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, fcd: 2 }); // an abyss force needs two turns to wake
+// Long fights must end: past TIRE turns each blow lands harder and healing fades, a little more every turn
+const TIRE = 12, weary = f => Math.max(0, f.turns - TIRE);
+const fighter = c => ({ c, max: Math.round(60 + c.dur * 1.6), hp: Math.round(60 + c.dur * 1.6), cd: c.pow.map(() => 0), guard: false, ward: !!WEAPONS[c.wpn].fx?.ward, burn: 0, burnD: 0, stun: false, dazed: false, sunder: 0, again: false, weak: 0, might: 0, turns: 0, fcd: 2 }); // an abyss force needs two turns to wake
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // One action. Returns events for the screen to play: {who, type, n, text}
 function act(a, b, move, rnd = Math.random) {
-  const ev = [], A = a.c, B = b.c, w = WEAPONS[A.wpn], W = w.fx || {}; a.guard = false; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1);
-  const heal = n => { const h = Math.min(a.max - a.hp, Math.round(n)); a.hp += h; return h; }, daze = () => { if (b.dazed || b.stun) return false; return b.stun = true; }; // nobody can be stunned twice running
-  const hurt = (n, kind, X = {}) => { n *= (1 - B.dur * (1 - b.sunder) * (1 - (X.pierce || 0)) / 300) * (.88 + rnd() * .24) * (1 + a.might) * (1 - a.weak) * (WEAPONS[B.wpn].fx?.armor || 1); if (!X.through) { if (b.ward) { n *= .35; b.ward = false; } if (b.guard) n *= .5; } n = Math.max(1, Math.round(n)); b.hp = Math.max(0, b.hp - n); ev.push({ type: kind, n }); return n; };
-  if (move === 'guard') { const h = Math.min(a.max - a.hp, Math.round(a.max * .07)); a.hp += h; a.guard = true; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
+  const ev = [], A = a.c, B = b.c, w = WEAPONS[A.wpn], W = w.fx || {}; a.guard = false; a.turns++; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1);
+  const heal = n => { const h = Math.min(a.max - a.hp, Math.round(n * Math.max(0, 1 - weary(a) * .12))); a.hp += h; return h; }, daze = () => { if (b.dazed || b.stun) return false; return b.stun = true; }; // nobody can be stunned twice running
+  const hurt = (n, kind, X = {}) => { n *= (1 - B.dur * (1 - b.sunder) * (1 - (X.pierce || 0)) / 300) * (.88 + rnd() * .24) * (1 + a.might) * (1 - a.weak) * (1 + weary(a) * .12) * (WEAPONS[B.wpn].fx?.armor || 1); if (!X.through) { if (b.ward) { n *= .35; b.ward = false; } if (b.guard) n *= .5; } n = Math.max(1, Math.round(n)); b.hp = Math.max(0, b.hp - n); ev.push({ type: kind, n }); return n; };
+  if (move === 'guard') { const h = heal(a.max * .07); a.guard = true; a.cd = a.cd.map(x => Math.max(0, x - 1)); a.fcd = Math.max(0, a.fcd - 1); ev.push({ type: 'guard', n: h, text: `${A.name} takes guard${h ? ' and catches their breath' : ''}.` }); }
   else if (move === 'strike') {
     if (!W.sure && rnd() > clamp(.9 + (A.skl - B.spd) * .0025, .62, .98)) ev.push({ type: 'miss', text: `${B.name} slips past ${w.k === 'fist' ? 'the punch' : w.said}.` });
     else {
@@ -208,12 +210,28 @@ function act(a, b, move, rnd = Math.random) {
 // Called as a fighter's turn begins; false means the turn is lost
 function upkeep(f) {
   const ev = []; if (f.burn > 0) { f.burn--; f.hp = Math.max(0, f.hp - f.burnD); ev.push({ type: 'burn', n: f.burnD, text: `${f.c.name} burns for ${f.burnD}.` }); }
-  const R = WEAPONS[f.c.wpn].fx?.regen, h = R && f.hp > 0 ? Math.min(f.max - f.hp, Math.round(f.max * R)) : 0; if (h) { f.hp += h; ev.push({ type: 'regen', n: h, text: `${WEAPONS[f.c.wpn].name} heals ${f.c.name} for ${h}.` }); }
+  const R = WEAPONS[f.c.wpn].fx?.regen, h = R && f.hp > 0 ? Math.min(f.max - f.hp, Math.round(f.max * R * Math.max(0, 1 - weary(f) * .12))) : 0; if (h) { f.hp += h; ev.push({ type: 'regen', n: h, text: `${WEAPONS[f.c.wpn].name} heals ${f.c.name} for ${h}.` }); }
   if (f.hp > 0 && f.stun) { f.stun = false; f.dazed = true; f.guard = false; ev.push({ type: 'stun', text: `${f.c.name} is stunned and loses the turn.` }); return { ev, go: false }; }
   f.dazed = false; return { ev, go: f.hp > 0 };
 }
 const extraTurn = (a, b, rnd = Math.random) => { if (a.again) { a.again = false; return true; } return rnd() < clamp((a.c.spd - b.c.spd) / 160, 0, .4); };
 const foeMove = (a, b, rnd = Math.random) => { if (a.c.abs && !a.fcd && rnd() < .85) return 'abyss'; const r = a.cd.findIndex(x => x === 0); if (r >= 0 && a.c.mas > 14 && rnd() < .75) return r; if (a.hp < a.max * .35 && !a.guard && rnd() < .3) return 'guard'; return 'strike'; };
+
+// ---------- auto fight ----------
+const movesOf = f => ['strike', 'guard', ...f.cd.flatMap((x, i) => x ? [] : [i]), ...(f.c.abs && !f.fcd ? ['abyss'] : [])];
+// Plays a copy of the fight to its end from the moment `me` makes `move`: 1 for a win, 0 for a loss, plus a little for health left
+function playOut(me, foe, move) {
+  const f = [me, foe].map(x => ({ ...x, cd: [...x.cd] })); let t = 0, m = move;
+  for (let n = 0; n < 150; n++) {
+    const a = f[t], b = f[1 - t]; if (m !== null || upkeep(a).go) act(a, b, m ?? foeMove(a, b)); m = null;
+    if (f[1].hp <= 0) return 1 + f[0].hp / f[0].max * .1; if (f[0].hp <= 0) return -f[1].hp / f[1].max * .1; if (!extraTurn(a, b)) t = 1 - t;
+  }
+  return .5;
+}
+// The move that wins most often when every choice is tried out `tries` times
+function bestMove(me, foe, tries = 120) {
+  let best = 'strike', top = -Infinity; for (const m of movesOf(me)) { let s = 0; for (let i = 0; i < tries; i++) s += playOut(me, foe, m); if (s > top) { top = s; best = m; } } return best;
+}
 
 const NAMES = [['Ka', 'Ael', 'Vor', 'Thal', 'Ser', 'Bryn', 'Mor', 'Zeph', 'Ori', 'Gar', 'Lys', 'Eza', 'Dra', 'Isk', 'Cael', 'Nim'], ['a', 'i', 'o', 'e', 'ar', 'en', 'u', 'ith'], ['dor', 'riel', 'gash', 'mir', 'thas', 'nox', 'wyn', 'rak', 'los', 'vane', 'zul', 'bel']];
 const newName = (rnd = Math.random) => NAMES.map(l => l[Math.floor(rnd() * l.length)]).join('');
@@ -227,4 +245,4 @@ function cleanChampion(c) {
   o.abs = Number.isInteger(c.abs) && ABYSS[c.abs] && FORCES[c.frc] ? c.abs : 0; if (o.abs) o.frc = +c.frc; // champions from before the abyss simply have none
   if (c.synced) o.synced = true; return /^[\w-]{1,40}$/.test(o.id) ? o : null;
 }
-if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, cleanChampion, GATEKEEPER, newName };
+if (typeof module !== 'undefined') module.exports = { TIERS, RACES, STATS, WEAPONS, POWERS, ABYSS, FORCES, slices, pick, steps, raceOf, gradeToValue, gradeOf, powerLevel, fighter, act, upkeep, extraTurn, foeMove, movesOf, bestMove, cleanChampion, GATEKEEPER, newName };
