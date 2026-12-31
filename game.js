@@ -284,7 +284,7 @@ function drawCut(dt) {
   const flee = i === 3 ? ez((u - .55) / .42) : i > 3 ? 1 : 0, la = i < 1 ? 0 : i === 1 ? ez((u - .15) / .35) : 1 - ez((flee - .55) / .45), lx = lx0 + (gx - lx0) * flee, ly = gy + 14 - z * .1 + hop * 3 - (i === 1 ? (1 - la) * z * .3 : 0), lz = z * 1.32 * (1 - flee * .42);
   // the hero: struck, staggered, then on the chase
   const go = i === 4 ? ez((u - .38) / .5) : 0, hz = z * .84 * (1 - go * .25), hxx = hx0 + (gx - hx0) * go - (i === 2 ? drain * z * .1 : i > 2 ? z * .1 * (1 - go) : 0), hurt = i === 2 ? drain : i === 3 ? 1 : i === 4 ? 1 - ez(u / .3) : 0, hy = gy + 12 - (go > 0 && go < 1 && !calm ? Math.abs(Math.sin(now / 70)) * z * .06 : 0);
-  if (la > 0) { glowAt(lx, ly - lz * .5, lz * .9, `rgba(125,255,176,${.3 * la})`); spr(bossSprite('lich', Math.ceil(z * 1.32 * DPR)), lx, ly, lz, { a: la }); }
+  if (la > 0) { glowAt(lx, ly - lz * .5, lz * .9, `rgba(125,255,176,${.3 * la})`); { const rg = bossRig('lich', Math.ceil(z * 1.32 * DPR)), k = lz * 1.24 / rg.w; X.save(); X.globalAlpha = la; X.translate(lx, ly); X.scale(k, k); X.translate(-rg.w / 2, -rg.w * .903); drawRig(X, rg, calm ? 0 : now / 1000, i === 2 ? 2 : 1); X.restore(); } }
   if (i === 2 && drain > 0 && drain < 1) for (let k = 0; k < 3; k++) { X.strokeStyle = ['#7dffb055', '#7dffb0', '#f2fff7'][k]; X.lineWidth = [16, 6, 2][k]; X.lineCap = 'round'; X.beginPath(); for (let j = 0; j <= 10; j++) { const v = j / 10, x = hxx + (lx - lz * .36 - hxx) * v, y = hy - hz * .45 + (ly - lz * .3 - hy + hz * .45) * v + Math.sin(now / 60 + j * 1.6 + k) * 9 * Math.sin(v * Math.PI); j ? X.lineTo(x, y) : X.moveTo(x, y); } X.stroke(); }
   spr(heroSprite(c.hero, 0, 0, Math.ceil(z * .84 * DPR)), hxx, hy, hz, { r: -hurt * .3, a: i === 4 ? 1 - ez((u - .8) / .12) : 1 });
   // the stolen treasure
@@ -352,9 +352,11 @@ function draw(dt) {
   const z = cam.z, bob = i => calm ? 0 : Math.sin(now / 330 + i * 1.7) * .035; X.imageSmoothingQuality = 'medium';
   X.drawImage(stat, sx(0), sy(0), L.W * z, L.H * z);
   for (const s of L.secrets) if (!S.open.has(s.room) && lit(s.x, s.y)) { const a = S.hero === 'rogue' ? .55 + .3 * Math.sin(now / 300) : Math.max(0, Math.sin(now / 700 + s.x)) ** 8 * .7; X.fillStyle = `rgba(255,240,180,${a * .5})`; X.beginPath(); X.arc(sx(s.x + .5), sy(s.y + .5), z * .42, 0, 7); X.fill(); }
-  const put = (im, x, y, w, sq = 0, o = {}) => { X.save(); X.globalAlpha = o.a ?? 1; X.translate(sx(x), sy(y)); if (!o.nosh) { X.fillStyle = 'rgba(20,4,16,.38)'; X.beginPath(); X.ellipse(0, -z * .02, z * w * .34, z * w * .1, 0, 0, 7); X.fill(); } if (o.rot) X.rotate(o.rot); X.scale((o.face || 1) * (1 - sq), 1 + sq); X.drawImage(im, -z * w * .62, -z * w * 1.12, z * w * 1.24, z * w * 1.24); X.restore(); };
+  const put = (im, x, y, w, sq = 0, o = {}) => { X.save(); X.globalAlpha = o.a ?? 1; X.translate(sx(x), sy(y)); if (!o.nosh) { for (const [k, a] of [[.42, .13], [.34, .16], [.24, .2]]) { X.fillStyle = `rgba(20,4,16,${a})`; X.beginPath(); X.ellipse(0, -z * .02, z * w * k, z * w * k * .3, 0, 0, 7); X.fill(); } } if (o.rot) X.rotate(o.rot); X.scale((o.face || 1) * (1 - sq), 1 + sq); X.drawImage(im, -z * w * .62, -z * w * 1.12, z * w * 1.24, z * w * 1.24); X.restore(); };
   const list = [];
-  if (S.seen.has('boss') && !S.won) list.push([4.5, () => { const f = fight; put(bossSprite(th.boss, SP * 3 | 0), L.boss.x + .5 + (f?.flash ? (Math.random() - .5) * .2 : 0), 4.75, 3.1 * (f ? 1 + Math.sin(f.t * Math.PI) * .12 : 1), bob(0) * .6, { a: f ? f.a : 1 }); }]);
+  if (S.seen.has('boss') && !S.won && sy(5.5) > 0) list.push([4.5, () => { const f = fight; const w = 3.1, r = bossRig(th.boss, SP * 3 | 0), t = calm ? 0 : now / 1000, br = calm ? 0 : Math.sin(t * 1.75) * .012, k = z * w * 1.24 / r.w * (f ? 1 + Math.sin(f.t * Math.PI) * .12 : 1);
+    X.save(); X.globalAlpha = f ? f.a : 1; X.translate(sx(L.boss.x + .5 + (f?.flash ? (Math.random() - .5) * .2 : 0)), sy(4.75)); const q = X.createRadialGradient(0, 0, 0, 0, 0, z * 1.35); q.addColorStop(0, 'rgba(20,4,16,.6)'); q.addColorStop(1, 'rgba(20,4,16,0)'); X.save(); X.scale(1, .3); X.fillStyle = q; X.fillRect(-z * 1.4, -z * 1.4, z * 2.8, z * 2.8); X.restore();
+    X.scale(k * (1 - br * .5), k * (1 + br)); X.translate(-r.w / 2, -r.w * .903); drawRig(X, r, t, f ? 2 : 1); X.restore(); }]);
   for (const e of L.ents) if (!taken(e) && lit(e.x, e.y)) list.push([e.y, () => {
     const x = e.x + .5, y = e.y + .9;
     if (e.kind === 'mon') put(monSprite(e.art[0], e.art[1], SP), x, y, 1.02 * (1 - (e.die || 0) * .5), bob(e.i), { a: 1 - (e.die || 0), rot: (e.die || 0) * .9 });
