@@ -40,7 +40,7 @@ test('rebalanced forces sit between the grades around them', () => {
   const B = [[55, 55, 60, 55, 60, 4, [6, 3]], [85, 30, 85, 50, 40, 12, [0]], [40, 90, 35, 70, 75, 20, [9, 14]], [30, 40, 50, 35, 30, 2, [1]], [95, 90, 95, 90, 95, 30, [20, 30]]].map(([str, spd, dur, skl, mas, wpn, pow]) => ({ ...F.GATEKEEPER, str, spd, dur, skl, mas, wpn, pow }));
   const win = F.FORCES.map((_, frc) => { let w = 0, n = 1500; for (const b of B) for (let i = 0; i < n; i++) w += duel(i % 2 ? { ...b, abs: 4, frc } : b, i % 2 ? b : { ...b, abs: 4, frc })[0] === (i % 2 ? 0 : 1); return w / n / B.length; });
   const avg = g => { const l = win.filter((_, i) => F.FORCES[i].g === g); return l.reduce((a, x) => a + x, 0) / l.length; };
-  for (const n of ['Event Horizon', 'Hollow Star', 'Dying Universe', 'Aurora Mantle']) { const i = F.FORCES.findIndex(f => f.name === n), g = F.FORCES[i].g; console.log(n, (win[i] * 100).toFixed(0) + '%, grade below', (avg(g - 1) * 100).toFixed(0) + '%, above', (avg(g + 1) * 100).toFixed(0) + '%'); assert.ok(win[i] > avg(g - 1) && win[i] < avg(g + 1), n); }
+  for (const n of ['Event Horizon', 'Hollow Star', 'Dying Universe', 'Aurora Mantle', 'Raven Omen']) { const i = F.FORCES.findIndex(f => f.name === n), g = F.FORCES[i].g; console.log(n, (win[i] * 100).toFixed(0) + '%, grade below', (avg(g - 1) * 100).toFixed(0) + '%, above', (avg(g + 1) * 100).toFixed(0) + '%'); assert.ok(win[i] > avg(g - 1) && win[i] < avg(g + 1), n); }
 });
 test('nobody can guard two turns running', () => {
   const a = F.fighter(F.GATEKEEPER), b = F.fighter(F.GATEKEEPER); a.hp = 5; F.act(a, b, 'guard'); assert.ok(!F.movesOf(a).includes('guard')); for (let i = 0; i < 300; i++) assert.notEqual(F.foeMove(a, b), 'guard');
