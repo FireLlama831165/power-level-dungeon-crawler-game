@@ -333,6 +333,57 @@ end, Audio.setMusic, Audio.setEffects, function(low: boolean)
 	showSelection()
 end)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
+---------------------------------------------------------------- the Black Market dealer
+
+local myCity = map:WaitForChild("City" .. lane)
+local counter = myCity:WaitForChild("Stall"):WaitForChild("Counter") :: BasePart
+local SMOKE = Color3.fromRGB(150, 80, 220)
+local dealer: Model? = nil
+local dealerHome = CFrame.identity
+
+local function onDealer(thing: Instance)
+	if thing:IsA("ProximityPrompt") then
+		if thing:IsDescendantOf(myCity) then
+			thing.Triggered:Connect(hud.openMarket)
+		else
+			thing.Enabled = false -- you can only trade at your own stall
+		end
+	elseif thing.Name == "Dealer" and thing:IsA("Model") and thing.Parent == myCity then
+		burst(counter.Position + Vector3.new(0, 3, 0), SMOKE, 14)
+	elseif thing.Name == "Figure" and thing:IsA("Model") and thing:IsDescendantOf(myCity) then
+		-- Wait for every piece to arrive, so none gets left behind when they start to float.
+		local count = (thing:GetAttribute("Parts") or 0) :: number
+		while #thing:GetChildren() < count and thing.Parent do
+			task.wait()
+		end
+		if thing.Parent then
+			dealerHome = thing:GetPivot()
+			dealer = thing
+		end
+	end
+end
+map.DescendantAdded:Connect(onDealer)
+for _, thing in map:GetDescendants() do
+	task.spawn(onDealer, thing)
+end
+myCity.ChildRemoved:Connect(function(thing)
+	if thing.Name == "Dealer" then
+		dealer = nil
+		burst(counter.Position + Vector3.new(0, 3, 0), SMOKE, 14)
+	end
+end)
+RunService.RenderStepped:Connect(function()
+	if dealer and dealer.Parent then -- they never quite touch the ground
+		local t = os.clock()
+		dealer:PivotTo(dealerHome * CFrame.new(0, math.sin(t * 1.6) * 0.25, 0) * CFrame.Angles(0, math.sin(t * 0.7) * 0.15, 0))
+	end
+end)
+
+local function atStall(): boolean
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return root ~= nil and (root.Position - counter.Position).Magnitude <= Config.STALL_RANGE
+end
+
 notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: string?)
 	hud.notice(message, color)
 	if sound == "denied" then
@@ -372,6 +423,7 @@ while true do
 	end
 	hud.setMarket({
 		open = workspace:GetAttribute("EventOn") or false,
+		near = atStall(),
 		seconds = workspace:GetAttribute("EventSeconds") or 0,
 		tokens = player:GetAttribute("Tokens") or 0,
 		best = player:GetAttribute("Best") or 1,

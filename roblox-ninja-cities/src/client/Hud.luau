@@ -99,6 +99,13 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	local event = text(top, "Event", UDim2.fromOffset(10, 88), UDim2.new(1, -20, 0, 24), 16, GOLD, true)
 
+	-- Back to your own city from anywhere. Sits just left of the money; hud.resize places it.
+	local homeHolder = panel("Home", Vector2.new(1, 0), UDim2.new(0.5, -208, 0, 8), 116, 62)
+	local home = button(homeHolder, "GoHome", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(64, 132, 220), "HOME", 21)
+	home.Activated:Connect(function()
+		onAction("home")
+	end)
+
 	-- Upgrades
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
@@ -117,10 +124,13 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
-	-- Black Market: a button that is always there, and a shop that opens over the middle
+	-- Black Market: when the dealer is in town, and the shop that opens when you talk to them at your stall
 	local stall = panel("Stall", Vector2.new(0, 0), UDim2.new(0, 10, 0, 10), 236, 116)
 	local tokens = text(stall, "Tokens", UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 17, VIOLET, true)
-	local openMarket = button(stall, "OpenMarket", UDim2.fromOffset(10, 32), UDim2.new(1, -20, 0, 42), OFF, "", 16)
+	local dealer = text(stall, "Dealer", UDim2.fromOffset(10, 32), UDim2.new(1, -20, 0, 42), 15, WHITE, true)
+	dealer.BackgroundTransparency = 0
+	dealer.BackgroundColor3 = OFF
+	round(dealer, 10)
 	local active = text(stall, "Boosts", UDim2.fromOffset(6, 76), UDim2.new(1, -12, 0, 36), 13, WHITE)
 
 	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), 500, 372)
@@ -131,9 +141,6 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local close = button(market, "Close", UDim2.new(1, -46, 0, 10), UDim2.fromOffset(36, 36), RED, "X", 18)
 	close.Activated:Connect(function()
 		market.Visible = false
-	end)
-	openMarket.Activated:Connect(function()
-		market.Visible = not market.Visible
 	end)
 	local goods: { [string]: TextButton } = {}
 	for key, item in Config.Market do
@@ -315,6 +322,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			item.Scale = scale
 		end
 		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
+		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
 	end
 
 	local toastCount = 0
@@ -356,14 +364,19 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		return string.format("%d:%02d", seconds // 60, seconds % 60)
 	end
 
-	-- state: open, seconds, tokens, best, startLevel, boosts, bought
+	function hud.openMarket()
+		market.Visible = true
+	end
+
+	-- state: open, near, seconds, tokens, best, startLevel, boosts, bought
 	function hud.setMarket(state: any)
 		tokens.Text = state.tokens .. (if state.tokens == 1 then " Shadow Token" else " Shadow Tokens")
-		openMarket.Text = if state.open then "Black Market: " .. clockText(state.seconds) else "Market opens " .. clockText(state.seconds)
-		openMarket.BackgroundColor3 = if state.open then STALL else OFF
-		marketHint.Text = if state.open
-			then "Open for " .. clockText(state.seconds) .. ". You have " .. state.tokens .. " tokens."
-			else "Opens in " .. clockText(state.seconds) .. ". You earn 1 token a minute."
+		dealer.Text = if state.open then "Dealer at your stall! " .. clockText(state.seconds) else "Dealer arrives in " .. clockText(state.seconds)
+		dealer.BackgroundColor3 = if state.open then STALL else OFF
+		if not state.open or not state.near then -- the dealer has gone, or you walked off
+			market.Visible = false
+		end
+		marketHint.Text = "The dealer leaves in " .. clockText(state.seconds) .. ". You have " .. state.tokens .. " tokens."
 		local running: { string } = {}
 		for key, b in goods do
 			local item = Config.Market[key]
@@ -380,7 +393,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 				detail.Text = "Level " .. level .. ". " .. FIGHTER_TEXT[key]
 			end
 			cost.Text = if state.bought[key] then "Sold out" else item.cost .. " tokens"
-			b.BackgroundColor3 = if state.open and not state.bought[key] and state.tokens >= item.cost then STALL else OFF
+			b.BackgroundColor3 = if not state.bought[key] and state.tokens >= item.cost then STALL else OFF
 		end
 		table.sort(running)
 		active.Text = if #running > 0 then table.concat(running, "  ") else "1 token for each minute you play"

@@ -114,7 +114,7 @@ function hooks.bonusStart(base: any)
 end
 
 function hooks.eventStart()
-	notice:FireAllClients("Bonus Cities have appeared on the ring road, and the Black Market is open!", GOOD, "march")
+	notice:FireAllClients("Bonus Cities are up, and a hooded dealer is at the stall in your city!", GOOD, "march")
 end
 
 function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: number, level: number)
@@ -234,6 +234,31 @@ local function showCrown()
 		lastCrownNews = sim.now
 		notice:FireAllClients(ownerName(now) .. " has the strongest ninja and wears the crown!", Config.CityColors[now], "capture")
 	end
+end
+
+-- The Black Market dealer stands at the stall of every city with a player in it, but only while the market is open.
+local dealers: { [number]: Model } = {}
+local function showDealers()
+	for lane, view in views.cities do
+		local wanted = sim.eventEnds > 0 and sim.cities[lane] ~= nil
+		local dealer = dealers[lane]
+		if wanted and not dealer then
+			dealers[lane] = World.dealer(view)
+		elseif dealer and not wanted then
+			dealer:Destroy()
+			dealers[lane] = nil
+		end
+	end
+end
+
+local function atStall(lane: number): boolean
+	local character = seats[lane] and seats[lane].Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return false
+	end
+	-- A little extra, because the server sees a walking player slightly late.
+	return (root.Position - views.cities[lane].stall.counter.Position).Magnitude <= Config.STALL_RANGE + 6
 end
 
 local function showPlayers()
@@ -406,6 +431,9 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	end,
 	market = function(lane, key)
 		if type(key) == "string" and Config.Market[key] then
+			if sim.eventEnds > 0 and not atStall(lane) then
+				return false, "Visit the dealer at the stall in your city to buy that."
+			end
 			return sim.buyMarket(lane, key)
 		end
 		return nil, nil
@@ -413,6 +441,16 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	send = function(lane, target, amount)
 		if type(target) == "string" and type(amount) == "string" and AMOUNTS[amount] then
 			return sim.send(lane, target, amount)
+		end
+		return nil, nil
+	end,
+	home = function(lane) -- brings the player's own character back to their city
+		local character = seats[lane].Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if character and root and humanoid and humanoid.Health > 0 then
+			root.AssemblyLinearVelocity = Vector3.zero
+			character:PivotTo(views.cities[lane].spawn.CFrame * CFrame.new(0, 4, 0))
 		end
 		return nil, nil
 	end,
@@ -461,5 +499,6 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	showNinjas()
 	showBases()
+	showDealers()
 	showPlayers()
 end)

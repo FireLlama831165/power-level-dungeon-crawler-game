@@ -77,7 +77,9 @@ Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 -- Shadow Tokens: earned just by playing, spent at the Black Market
 Config.TOKEN_TIME = 60 -- seconds of play for each token
 
--- The Black Market opens and closes together with the Bonus Cities.
+-- The Black Market is a stall in every player's home city. Its dealer comes and goes with the Bonus Cities,
+-- and players can only buy while standing at their own stall.
+Config.STALL_RANGE = 16 -- how close they must be
 -- Boosts last `seconds` (buying again adds more time). Each fighter can be bought once per opening.
 Config.Market = {
 	money = { order = 1, type = "boost", name = "Double Money", cost = 6, seconds = 300 },

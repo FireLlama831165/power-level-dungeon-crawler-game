@@ -552,6 +552,109 @@ function World.fly(view: any, lane: number, crowned: boolean, hoist: boolean)
 	end
 end
 
+local CLOTH = Color3.fromRGB(44, 28, 64)
+local CLOAK = Color3.fromRGB(92, 66, 128)
+local VIOLET = Color3.fromRGB(112, 52, 168)
+local GLOW = Color3.fromRGB(190, 110, 255)
+
+-- The Black Market stall. It stands empty until World.dealer puts someone behind the counter. -Z is the front.
+local function stall(city: Instance, frame: CFrame): any
+	local model = Instance.new("Model")
+	model.Name = "Stall"
+	local at = frame * CFrame.new(0, World.GROUND, 0)
+	deco(model, "Mat", Vector3.new(14, 0.2, 11), at * CFrame.new(0, 0.1, 0), shade(CLOTH, 0.8), M.Fabric)
+	deco(model, "MatTrim", Vector3.new(14, 0.24, 0.5), at * CFrame.new(0, 0.1, -5.2), GOLD, M.Fabric)
+	for _, side in { -1, 1 } do
+		part(model, "StallPost", Vector3.new(0.7, 10, 0.7), at * CFrame.new(side * 6.3, 5, -3.6), DARK_WOOD, M.Wood)
+		part(model, "StallPost", Vector3.new(0.7, 11.6, 0.7), at * CFrame.new(side * 6.3, 5.8, 4.4), DARK_WOOD, M.Wood)
+		deco(model, "StallSide", Vector3.new(0.25, 7.6, 7.4), at * CFrame.new(side * 6.3, 4.6, 0.4), CLOTH, M.Fabric)
+	end
+	deco(model, "StallBack", Vector3.new(12.4, 10, 0.3), at * CFrame.new(0, 5.2, 4.4), shade(CLOTH, 0.7), M.Fabric)
+	deco(model, "BackMoon", Vector3.new(0.3, 4.4, 4.4), at * CFrame.new(0, 7.2, 4.2) * CFrame.Angles(0, math.pi / 2, 0), VIOLET).Shape = Enum.PartType.Cylinder
+	for i = 0, 6 do -- striped awning, sloping down to the front
+		local stripe = at * CFrame.new(-6.3 + i * 2.1, 10.7, 0) * CFrame.Angles(-0.19, 0, 0)
+		local color = if i % 2 == 0 then VIOLET else shade(CLOTH, 0.7)
+		deco(model, "Awning", Vector3.new(2.1, 0.3, 11.4), stripe, color, M.Fabric)
+		deco(model, "AwningEdge", Vector3.new(2.1, if i % 2 == 0 then 1.5 else 1, 0.2), stripe * CFrame.new(0, -0.5, -5.7) * CFrame.Angles(0.19, 0, 0), color, M.Fabric)
+	end
+
+	local counter = part(model, "Counter", Vector3.new(11.6, 3, 2.4), at * CFrame.new(0, 1.5, -2.6), DARK_WOOD, M.WoodPlanks)
+	model.PrimaryPart = counter
+	deco(model, "CounterTop", Vector3.new(12.4, 0.35, 3), at * CFrame.new(0, 3.15, -2.6), shade(DARK_WOOD, 1.4), M.Wood)
+	deco(model, "CounterCloth", Vector3.new(4.6, 2.3, 0.15), at * CFrame.new(0, 2.1, -4.15), VIOLET, M.Fabric)
+	deco(model, "CounterMark", Vector3.new(1.2, 1.2, 0.2), at * CFrame.new(0, 2.2, -4.2) * CFrame.Angles(0, 0, math.pi / 4), GOLD, M.Metal)
+	crate(model, at * CFrame.new(-8.4, 0, 1.6) * CFrame.Angles(0, 0.2, 0), 2.6)
+	barrel(model, at * CFrame.new(8.2, 0, 2))
+
+	local top = at * Vector3.new(0, 14.2, -2)
+	sign(model, top.X, top.Y, top.Z, 15, 170).Text = "Black Market"
+	model.Parent = city
+	return { frame = at, counter = counter }
+end
+
+-- The hooded dealer, with their wares and lights. Everything here goes when they do.
+function World.dealer(view: any): Model
+	local model = Instance.new("Model")
+	model.Name = "Dealer"
+	local at: CFrame = view.stall.frame
+	local body = at * CFrame.new(0, 0.5, 1.2)
+	local figure = Instance.new("Model") -- just the person, so they can float without their wares
+	figure.Name = "Figure"
+	local robe = column(figure, "Robe", 3.2, 1.7, body, CLOAK, M.Fabric)
+	figure.PrimaryPart = robe
+	column(figure, "Robe", 2.7, 3.2, body, CLOAK, M.Fabric)
+	column(figure, "Robe", 2.2, 4.6, body, CLOAK, M.Fabric)
+	column(figure, "RobeHem", 3.35, 0.3, body, GOLD, M.Fabric)
+	deco(figure, "Shoulders", Vector3.new(3.5, 1, 1.7), body * CFrame.new(0, 4.3, 0), CLOAK, M.Fabric)
+	deco(figure, "Scarf", Vector3.new(2.3, 0.7, 2), body * CFrame.new(0, 4.95, 0), VIOLET, M.Fabric)
+	deco(figure, "ScarfEnd", Vector3.new(0.7, 2.6, 0.2), body * CFrame.new(0.7, 3.6, -1.15), VIOLET, M.Fabric)
+	for _, side in { -1, 1 } do -- sleeves folded towards the counter
+		beam(figure, "Sleeve", body, Vector3.new(side * 1.6, 4.1, 0), Vector3.new(side * 0.9, 3.2, -1.9), 1.1, 1.1, shade(CLOAK, 1.25), M.Fabric)
+		ball(figure, "Glove", 0.8, body * Vector3.new(side * 0.8, 3.15, -2), Color3.fromRGB(20, 16, 26))
+	end
+	-- a deep hood with nothing inside but two eyes
+	ball(figure, "Hood", 2.9, body * Vector3.new(0, 6.2, 0.1), CLOAK, M.Fabric)
+	deco(figure, "HoodPeak", Vector3.new(1.3, 1.3, 1.6), body * CFrame.new(0, 7.1, 0.5) * CFrame.Angles(0.5, 0, math.pi / 4), CLOAK, M.Fabric)
+	ball(figure, "Shade", 2.3, body * Vector3.new(0, 6.05, -0.5), Color3.fromRGB(8, 6, 12))
+	for _, side in { -1, 1 } do
+		deco(figure, "Eye", Vector3.new(0.5, 0.18, 0.2), body * CFrame.new(side * 0.42, 6.2, -1.58) * CFrame.Angles(0, 0, side * 0.25), GLOW, M.Neon)
+	end
+	ball(figure, "Amulet", 0.55, body * Vector3.new(-0.4, 4, -1.2), GLOW, M.Neon)
+	figure:SetAttribute("Parts", #figure:GetChildren())
+	figure.Parent = model
+
+	-- wares on the counter
+	for i, color in { Color3.fromRGB(255, 200, 60), Color3.fromRGB(90, 220, 255), Color3.fromRGB(255, 80, 80) } do
+		local spot = at * CFrame.new(-6.1 + i * 1.3, 3.32, -2.8)
+		column(model, "Potion", 0.9, 0.9, spot, color, M.Neon)
+		column(model, "PotionNeck", 0.4, 1.4, spot, Color3.fromRGB(220, 220, 235))
+		column(model, "Cork", 0.45, 0.3, spot * CFrame.new(0, 1.35, 0), DARK_WOOD, M.Wood)
+	end
+	for i = 0, 2 do
+		local scroll = at * CFrame.new(3.6, 3.65 + (i // 2) * 0.6, -3.1 + (i % 2) * 0.7 + (i // 2) * 0.35)
+		deco(model, "Scroll", Vector3.new(2.2, 0.6, 0.6), scroll, PAPER).Shape = Enum.PartType.Cylinder
+		deco(model, "ScrollBand", Vector3.new(0.35, 0.66, 0.66), scroll, VIOLET).Shape = Enum.PartType.Cylinder
+	end
+	for _, side in { -1, 1 } do
+		ball(model, "DealerLantern", 1.5, at * Vector3.new(side * 4.6, 7.4, -4.4), GLOW, M.Neon)
+		deco(model, "DealerCord", Vector3.new(0.12, 1.6, 0.12), at * CFrame.new(side * 4.6, 8.8, -4.4), DARK_WOOD)
+	end
+	local light = Instance.new("PointLight")
+	light.Color = GLOW
+	light.Range = 18
+	light.Brightness = 2
+	light.Parent = robe
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ObjectText = "Hooded Dealer"
+	prompt.ActionText = "Trade"
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = robe
+	model.Parent = view.model
+	return model
+end
+
 local function buildCity(map: Instance, lane: number): any
 	local model = Instance.new("Model")
 	model.Name = "City" .. lane
@@ -624,8 +727,9 @@ local function buildCity(map: Instance, lane: number): any
 	local top = (frame * CFrame.new(0, 34, -44)).Position
 	local label = sign(model, top.X, top.Y, top.Z, 44, 900)
 	label.Text = Config.CityNames[lane] .. " City"
+	local shop = stall(model, frame * CFrame.new(-37.5, 0, 32) * CFrame.Angles(0, -math.pi / 2, 0))
 	model.Parent = map
-	local view = { model = model, label = label, spawn = spawn, flags = flags }
+	local view = { model = model, label = label, spawn = spawn, flags = flags, stall = shop }
 	World.fly(view, lane, false, false)
 	return view
 end
