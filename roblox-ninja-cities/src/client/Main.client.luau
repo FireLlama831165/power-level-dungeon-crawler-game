@@ -73,6 +73,49 @@ shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
 	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
 end)
 
+---------------------------------------------------------------- raising flags
+
+local RAISE_TIME = 3
+type Raising = { model: Model, top: CFrame, drop: number, start: number }
+local raising: { Raising } = {}
+
+local function onFlag(thing: Instance)
+	if thing.Name ~= "Flag" or not thing:IsA("Model") then
+		return
+	end
+	local drop = (thing:GetAttribute("Drop") or 0) :: number
+	local start = (thing:GetAttribute("RaisedAt") or 0) :: number
+	if drop <= 0 or workspace:GetServerTimeNow() - start > RAISE_TIME then
+		return -- went up before we got here
+	end
+	-- Wait for every piece to arrive, so none gets left at the top.
+	local count = (thing:GetAttribute("Parts") or 0) :: number
+	while #thing:GetChildren() < count and thing.Parent do
+		task.wait()
+	end
+	if thing.Parent then
+		table.insert(raising, { model = thing, top = thing:GetPivot(), drop = drop, start = start })
+	end
+end
+
+local function raiseFlags()
+	local now = workspace:GetServerTimeNow()
+	for i = #raising, 1, -1 do
+		local flag = raising[i]
+		local t = math.clamp((now - flag.start) / RAISE_TIME, 0, 1)
+		local left = (1 - t) ^ 2
+		flag.model:PivotTo(CFrame.new(0, -flag.drop * left, 0) * flag.top)
+		if t >= 1 or not flag.model.Parent then
+			table.remove(raising, i)
+		end
+	end
+end
+
+map.DescendantAdded:Connect(onFlag)
+for _, thing in map:GetDescendants() do
+	task.spawn(onFlag, thing)
+end
+
 ---------------------------------------------------------------- drawing ninjas
 
 type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string }
@@ -271,6 +314,7 @@ RunService.RenderStepped:Connect(function(dt)
 		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
 	end
 	Audio.update(dt, battling)
+	raiseFlags()
 	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 end)
 

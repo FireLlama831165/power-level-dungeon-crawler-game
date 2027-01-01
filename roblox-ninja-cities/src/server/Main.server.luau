@@ -92,6 +92,7 @@ function hooks.owner(base: any, previous: number)
 	for _, p in views.bases[base.id].paint do
 		p.Color = color
 	end
+	World.raise(views.bases[base.id], base.owner)
 	if base.owner == 0 then
 		return
 	end

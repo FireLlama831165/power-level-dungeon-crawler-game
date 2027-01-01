@@ -225,7 +225,261 @@ return Config
       <Properties>
         <string name="Name">Server</string>
       </Properties>
-      <Item class="Script" referent="6">
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">Flags</string>
+          <string name="Source"><![CDATA[--!strict
+-- Every city's own flag: its colours, pattern, tails and emblem, all drawn with parts.
+-- Shapes are laid out on a 9 wide by 12 tall cloth, with 0, 0 in the middle.
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+
+local Flags = {}
+
+type Shape = { round: boolean, x: number, y: number, w: number, h: number, turn: number, color: Color3 }
+type Design = { second: Color3, tails: number, pattern: { Shape }, emblem: { Shape } }
+
+local CREAM = Color3.fromRGB(252, 246, 230)
+local GOLD = Color3.fromRGB(255, 205, 70)
+local NAVY = Color3.fromRGB(24, 44, 92)
+
+local function box(x: number, y: number, w: number, h: number, turn: number, color: Color3): Shape
+	return { round = false, x = x, y = y, w = w, h = h, turn = turn, color = color }
+end
+local function dot(x: number, y: number, size: number, color: Color3): Shape
+	return { round = true, x = x, y = y, w = size, h = size, turn = 0, color = color }
+end
+-- Repeats a shape around the middle, turning it each time.
+local function around(count: number, distance: number, w: number, h: number, turn: number, color: Color3): { Shape }
+	local shapes = {}
+	for i = 0, count - 1 do
+		local angle = i / count * 360
+		local a = math.rad(angle)
+		table.insert(shapes, box(-math.sin(a) * distance, math.cos(a) * distance, w, h, angle + turn, color))
+	end
+	return shapes
+end
+local function join(...: { Shape }): { Shape }
+	local all = {}
+	for _, list in { ... } do
+		table.move(list, 1, #list, #all + 1, all)
+	end
+	return all
+end
+local function petals(count: number, distance: number, size: number, color: Color3): { Shape }
+	local shapes = {}
+	for i = 0, count - 1 do
+		local a = i / count * math.pi * 2
+		table.insert(shapes, dot(math.sin(a) * distance, math.cos(a) * distance, size, color))
+	end
+	return shapes
+end
+
+local function color(lane: number): Color3
+	return Config.CityColors[lane]
+end
+
+local EMBER_DARK = Color3.fromRGB(110, 22, 22)
+local FLAME = Color3.fromRGB(255, 150, 40)
+local FROST_DEEP = Color3.fromRGB(34, 92, 168)
+local JADE_DARK = Color3.fromRGB(18, 82, 50)
+local SHADOW_DARK = Color3.fromRGB(48, 20, 84)
+local SUN_DEEP = Color3.fromRGB(226, 96, 24)
+local BLOSSOM_DEEP = Color3.fromRGB(186, 44, 112)
+
+local designs: { Design } = {
+	{ -- Ember: a flame over dark side bands
+		second = EMBER_DARK,
+		tails = 2,
+		pattern = { box(-4, 0, 1, 12, 0, EMBER_DARK), box(4, 0, 1, 12, 0, EMBER_DARK) },
+		emblem = {
+			dot(0, -1.1, 4.4, FLAME),
+			box(0, 0.45, 3.1, 3.1, 45, FLAME),
+			box(0.35, 2, 1.5, 2.6, 18, FLAME),
+			box(-1.55, 0.7, 1.1, 2.4, 14, FLAME),
+			box(1.6, 0.3, 1.1, 2.2, -14, FLAME),
+			dot(0, -1.6, 2.5, GOLD),
+			box(0, -0.7, 1.75, 1.75, 45, GOLD),
+			dot(0, -2, 1.3, CREAM),
+		},
+	},
+	{ -- Frost: a snowflake between deep blue bands
+		second = FROST_DEEP,
+		tails = 3,
+		pattern = { box(0, 5.2, 9, 1.6, 0, FROST_DEEP), box(0, -5.2, 9, 1.6, 0, FROST_DEEP), dot(0, 0, 7.6, FROST_DEEP) },
+		emblem = join(
+			{ box(0, 0, 0.55, 6.6, 0, CREAM), box(0, 0, 0.55, 6.6, 60, CREAM), box(0, 0, 0.55, 6.6, 120, CREAM) },
+			(function()
+				local tips = {}
+				for i = 0, 5 do
+					local angle = i * 60
+					local a = math.rad(angle)
+					for _, side in { -1, 1 } do
+						local x = -math.sin(a) * 2.35 + math.cos(a) * side * 0.5
+						local y = math.cos(a) * 2.35 + math.sin(a) * side * 0.5
+						table.insert(tips, box(x, y, 0.4, 1.4, angle - side * 45, CREAM))
+					end
+				end
+				return tips
+			end)(),
+			{ box(0, 0, 1.2, 1.2, 45, color(2)) }
+		),
+	},
+	{ -- Jade: bamboo on a dark round
+		second = JADE_DARK,
+		tails = 1,
+		pattern = { box(0, 5.5, 9, 1, 0, GOLD), box(0, -5.5, 9, 1, 0, GOLD), dot(0, 0, 7.4, JADE_DARK) },
+		emblem = {
+			box(-0.5, -2.1, 0.95, 1.9, 0, CREAM),
+			box(-0.5, 0, 0.95, 1.9, 0, CREAM),
+			box(-0.5, 2.1, 0.95, 1.9, 0, CREAM),
+			box(1, -1.9, 0.6, 2, 0, CREAM),
+			box(1, 0.2, 0.6, 1.8, 0, CREAM),
+			box(-1.75, 1.5, 0.6, 2.4, 55, color(3)),
+			box(-1.8, -0.5, 0.6, 2.2, 75, color(3)),
+			box(2, 1.7, 0.6, 2.2, -50, color(3)),
+			box(1.5, 2.3, 0.6, 2, -20, color(3)),
+			box(2.1, -0.5, 0.6, 1.9, -75, color(3)),
+		},
+	},
+	{ -- Storm: a lightning bolt under a cloud
+		second = NAVY,
+		tails = 2,
+		pattern = { box(-2.25, 0, 4.5, 12, 0, NAVY) },
+		emblem = {
+			box(0.75, 0.2, 1.3, 3, -28, GOLD),
+			box(0, -0.9, 2.9, 0.95, 12, GOLD),
+			box(-0.65, -2.3, 0.95, 2.9, -28, GOLD),
+			dot(-1.7, 2, 2.3, CREAM),
+			dot(0, 2.6, 3, CREAM),
+			dot(1.8, 2, 2.2, CREAM),
+			box(0, 1.45, 3.9, 1.2, 0, CREAM),
+		},
+	},
+	{ -- Shadow: a crescent moon and star
+		second = SHADOW_DARK,
+		tails = 3,
+		pattern = { box(0, 0, 7.4, 10.4, 0, SHADOW_DARK) },
+		emblem = {
+			dot(-0.3, 0, 5.4, CREAM),
+			dot(1, 0.35, 5, SHADOW_DARK),
+			box(1.1, 0.5, 1.5, 1.5, 0, color(5)),
+			box(1.1, 0.5, 1.5, 1.5, 45, color(5)),
+			box(1.1, 0.5, 0.6, 0.6, 45, CREAM),
+		},
+	},
+	{ -- Sun: a blazing sun above stripes
+		second = SUN_DEEP,
+		tails = 1,
+		pattern = { box(0, -4.1, 9, 0.8, 0, SUN_DEEP), box(0, -5.5, 9, 1, 0, SUN_DEEP) },
+		emblem = join(
+			around(8, 2.6, 0.9, 1.5, 0, SUN_DEEP),
+			around(8, 2.5, 0.8, 0.8, 45, CREAM),
+			{ dot(0, 0, 4, SUN_DEEP), dot(0, 0, 3, GOLD), dot(-0.6, 0.3, 0.5, SUN_DEEP), dot(0.6, 0.3, 0.5, SUN_DEEP), box(0, -0.55, 1.1, 0.3, 0, SUN_DEEP) }
+		),
+	},
+	{ -- Blossom: a cherry blossom
+		second = BLOSSOM_DEEP,
+		tails = 3,
+		pattern = { box(0, -5, 9, 1.8, 0, BLOSSOM_DEEP), dot(-3, -4.3, 2.9, BLOSSOM_DEEP), dot(0, -4.3, 2.9, BLOSSOM_DEEP), dot(3, -4.3, 2.9, BLOSSOM_DEEP) },
+		emblem = join(
+			petals(5, 1.75, 2.7, CREAM),
+			around(5, 1.35, 0.25, 1.5, 0, BLOSSOM_DEEP),
+			petals(5, 2.1, 0.5, BLOSSOM_DEEP),
+			{ dot(0, 0, 1.3, GOLD) }
+		),
+	},
+	{ -- Tide: a curling wave
+		second = NAVY,
+		tails = 2,
+		pattern = { box(0, -4.3, 9, 3.4, 0, NAVY) },
+		emblem = {
+			dot(-0.5, 0.3, 5.4, CREAM),
+			dot(0.5, 0, 4.2, color(8)),
+			dot(1.5, 1.9, 1.5, CREAM),
+			dot(0.95, 1.2, 1, CREAM),
+			dot(-3, -2.4, 2.2, CREAM),
+			dot(-1, -2.4, 2.2, CREAM),
+			dot(1, -2.4, 2.2, CREAM),
+			dot(3, -2.4, 2.2, CREAM),
+			dot(-3, -2.9, 2.2, NAVY),
+			dot(-1, -2.9, 2.2, NAVY),
+			dot(1, -2.9, 2.2, NAVY),
+			dot(3, -2.9, 2.2, NAVY),
+		},
+	},
+}
+
+local function plain(name: string, size: Vector3, cf: CFrame, c: Color3, material: Enum.Material): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Size = size
+	p.CFrame = cf
+	p.Color = c
+	p.Material = material
+	return p
+end
+
+-- Later shapes are slightly thicker, so each one shows in front of the last on both sides.
+local function draw(parent: Instance, name: string, frame: CFrame, shapes: { Shape }, scale: number, thickness: number)
+	for i, shape in shapes do
+		local depth = thickness + i * 0.03
+		local cf = frame * CFrame.new(shape.x * scale, shape.y * scale, 0) * CFrame.Angles(0, 0, math.rad(shape.turn))
+		if shape.round then
+			local p = plain(name, Vector3.new(depth, shape.w * scale, shape.w * scale), cf * CFrame.Angles(0, math.pi / 2, 0), shape.color, Enum.Material.SmoothPlastic)
+			p.Shape = Enum.PartType.Cylinder
+			p.Parent = parent
+		else
+			plain(name, Vector3.new(shape.w * scale, shape.h * scale, depth), cf, shape.color, Enum.Material.SmoothPlastic).Parent = parent
+		end
+	end
+end
+
+-- Just the emblem, for banners and signs.
+function Flags.emblem(parent: Instance, frame: CFrame, lane: number, scale: number, thickness: number)
+	draw(parent, "Emblem", frame, designs[lane].emblem, scale, thickness)
+end
+
+-- A whole flag centred on `frame`. Lane 0 is the bare grey flag of an unclaimed base.
+-- `drop` is how far down the pole it starts when it is being raised.
+function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: number, drop: number): Model
+	local model = Instance.new("Model")
+	model.Name = "Flag"
+	local design: Design? = designs[lane]
+	local cloth = if design then color(lane) else Config.NEUTRAL_COLOR
+	local main = plain("Cloth", Vector3.new(9, 12, 0.25) * scale, frame, cloth, Enum.Material.Fabric)
+	main.Parent = model
+	model.PrimaryPart = main
+	if design then
+		local count = design.tails
+		local width = 9 / (count * 2 - 1)
+		for i = 0, count - 1 do
+			local x = if count == 1 then 0 else -4.5 + width / 2 + i * width * 2
+			local wide = if count == 1 then 4 else width
+			plain("Tail", Vector3.new(wide, 2.2, 0.25) * scale, frame * CFrame.new(x * scale, -7.1 * scale, 0), design.second, Enum.Material.Fabric).Parent = model
+		end
+		draw(model, "Pattern", frame, design.pattern, scale, 0.3)
+		draw(model, "Emblem", frame * CFrame.new(0, 0.3 * scale, 0), design.emblem, scale * 0.95, 0.45)
+		for _, y in { 5.9, -5.9 } do
+			plain("Trim", Vector3.new(9.3, 0.4, 1.05) * scale, frame * CFrame.new(0, y * scale, 0), GOLD, Enum.Material.Metal).Parent = model
+		end
+	end
+	model:SetAttribute("Drop", drop)
+	model:SetAttribute("RaisedAt", workspace:GetServerTimeNow())
+	model:SetAttribute("Parts", #model:GetChildren())
+	model.Parent = parent
+	return model
+end
+
+return Flags
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="7">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -323,6 +577,7 @@ function hooks.owner(base: any, previous: number)
 	for _, p in views.bases[base.id].paint do
 		p.Color = color
 	end
+	World.raise(views.bases[base.id], base.owner)
 	if base.owner == 0 then
 		return
 	end
@@ -665,7 +920,7 @@ end)
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="7">
+      <Item class="ModuleScript" referent="8">
         <Properties>
           <string name="Name">Saves</string>
           <string name="Source"><![CDATA[--!strict
@@ -713,7 +968,7 @@ return Saves
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="8">
+      <Item class="ModuleScript" referent="9">
         <Properties>
           <string name="Name">Sim</string>
           <string name="Source"><![CDATA[--!strict
@@ -1730,12 +1985,13 @@ end
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="10">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[--!strict
 -- Builds the whole map out of parts when the server starts.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+local Flags = require(script.Parent.Flags) :: any
 
 local World = {}
 
@@ -2063,14 +2319,11 @@ local function dummy(parent: Instance, cf: CFrame)
 end
 
 -- A hanging cloth banner on a wall or pole, facing -Z.
-local function banner(parent: Instance, cf: CFrame, width: number, height: number, color: Color3)
+local function banner(parent: Instance, cf: CFrame, width: number, height: number, color: Color3, lane: number)
 	deco(parent, "BannerRod", Vector3.new(width + 1, 0.35, 0.35), cf * CFrame.new(0, height / 2, 0), DARK_WOOD, M.Wood)
 	deco(parent, "Banner", Vector3.new(width, height, 0.15), cf, color, M.Fabric)
 	deco(parent, "BannerTrim", Vector3.new(width, 0.5, 0.2), cf * CFrame.new(0, -height / 2 + 0.6, 0), GOLD, M.Fabric)
-	for i = 0, 1 do -- a gold four-pointed throwing star
-		deco(parent, "EmblemStar", Vector3.new(width * 0.34, width * 0.34, 0.35), cf * CFrame.Angles(0, 0, i * math.pi / 4), GOLD, M.Metal)
-	end
-	deco(parent, "EmblemHole", Vector3.new(width * 0.12, width * 0.12, 0.45), cf, color)
+	Flags.emblem(parent, cf, lane, width / 8.4, 0.3)
 end
 
 local function bonsai(parent: Instance, cf: CFrame, leaves: Color3)
@@ -2267,6 +2520,27 @@ local function wall(parent: Instance, frame: CFrame, length: number, color: Colo
 	end
 end
 
+-- A pole with an arm for a flag to hang from. Returns where the flag goes, for World.raise.
+local function flagPole(parent: Instance, frame: CFrame, height: number, scale: number): any
+	column(parent, "FlagStep", 5 * scale, 0.9, frame * CFrame.new(0, World.GROUND, 0), DARK_STONE, M.Slate)
+	column(parent, "FlagPole", 0.8 * scale, height, frame, DARK_WOOD, M.Wood)
+	ball(parent, "FlagTop", 1.5 * scale, frame * Vector3.new(0, height + 0.4, 0), GOLD, M.Metal)
+	deco(parent, "FlagArm", Vector3.new(10, 0.4, 0.4) * scale, frame * CFrame.new(5 * scale, height - 1, 0), DARK_WOOD, M.Wood)
+	local top = height - 1.4 - 6 * scale
+	return { frame = frame * CFrame.new(5.2 * scale, top, 0), scale = scale, drop = top - 8.5 * scale - 0.6 }
+end
+
+-- Takes down whatever a base is flying and raises the new owner's flag. 0 is unclaimed.
+function World.raise(view: any, lane: number)
+	for _, old in view.flying or {} do
+		old:Destroy()
+	end
+	view.flying = {}
+	for i, spot in view.flags do
+		view.flying[i] = Flags.build(view.model, spot.frame, lane, spot.scale, spot.drop)
+	end
+end
+
 local function buildCity(map: Instance, lane: number): any
 	local model = Instance.new("Model")
 	model.Name = "City" .. lane
@@ -2297,7 +2571,7 @@ local function buildCity(map: Instance, lane: number): any
 		wall(model, frame * CFrame.new(side * 31.5, 0, -44) * sideways, 27, color)
 		wall(model, frame * CFrame.new(side * 35, 0, 52) * sideways, 22, color)
 		for i = -1, 1 do
-			banner(model, frame * CFrame.new(side * 44.2, 5.4, 4 + i * 24) * CFrame.Angles(0, side * math.pi / 2, 0), 3.4, 5.4, color)
+			banner(model, frame * CFrame.new(side * 44.2, 5.4, 4 + i * 24) * CFrame.Angles(0, side * math.pi / 2, 0), 4.2, 5.6, color, lane)
 		end
 		bonsai(model, frame * CFrame.new(side * 39, ground, -37), if side == 1 then PINKS[2] else GREENS[2])
 		bonsai(model, frame * CFrame.new(side * 39, ground, 46), if side == 1 then GREENS[2] else PINKS[2])
@@ -2315,6 +2589,10 @@ local function buildCity(map: Instance, lane: number): any
 	barrel(model, frame * CFrame.new(38.6, ground, -21))
 	barrel(model, frame * CFrame.new(41.2, ground, -22.4))
 	torii(model, frame * CFrame.new(0, 0, -44), 30, color)
+	for _, side in { -1, 1 } do -- the city's own flag either side of the gate
+		local spot = flagPole(model, frame * CFrame.new(side * 23, 0, -38) * (if side == -1 then CFrame.Angles(0, math.pi, 0) else CFrame.identity), 32, 1.2)
+		Flags.build(model, spot.frame, lane, spot.scale, 0)
+	end
 	pagoda(model, frame * CFrame.new(0, 0, 72), color, 3, 30)
 
 	local spawn = Instance.new("SpawnLocation")
@@ -2365,6 +2643,7 @@ local function buildBase(map: Instance, base: any): any
 	floorPattern(model, base, if main then 16 else 8)
 
 	local paint: { BasePart } = { ring }
+	local flags: { any } = {} -- where this base flies its owner's flag
 	if main then
 		disc(model, "InnerRing", 15, World.GROUND + 0.12, 0, 0, GOLD, M.Metal)
 		table.insert(paint, disc(model, "Heart", 13, World.GROUND + 0.22, 0, 0, Config.NEUTRAL_COLOR, M.Slate))
@@ -2385,6 +2664,11 @@ local function buildBase(map: Instance, base: any): any
 			ball(crown, "BandGem", 1.5, turn * CFrame.Angles(0, 0.39, 0) * Vector3.new(0, 32, 7.5), Config.CityColors[i], M.Neon)
 		end
 		crown.Parent = model
+		for i = 0, 3 do -- four great flags, between the roads
+			local angle = (i + 0.75) * math.pi / 2
+			local spot = Vector3.new(math.cos(angle) * 45, 0, math.sin(angle) * 45)
+			table.insert(flags, flagPole(model, CFrame.lookAt(spot, spot * 2), 40, 1.5))
+		end
 		for i = 0, 7 do -- carved pillars with fire, between the eight roads
 			local angle = (i + 0.5) * math.pi / 4
 			brazier(model, math.cos(angle) * 54, math.sin(angle) * 54, 9)
@@ -2396,16 +2680,7 @@ local function buildBase(map: Instance, base: any): any
 		end
 	else
 		local home = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
-		column(model, "FlagStep", 5, 0.9, home * CFrame.new(0, World.GROUND, 0), DARK_STONE, M.Slate)
-		column(model, "FlagPole", 0.8, 24, home, DARK_WOOD, M.Wood)
-		ball(model, "FlagTop", 1.5, home * Vector3.new(0, 24.4, 0), GOLD, M.Metal)
-		deco(model, "FlagArm", Vector3.new(10, 0.4, 0.4), home * CFrame.new(5, 23, 0), DARK_WOOD, M.Wood)
-		table.insert(paint, deco(model, "Flag", Vector3.new(9, 12, 0.3), home * CFrame.new(5, 16.8, 0), Config.NEUTRAL_COLOR, M.Fabric))
-		deco(model, "FlagTrim", Vector3.new(9, 0.8, 0.4), home * CFrame.new(5, 11.2, 0), GOLD, M.Fabric)
-		for i = 0, 1 do -- a gold throwing star
-			deco(model, "FlagStar", Vector3.new(3.4, 3.4, 0.5), home * CFrame.new(5, 17.2, 0) * CFrame.Angles(0, 0, i * math.pi / 4), GOLD, M.Metal)
-		end
-		deco(model, "FlagStarHole", Vector3.new(1.1, 1.1, 0.6), home * CFrame.new(5, 17.2, 0), DARK_WOOD)
+		table.insert(flags, flagPole(model, home, 26, 1))
 		if base.kind == "bonus" then -- a pillar of light you can see from any city
 			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, M.Neon)
 			beacon.Shape = Enum.PartType.Cylinder
@@ -2436,7 +2711,7 @@ local function buildBase(map: Instance, base: any): any
 	end
 	local label, bar, fill = sign(model, base.x, if main then 54 else 32, base.z, if main then 56 else 34, 900)
 	model.Parent = map
-	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {} }
+	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {}, flags = flags }
 end
 
 function World.bonus(base: any): any
@@ -2643,21 +2918,21 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="10">
+  <Item class="StarterPlayer" referent="11">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">220</float>
       <float name="CharacterWalkSpeed">32</float>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="11">
+    <Item class="StarterPlayerScripts" referent="12">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="12">
+      <Item class="Folder" referent="13">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -2791,7 +3066,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Detail</string>
             <string name="Source"><![CDATA[--!strict
@@ -2807,7 +3082,7 @@ for _, name in {
 	"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
 	"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
-	"Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "EmblemHole", "FlagStarHole", "Lotus",
+	"Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
 } do
 	tiny[name] = true
 end
@@ -2878,7 +3153,7 @@ return Detail
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
@@ -3325,7 +3600,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="16">
+        <Item class="LocalScript" referent="17">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -3402,6 +3677,49 @@ shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
 	Audio.at("arrow", from)
 	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
 end)
+
+---------------------------------------------------------------- raising flags
+
+local RAISE_TIME = 3
+type Raising = { model: Model, top: CFrame, drop: number, start: number }
+local raising: { Raising } = {}
+
+local function onFlag(thing: Instance)
+	if thing.Name ~= "Flag" or not thing:IsA("Model") then
+		return
+	end
+	local drop = (thing:GetAttribute("Drop") or 0) :: number
+	local start = (thing:GetAttribute("RaisedAt") or 0) :: number
+	if drop <= 0 or workspace:GetServerTimeNow() - start > RAISE_TIME then
+		return -- went up before we got here
+	end
+	-- Wait for every piece to arrive, so none gets left at the top.
+	local count = (thing:GetAttribute("Parts") or 0) :: number
+	while #thing:GetChildren() < count and thing.Parent do
+		task.wait()
+	end
+	if thing.Parent then
+		table.insert(raising, { model = thing, top = thing:GetPivot(), drop = drop, start = start })
+	end
+end
+
+local function raiseFlags()
+	local now = workspace:GetServerTimeNow()
+	for i = #raising, 1, -1 do
+		local flag = raising[i]
+		local t = math.clamp((now - flag.start) / RAISE_TIME, 0, 1)
+		local left = (1 - t) ^ 2
+		flag.model:PivotTo(CFrame.new(0, -flag.drop * left, 0) * flag.top)
+		if t >= 1 or not flag.model.Parent then
+			table.remove(raising, i)
+		end
+	end
+end
+
+map.DescendantAdded:Connect(onFlag)
+for _, thing in map:GetDescendants() do
+	task.spawn(onFlag, thing)
+end
 
 ---------------------------------------------------------------- drawing ninjas
 
@@ -3601,6 +3919,7 @@ RunService.RenderStepped:Connect(function(dt)
 		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
 	end
 	Audio.update(dt, battling)
+	raiseFlags()
 	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 end)
 
@@ -3672,7 +3991,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
@@ -3890,13 +4209,13 @@ return NinjaModel
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="18">
+  <Item class="Workspace" referent="19">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="19">
+    <Item class="Terrain" referent="20">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

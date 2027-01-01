@@ -1,6 +1,7 @@
 --!strict
 -- Builds the whole map out of parts when the server starts.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+local Flags = require(script.Parent.Flags) :: any
 
 local World = {}
 
@@ -328,14 +329,11 @@ local function dummy(parent: Instance, cf: CFrame)
 end
 
 -- A hanging cloth banner on a wall or pole, facing -Z.
-local function banner(parent: Instance, cf: CFrame, width: number, height: number, color: Color3)
+local function banner(parent: Instance, cf: CFrame, width: number, height: number, color: Color3, lane: number)
 	deco(parent, "BannerRod", Vector3.new(width + 1, 0.35, 0.35), cf * CFrame.new(0, height / 2, 0), DARK_WOOD, M.Wood)
 	deco(parent, "Banner", Vector3.new(width, height, 0.15), cf, color, M.Fabric)
 	deco(parent, "BannerTrim", Vector3.new(width, 0.5, 0.2), cf * CFrame.new(0, -height / 2 + 0.6, 0), GOLD, M.Fabric)
-	for i = 0, 1 do -- a gold four-pointed throwing star
-		deco(parent, "EmblemStar", Vector3.new(width * 0.34, width * 0.34, 0.35), cf * CFrame.Angles(0, 0, i * math.pi / 4), GOLD, M.Metal)
-	end
-	deco(parent, "EmblemHole", Vector3.new(width * 0.12, width * 0.12, 0.45), cf, color)
+	Flags.emblem(parent, cf, lane, width / 8.4, 0.3)
 end
 
 local function bonsai(parent: Instance, cf: CFrame, leaves: Color3)
@@ -532,6 +530,27 @@ local function wall(parent: Instance, frame: CFrame, length: number, color: Colo
 	end
 end
 
+-- A pole with an arm for a flag to hang from. Returns where the flag goes, for World.raise.
+local function flagPole(parent: Instance, frame: CFrame, height: number, scale: number): any
+	column(parent, "FlagStep", 5 * scale, 0.9, frame * CFrame.new(0, World.GROUND, 0), DARK_STONE, M.Slate)
+	column(parent, "FlagPole", 0.8 * scale, height, frame, DARK_WOOD, M.Wood)
+	ball(parent, "FlagTop", 1.5 * scale, frame * Vector3.new(0, height + 0.4, 0), GOLD, M.Metal)
+	deco(parent, "FlagArm", Vector3.new(10, 0.4, 0.4) * scale, frame * CFrame.new(5 * scale, height - 1, 0), DARK_WOOD, M.Wood)
+	local top = height - 1.4 - 6 * scale
+	return { frame = frame * CFrame.new(5.2 * scale, top, 0), scale = scale, drop = top - 8.5 * scale - 0.6 }
+end
+
+-- Takes down whatever a base is flying and raises the new owner's flag. 0 is unclaimed.
+function World.raise(view: any, lane: number)
+	for _, old in view.flying or {} do
+		old:Destroy()
+	end
+	view.flying = {}
+	for i, spot in view.flags do
+		view.flying[i] = Flags.build(view.model, spot.frame, lane, spot.scale, spot.drop)
+	end
+end
+
 local function buildCity(map: Instance, lane: number): any
 	local model = Instance.new("Model")
 	model.Name = "City" .. lane
@@ -562,7 +581,7 @@ local function buildCity(map: Instance, lane: number): any
 		wall(model, frame * CFrame.new(side * 31.5, 0, -44) * sideways, 27, color)
 		wall(model, frame * CFrame.new(side * 35, 0, 52) * sideways, 22, color)
 		for i = -1, 1 do
-			banner(model, frame * CFrame.new(side * 44.2, 5.4, 4 + i * 24) * CFrame.Angles(0, side * math.pi / 2, 0), 3.4, 5.4, color)
+			banner(model, frame * CFrame.new(side * 44.2, 5.4, 4 + i * 24) * CFrame.Angles(0, side * math.pi / 2, 0), 4.2, 5.6, color, lane)
 		end
 		bonsai(model, frame * CFrame.new(side * 39, ground, -37), if side == 1 then PINKS[2] else GREENS[2])
 		bonsai(model, frame * CFrame.new(side * 39, ground, 46), if side == 1 then GREENS[2] else PINKS[2])
@@ -580,6 +599,10 @@ local function buildCity(map: Instance, lane: number): any
 	barrel(model, frame * CFrame.new(38.6, ground, -21))
 	barrel(model, frame * CFrame.new(41.2, ground, -22.4))
 	torii(model, frame * CFrame.new(0, 0, -44), 30, color)
+	for _, side in { -1, 1 } do -- the city's own flag either side of the gate
+		local spot = flagPole(model, frame * CFrame.new(side * 23, 0, -38) * (if side == -1 then CFrame.Angles(0, math.pi, 0) else CFrame.identity), 32, 1.2)
+		Flags.build(model, spot.frame, lane, spot.scale, 0)
+	end
 	pagoda(model, frame * CFrame.new(0, 0, 72), color, 3, 30)
 
 	local spawn = Instance.new("SpawnLocation")
@@ -630,6 +653,7 @@ local function buildBase(map: Instance, base: any): any
 	floorPattern(model, base, if main then 16 else 8)
 
 	local paint: { BasePart } = { ring }
+	local flags: { any } = {} -- where this base flies its owner's flag
 	if main then
 		disc(model, "InnerRing", 15, World.GROUND + 0.12, 0, 0, GOLD, M.Metal)
 		table.insert(paint, disc(model, "Heart", 13, World.GROUND + 0.22, 0, 0, Config.NEUTRAL_COLOR, M.Slate))
@@ -650,6 +674,11 @@ local function buildBase(map: Instance, base: any): any
 			ball(crown, "BandGem", 1.5, turn * CFrame.Angles(0, 0.39, 0) * Vector3.new(0, 32, 7.5), Config.CityColors[i], M.Neon)
 		end
 		crown.Parent = model
+		for i = 0, 3 do -- four great flags, between the roads
+			local angle = (i + 0.75) * math.pi / 2
+			local spot = Vector3.new(math.cos(angle) * 45, 0, math.sin(angle) * 45)
+			table.insert(flags, flagPole(model, CFrame.lookAt(spot, spot * 2), 40, 1.5))
+		end
 		for i = 0, 7 do -- carved pillars with fire, between the eight roads
 			local angle = (i + 0.5) * math.pi / 4
 			brazier(model, math.cos(angle) * 54, math.sin(angle) * 54, 9)
@@ -661,16 +690,7 @@ local function buildBase(map: Instance, base: any): any
 		end
 	else
 		local home = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
-		column(model, "FlagStep", 5, 0.9, home * CFrame.new(0, World.GROUND, 0), DARK_STONE, M.Slate)
-		column(model, "FlagPole", 0.8, 24, home, DARK_WOOD, M.Wood)
-		ball(model, "FlagTop", 1.5, home * Vector3.new(0, 24.4, 0), GOLD, M.Metal)
-		deco(model, "FlagArm", Vector3.new(10, 0.4, 0.4), home * CFrame.new(5, 23, 0), DARK_WOOD, M.Wood)
-		table.insert(paint, deco(model, "Flag", Vector3.new(9, 12, 0.3), home * CFrame.new(5, 16.8, 0), Config.NEUTRAL_COLOR, M.Fabric))
-		deco(model, "FlagTrim", Vector3.new(9, 0.8, 0.4), home * CFrame.new(5, 11.2, 0), GOLD, M.Fabric)
-		for i = 0, 1 do -- a gold throwing star
-			deco(model, "FlagStar", Vector3.new(3.4, 3.4, 0.5), home * CFrame.new(5, 17.2, 0) * CFrame.Angles(0, 0, i * math.pi / 4), GOLD, M.Metal)
-		end
-		deco(model, "FlagStarHole", Vector3.new(1.1, 1.1, 0.6), home * CFrame.new(5, 17.2, 0), DARK_WOOD)
+		table.insert(flags, flagPole(model, home, 26, 1))
 		if base.kind == "bonus" then -- a pillar of light you can see from any city
 			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, M.Neon)
 			beacon.Shape = Enum.PartType.Cylinder
@@ -701,7 +721,7 @@ local function buildBase(map: Instance, base: any): any
 	end
 	local label, bar, fill = sign(model, base.x, if main then 54 else 32, base.z, if main then 56 else 34, 900)
 	model.Parent = map
-	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {} }
+	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {}, flags = flags }
 end
 
 function World.bonus(base: any): any
