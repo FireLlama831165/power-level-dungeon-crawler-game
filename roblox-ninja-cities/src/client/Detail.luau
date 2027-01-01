@@ -66,13 +66,18 @@ function Detail.set(map: Instance, on: boolean)
 		return
 	end
 	for part, parent in stored do
-		if parent:IsDescendantOf(map) then -- skip towers that have been rebuilt since
-			part.Parent = parent
-		end
+		-- Towers may have been torn down since; one that can't go back mustn't stop the rest.
+		pcall(function()
+			if parent:IsDescendantOf(map) then
+				part.Parent = parent
+			end
+		end)
 	end
 	table.clear(stored)
 	for part, material in materials do
-		part.Material = material
+		pcall(function()
+			part.Material = material
+		end)
 	end
 	table.clear(materials)
 	swapGrass(Enum.Material.LeafyGrass, Enum.Material.Grass)
