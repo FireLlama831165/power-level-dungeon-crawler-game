@@ -53,6 +53,10 @@ Config.MARCH_SPEED = 24
 Config.CROWN_CHECK = 5 -- seconds between checks
 Config.CROWN_NEWS = 60 -- least seconds between announcements about it
 
+-- The leaderboards. Power is a player's strongest single ninja, the same as for the crown.
+Config.RANK_SIZE = 50 -- places on the board of all players, 100 at most
+Config.RANK_EVERY = 60 -- seconds between updates of it
+
 -- Money
 Config.START_COINS = 50
 Config.CITY_INCOME = 5 -- per second, before multipliers
@@ -196,6 +200,10 @@ function Config.upgradeCost(key: string, owned: number): number?
 end
 
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
+function Config.playerName(display: string, username: string): string
+	return if display == username then username else display .. " (@" .. username .. ")"
+end
+
 function Config.short(n: number): string
 	local tier = 1
 	while n >= 1000 and tier < #SUFFIXES do
@@ -538,6 +546,7 @@ return Flags
 -- Runs the match: seats players in cities, steps the simulation and shows the result in the world.
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -545,6 +554,7 @@ local Config = require(ReplicatedStorage.Shared.Config) :: any
 local newSim = require(script.Parent.Sim) :: any
 local World = require(script.Parent.World) :: any
 local Saves = require(script.Parent.Saves) :: any
+local Ranks = require(script.Parent.Ranks) :: any
 
 local TICK = 0.1
 local AUTOSAVE = 120
@@ -562,6 +572,9 @@ notice.Parent = remotes
 local shot = Instance.new("UnreliableRemoteEvent")
 shot.Name = "Shot"
 shot.Parent = remotes
+local ranking = Instance.new("StringValue") -- the top players of all servers, as JSON; "off" if it can't be reached
+ranking.Name = "Ranking"
+ranking.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 local ninjaFolder = Instance.new("Folder")
@@ -802,6 +815,7 @@ local homeReady: { [Player]: number } = {} -- when each player can next use the 
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
+	workspace:SetAttribute("Crowned", sim.crowned)
 	workspace:SetAttribute("EventSeconds", math.max(0, math.ceil((if eventOn then sim.eventEnds else sim.nextEvent) - sim.now)))
 	for lane, city in sim.cities do
 		local player = seats[lane]
@@ -813,6 +827,9 @@ local function showPlayers()
 			player:SetAttribute("Speed", city.speed)
 			player:SetAttribute("StartLevel", city.startLevel)
 			player:SetAttribute("Field", sim.fieldCount(lane))
+			local power = math.floor(sim.power(lane))
+			player:SetAttribute("Power", power)
+			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("HomeWait", math.max(0, math.ceil((homeReady[player] or 0) - sim.now)))
@@ -827,7 +844,7 @@ local function showPlayers()
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
 				stats.Coins.Value = Config.short(city.coins)
-				stats.Power.Value = Config.short(sim.power(lane))
+				stats.Power.Value = Config.short(power)
 				stats.Bases.Value = owned
 				stats["King Time"].Value = math.floor(city.throneTime)
 			end
@@ -910,6 +927,7 @@ local function onLeave(player: Player)
 		sim.leave(lane)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
+			task.spawn(Ranks.submit, player.UserId, data.record)
 			Saves.save(player.UserId, data)
 		end
 	end
@@ -932,6 +950,11 @@ local function saveEveryone()
 				Saves.save(player.UserId, sim.save(lane))
 				waiting -= 1
 			end)
+			waiting += 1
+			task.spawn(function()
+				Ranks.submit(player.UserId, sim.cities[lane].record)
+				waiting -= 1
+			end)
 		end
 	end
 	while waiting > 0 do
@@ -946,6 +969,25 @@ task.spawn(function()
 	end
 end)
 game:BindToClose(saveEveryone)
+
+-- The leaderboard of all players: send in new records, then fetch the top again.
+task.spawn(function()
+	while true do
+		for lane = 1, Config.MAX_PLAYERS do
+			local player = seats[lane]
+			if player and canSave[player] and sim.cities[lane] then
+				Ranks.submit(player.UserId, sim.cities[lane].record)
+			end
+		end
+		local top = Ranks.top()
+		if top then
+			ranking.Value = HttpService:JSONEncode(top)
+		elseif ranking.Value == "" then -- otherwise keep showing the last one that worked
+			ranking.Value = "off"
+		end
+		task.wait(Config.RANK_EVERY)
+	end
+end)
 
 ---------------------------------------------------------------- requests from players
 
@@ -1053,6 +1095,90 @@ end)
       </Item>
       <Item class="ModuleScript" referent="8">
         <Properties>
+          <string name="Name">Ranks</string>
+          <string name="Source"><![CDATA[--!strict
+-- The leaderboard of every player on every server: the strongest single ninja each has ever had.
+local DataStoreService = game:GetService("DataStoreService")
+local UserService = game:GetService("UserService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config) :: any
+
+local Ranks = {}
+
+local store: any = nil
+pcall(function()
+	store = DataStoreService:GetOrderedDataStore("NinjaCities_Power_v1")
+end)
+
+local sent: { [number]: number } = {} -- what this server last saved for each player
+local names: { [number]: string } = {}
+
+-- Saves a player's record, if it is new. A saved record can only go up.
+function Ranks.submit(userId: number, record: number)
+	local power = math.floor(record)
+	if not store or userId <= 0 or power <= (sent[userId] or 0) then
+		return
+	end
+	local ok, problem = pcall(function()
+		store:UpdateAsync("player_" .. userId, function(old: number?): number?
+			return if old and old >= power then nil else power -- nil leaves it as it is
+		end)
+	end)
+	if ok then
+		sent[userId] = power
+	else
+		warn("Could not save the ranking of player " .. userId .. ": " .. tostring(problem))
+	end
+end
+
+local function learnNames(ids: { number })
+	local unknown: { number } = {}
+	for _, id in ids do
+		if not names[id] then
+			table.insert(unknown, id)
+		end
+	end
+	if #unknown == 0 then
+		return
+	end
+	pcall(function()
+		for _, info in UserService:GetUserInfosByUserIdsAsync(unknown) do
+			names[info.Id] = Config.playerName(info.DisplayName, info.Username)
+		end
+	end)
+end
+
+-- The best players of all, strongest first, or nil if Roblox could not be reached.
+function Ranks.top(): { any }?
+	local ok, page = pcall(function()
+		return store:GetSortedAsync(false, Config.RANK_SIZE):GetCurrentPage()
+	end)
+	if not ok then
+		return nil
+	end
+	local ids: { number } = {}
+	local list: { any } = {}
+	for _, entry in page do
+		local id = tonumber(string.match(entry.key, "%d+"))
+		if id then
+			table.insert(ids, id)
+			table.insert(list, { id = id, power = entry.value })
+		end
+	end
+	learnNames(ids)
+	for _, row in list do
+		row.name = names[row.id] or "Unknown ninja"
+	end
+	return list
+end
+
+return Ranks
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="9">
+        <Properties>
           <string name="Name">Saves</string>
           <string name="Source"><![CDATA[--!strict
 -- Loads and saves each player. If a load fails, that player is not saved either, so a
@@ -1099,7 +1225,7 @@ return Saves
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="10">
         <Properties>
           <string name="Name">Sim</string>
           <string name="Source"><![CDATA[--!strict
@@ -1150,6 +1276,7 @@ export type City = {
 	shieldUntil: number,
 	throneTime: number,
 	best: number,
+	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
 	boosts: { [string]: number }, -- seconds left
@@ -1201,6 +1328,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return if boosted(unit.owner, "war") then damage * Config.WAR_BOOST else damage
 	end
 
+	-- How strong one ninja is, for the crown and the leaderboards. A level 1 ninja is 10.
+	local function ninjaPower(level: number, kind: string?): number
+		local fighter = if kind then Config.Fighters[kind] else nil
+		return 10 * Config.POWER_GROWTH ^ (level - 1) * (if fighter then math.sqrt(fighter.hp * fighter.damage) else 1)
+	end
+
+	-- Remembers the strongest ninja a player has ever had.
+	local function noteRecord(unit: Unit)
+		local city = Sim.cities[unit.owner]
+		if city then
+			city.record = math.max(city.record, ninjaPower(unit.level, unit.kind))
+		end
+	end
+
 	local function newUnit(owner: number, level: number, x: number, z: number, kind: string?): Unit
 		nextId += 1
 		local hp = maxHealth(level, kind)
@@ -1221,6 +1362,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			fighting = false,
 		}
 		Sim.units[unit.id] = unit
+		noteRecord(unit)
 		return unit
 	end
 
@@ -1444,6 +1586,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		unit.hp = unit.maxHp
 		local city = Sim.cities[unit.owner]
 		city.best = math.max(city.best, level)
+		noteRecord(unit)
 	end
 
 	local function putOnPad(city: City, unit: Unit, pad: number)
@@ -1489,6 +1632,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
+			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
 			boosts = data.boosts or {},
@@ -1552,6 +1696,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			startLevel = city.startLevel,
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
+			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
 			boosts = table.clone(city.boosts),
@@ -1581,14 +1726,12 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
 	end
 
-	-- The strength of a player's single strongest ninja, at home or in the field. A level 1 ninja is 10.
+	-- The strength of a player's single strongest ninja, at home or in the field.
 	function Sim.power(lane: number): number
 		local best = 0
 		for _, unit in Sim.units do
 			if unit.owner == lane then
-				local fighter = if unit.kind then Config.Fighters[unit.kind] else nil
-				local bonus = if fighter then math.sqrt(fighter.hp * fighter.damage) else 1
-				best = math.max(best, 10 * Config.POWER_GROWTH ^ (unit.level - 1) * bonus)
+				best = math.max(best, ninjaPower(unit.level, unit.kind))
 			end
 		end
 		return best
@@ -2148,7 +2291,7 @@ end
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[--!strict
@@ -3354,21 +3497,21 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="11">
+  <Item class="StarterPlayer" referent="12">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">220</float>
       <float name="CharacterWalkSpeed">32</float>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="12">
+    <Item class="StarterPlayerScripts" referent="13">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="13">
+      <Item class="Folder" referent="14">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -3516,7 +3659,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Detail</string>
             <string name="Source"><![CDATA[--!strict
@@ -3611,7 +3754,7 @@ return Detail
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
@@ -3691,7 +3834,11 @@ end
 
 -- onAction(name, ...) is called whenever the player presses something.
 function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> (), onLowDetail: (boolean) -> ()): any
-	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
+	local gui = make("ScreenGui", nil, {
+		Name = "NinjaHud",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- so what is inside a raised panel stays on top of it
+	})
 	local scales: { UIScale } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
 		local frame = make("Frame", gui, {
@@ -3723,6 +3870,129 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	home.Activated:Connect(function()
 		onAction("home")
 	end)
+
+	-- The leaderboards, opened from a button just right of the money
+	local ranksHolder = panel("Ranks", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 8), 116, 62)
+	local openRanks = button(ranksHolder, "OpenRanks", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(214, 150, 40), "RANKS", 21)
+	local board = panel("Leaderboard", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	board.Visible = false
+	board.ZIndex = 6
+	text(board, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Most Powerful Ninjas"
+	local boardTabs: { [string]: TextButton } = {
+		server = button(board, "ThisServer", UDim2.fromOffset(14, 50), UDim2.fromOffset(232, 36), OFF, "This Server", 17),
+		global = button(board, "AllPlayers", UDim2.fromOffset(254, 50), UDim2.fromOffset(232, 36), OFF, "All Players", 17),
+	}
+	local boardHint = text(board, "Hint", UDim2.fromOffset(10, 90), UDim2.new(1, -20, 0, 20), 13, SOFT)
+	local boardRows = make("ScrollingFrame", board, {
+		Name = "Rows",
+		Position = UDim2.fromOffset(14, 114),
+		Size = UDim2.new(1, -28, 0, 312),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		ScrollBarImageColor3 = SOFT,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		CanvasSize = UDim2.new(),
+	})
+	local boardEmpty = text(board, "Empty", UDim2.fromOffset(40, 200), UDim2.new(1, -80, 0, 80), 17, SOFT)
+	local boardMine = text(board, "Mine", UDim2.fromOffset(10, 434), UDim2.new(1, -20, 0, 30), 18, GOLD, true)
+	local closeBoard = button(board, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeBoard.Activated:Connect(function()
+		board.Visible = false
+	end)
+	local boardTab = "server"
+	local ranksState: any = nil
+	local drawBoard: () -> ()
+	for key, tab in boardTabs do
+		tab.Activated:Connect(function()
+			boardTab = key
+			boardRows.CanvasPosition = Vector2.zero
+			drawBoard()
+		end)
+	end
+
+	type Row = { frame: Frame, place: TextLabel, name: TextLabel, power: TextLabel, city: Frame }
+	local rows: { Row } = {}
+	local function rowFor(i: number): Row
+		if not rows[i] then
+			local frame = make("Frame", boardRows, {
+				Name = "Row" .. i,
+				Position = UDim2.fromOffset(0, (i - 1) * 39),
+				Size = UDim2.new(1, -12, 0, 35),
+				BorderSizePixel = 0,
+			})
+			round(frame, 8)
+			local city = make("Frame", frame, { Name = "City", Position = UDim2.fromOffset(56, 7), Size = UDim2.fromOffset(8, 21), BorderSizePixel = 0 })
+			local name = text(frame, "Name", UDim2.fromOffset(74, 0), UDim2.new(1, -184, 1, 0), 16, WHITE)
+			name.TextXAlignment = Enum.TextXAlignment.Left
+			name.TextWrapped = false
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			rows[i] = {
+				frame = frame,
+				city = city,
+				name = name,
+				place = text(frame, "Place", UDim2.fromOffset(4, 0), UDim2.new(0, 48, 1, 0), 19, WHITE, true),
+				power = text(frame, "Power", UDim2.new(1, -108, 0, 0), UDim2.new(0, 100, 1, 0), 18, GOLD, true),
+			}
+		end
+		return rows[i]
+	end
+
+	local MEDALS = { GOLD, Color3.fromRGB(214, 220, 232), Color3.fromRGB(222, 150, 96) }
+	function drawBoard()
+		local state = ranksState
+		if not state then
+			return
+		end
+		local isServer = boardTab == "server"
+		for key, tab in boardTabs do
+			tab.BackgroundColor3 = if key == boardTab then GREEN else OFF
+		end
+		local list = if isServer then state.server else state.global or {}
+		local mine: number? = nil
+		for i, entry in list do
+			local r = rowFor(i)
+			local isMe = entry.id == state.me
+			if isMe then
+				mine = i
+			end
+			r.frame.Visible = true
+			r.frame.BackgroundColor3 = if isMe then STALL else INK
+			r.place.Text = "#" .. i
+			r.place.TextColor3 = MEDALS[i] or WHITE
+			r.name.Text = entry.name
+			r.power.Text = Config.short(entry.power)
+			r.city.Visible = entry.lane ~= nil
+			r.city.BackgroundColor3 = Config.CityColors[entry.lane] or Config.NEUTRAL_COLOR
+		end
+		for i = #list + 1, #rows do
+			rows[i].frame.Visible = false
+		end
+		boardRows.CanvasSize = UDim2.fromOffset(0, #list * 39)
+		boardHint.Text = if isServer
+			then "Each player's strongest ninja right now. First place wears the crown."
+			else "The strongest ninja each player has ever had, on any server"
+		boardEmpty.Visible = #list == 0
+		boardEmpty.Text = if state.off then "The rankings can't be reached right now." else "Loading the rankings..."
+		if state.global and #state.global == 0 then
+			boardEmpty.Text = "Nobody is ranked yet. Be the first!"
+		end
+		if isServer then
+			boardMine.Text = if mine then "You are #" .. mine .. " of " .. #list else ""
+		elseif mine then
+			boardMine.Text = "You are #" .. mine .. " of all players"
+		else
+			boardMine.Text = "Your best: " .. Config.short(state.record) .. (if #list >= Config.RANK_SIZE then ". Not in the top " .. Config.RANK_SIZE .. " yet" else "")
+		end
+	end
+
+	-- state: me (user id), record, server and global (strongest first; global is nil until it arrives), off
+	local setRanks = function(state: any)
+		ranksState = state
+		if board.Visible then
+			drawBoard()
+		end
+	end
 
 	-- Upgrades
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
@@ -3773,6 +4043,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 		goods[key] = b
 	end
+
+	openRanks.Activated:Connect(function()
+		board.Visible = not board.Visible
+		market.Visible = false
+		drawBoard()
+	end)
 
 	-- Merge
 	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
@@ -3932,7 +4208,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui }
+	local hud = { gui = gui, setRanks = setRanks }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -3941,6 +4217,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end
 		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
+		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
 	end
 
 	function hud.setHome(wait: number)
@@ -3988,6 +4265,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	function hud.openMarket()
+		board.Visible = false
 		market.Visible = true
 	end
 
@@ -4078,11 +4356,12 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="17">
+        <Item class="LocalScript" referent="18">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
 -- Draws the ninjas smoothly, handles picking and merging them, and keeps the screen up to date.
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -4589,7 +4868,50 @@ notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: str
 	end
 end)
 
+-- Everyone on this server, strongest ninja first. On a tie the crown's owner leads.
+local function serverRanks(): { any }
+	local list: { any } = {}
+	local crowned = workspace:GetAttribute("Crowned")
+	for _, other in Players:GetPlayers() do
+		local seat = other:GetAttribute("Lane") :: number?
+		if seat then
+			table.insert(list, {
+				id = other.UserId,
+				name = Config.playerName(other.DisplayName, other.Name),
+				lane = seat,
+				power = other:GetAttribute("Power") or 0,
+			})
+		end
+	end
+	table.sort(list, function(a: any, b: any)
+		if a.power ~= b.power then
+			return a.power > b.power
+		elseif (a.lane == crowned) ~= (b.lane == crowned) then
+			return a.lane == crowned
+		end
+		return a.lane < b.lane
+	end)
+	return list
+end
+
+local ranking = remotes:WaitForChild("Ranking") :: StringValue
+local globalRanks: { any }? = nil
+local globalText = ""
+
 while true do
+	if ranking.Value ~= globalText then
+		globalText = ranking.Value
+		if globalText ~= "off" then
+			globalRanks = HttpService:JSONDecode(globalText)
+		end
+	end
+	hud.setRanks({
+		me = player.UserId,
+		record = player:GetAttribute("Record") or 0,
+		server = serverRanks(),
+		global = globalRanks,
+		off = globalText == "off",
+	})
 	local camera = workspace.CurrentCamera
 	if camera then
 		hud.resize(camera.ViewportSize)
@@ -4635,7 +4957,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
@@ -5364,7 +5686,7 @@ return NinjaModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">Strikes</string>
             <string name="Source"><![CDATA[--!strict
@@ -5838,13 +6160,13 @@ return Strikes
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="20">
+  <Item class="Workspace" referent="21">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="21">
+    <Item class="Terrain" referent="22">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

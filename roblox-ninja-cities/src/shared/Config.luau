@@ -33,6 +33,10 @@ Config.MARCH_SPEED = 24
 Config.CROWN_CHECK = 5 -- seconds between checks
 Config.CROWN_NEWS = 60 -- least seconds between announcements about it
 
+-- The leaderboards. Power is a player's strongest single ninja, the same as for the crown.
+Config.RANK_SIZE = 50 -- places on the board of all players, 100 at most
+Config.RANK_EVERY = 60 -- seconds between updates of it
+
 -- Money
 Config.START_COINS = 50
 Config.CITY_INCOME = 5 -- per second, before multipliers
@@ -176,6 +180,10 @@ function Config.upgradeCost(key: string, owned: number): number?
 end
 
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
+function Config.playerName(display: string, username: string): string
+	return if display == username then username else display .. " (@" .. username .. ")"
+end
+
 function Config.short(n: number): string
 	local tier = 1
 	while n >= 1000 and tier < #SUFFIXES do

@@ -75,7 +75,11 @@ end
 
 -- onAction(name, ...) is called whenever the player presses something.
 function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> (), onLowDetail: (boolean) -> ()): any
-	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
+	local gui = make("ScreenGui", nil, {
+		Name = "NinjaHud",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- so what is inside a raised panel stays on top of it
+	})
 	local scales: { UIScale } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
 		local frame = make("Frame", gui, {
@@ -107,6 +111,129 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	home.Activated:Connect(function()
 		onAction("home")
 	end)
+
+	-- The leaderboards, opened from a button just right of the money
+	local ranksHolder = panel("Ranks", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 8), 116, 62)
+	local openRanks = button(ranksHolder, "OpenRanks", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(214, 150, 40), "RANKS", 21)
+	local board = panel("Leaderboard", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	board.Visible = false
+	board.ZIndex = 6
+	text(board, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Most Powerful Ninjas"
+	local boardTabs: { [string]: TextButton } = {
+		server = button(board, "ThisServer", UDim2.fromOffset(14, 50), UDim2.fromOffset(232, 36), OFF, "This Server", 17),
+		global = button(board, "AllPlayers", UDim2.fromOffset(254, 50), UDim2.fromOffset(232, 36), OFF, "All Players", 17),
+	}
+	local boardHint = text(board, "Hint", UDim2.fromOffset(10, 90), UDim2.new(1, -20, 0, 20), 13, SOFT)
+	local boardRows = make("ScrollingFrame", board, {
+		Name = "Rows",
+		Position = UDim2.fromOffset(14, 114),
+		Size = UDim2.new(1, -28, 0, 312),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		ScrollBarImageColor3 = SOFT,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		CanvasSize = UDim2.new(),
+	})
+	local boardEmpty = text(board, "Empty", UDim2.fromOffset(40, 200), UDim2.new(1, -80, 0, 80), 17, SOFT)
+	local boardMine = text(board, "Mine", UDim2.fromOffset(10, 434), UDim2.new(1, -20, 0, 30), 18, GOLD, true)
+	local closeBoard = button(board, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeBoard.Activated:Connect(function()
+		board.Visible = false
+	end)
+	local boardTab = "server"
+	local ranksState: any = nil
+	local drawBoard: () -> ()
+	for key, tab in boardTabs do
+		tab.Activated:Connect(function()
+			boardTab = key
+			boardRows.CanvasPosition = Vector2.zero
+			drawBoard()
+		end)
+	end
+
+	type Row = { frame: Frame, place: TextLabel, name: TextLabel, power: TextLabel, city: Frame }
+	local rows: { Row } = {}
+	local function rowFor(i: number): Row
+		if not rows[i] then
+			local frame = make("Frame", boardRows, {
+				Name = "Row" .. i,
+				Position = UDim2.fromOffset(0, (i - 1) * 39),
+				Size = UDim2.new(1, -12, 0, 35),
+				BorderSizePixel = 0,
+			})
+			round(frame, 8)
+			local city = make("Frame", frame, { Name = "City", Position = UDim2.fromOffset(56, 7), Size = UDim2.fromOffset(8, 21), BorderSizePixel = 0 })
+			local name = text(frame, "Name", UDim2.fromOffset(74, 0), UDim2.new(1, -184, 1, 0), 16, WHITE)
+			name.TextXAlignment = Enum.TextXAlignment.Left
+			name.TextWrapped = false
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			rows[i] = {
+				frame = frame,
+				city = city,
+				name = name,
+				place = text(frame, "Place", UDim2.fromOffset(4, 0), UDim2.new(0, 48, 1, 0), 19, WHITE, true),
+				power = text(frame, "Power", UDim2.new(1, -108, 0, 0), UDim2.new(0, 100, 1, 0), 18, GOLD, true),
+			}
+		end
+		return rows[i]
+	end
+
+	local MEDALS = { GOLD, Color3.fromRGB(214, 220, 232), Color3.fromRGB(222, 150, 96) }
+	function drawBoard()
+		local state = ranksState
+		if not state then
+			return
+		end
+		local isServer = boardTab == "server"
+		for key, tab in boardTabs do
+			tab.BackgroundColor3 = if key == boardTab then GREEN else OFF
+		end
+		local list = if isServer then state.server else state.global or {}
+		local mine: number? = nil
+		for i, entry in list do
+			local r = rowFor(i)
+			local isMe = entry.id == state.me
+			if isMe then
+				mine = i
+			end
+			r.frame.Visible = true
+			r.frame.BackgroundColor3 = if isMe then STALL else INK
+			r.place.Text = "#" .. i
+			r.place.TextColor3 = MEDALS[i] or WHITE
+			r.name.Text = entry.name
+			r.power.Text = Config.short(entry.power)
+			r.city.Visible = entry.lane ~= nil
+			r.city.BackgroundColor3 = Config.CityColors[entry.lane] or Config.NEUTRAL_COLOR
+		end
+		for i = #list + 1, #rows do
+			rows[i].frame.Visible = false
+		end
+		boardRows.CanvasSize = UDim2.fromOffset(0, #list * 39)
+		boardHint.Text = if isServer
+			then "Each player's strongest ninja right now. First place wears the crown."
+			else "The strongest ninja each player has ever had, on any server"
+		boardEmpty.Visible = #list == 0
+		boardEmpty.Text = if state.off then "The rankings can't be reached right now." else "Loading the rankings..."
+		if state.global and #state.global == 0 then
+			boardEmpty.Text = "Nobody is ranked yet. Be the first!"
+		end
+		if isServer then
+			boardMine.Text = if mine then "You are #" .. mine .. " of " .. #list else ""
+		elseif mine then
+			boardMine.Text = "You are #" .. mine .. " of all players"
+		else
+			boardMine.Text = "Your best: " .. Config.short(state.record) .. (if #list >= Config.RANK_SIZE then ". Not in the top " .. Config.RANK_SIZE .. " yet" else "")
+		end
+	end
+
+	-- state: me (user id), record, server and global (strongest first; global is nil until it arrives), off
+	local setRanks = function(state: any)
+		ranksState = state
+		if board.Visible then
+			drawBoard()
+		end
+	end
 
 	-- Upgrades
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
@@ -157,6 +284,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 		goods[key] = b
 	end
+
+	openRanks.Activated:Connect(function()
+		board.Visible = not board.Visible
+		market.Visible = false
+		drawBoard()
+	end)
 
 	-- Merge
 	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
@@ -316,7 +449,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui }
+	local hud = { gui = gui, setRanks = setRanks }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -325,6 +458,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end
 		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
+		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
 	end
 
 	function hud.setHome(wait: number)
@@ -372,6 +506,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	function hud.openMarket()
+		board.Visible = false
 		market.Visible = true
 	end
 

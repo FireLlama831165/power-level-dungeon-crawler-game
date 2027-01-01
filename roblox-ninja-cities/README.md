@@ -35,6 +35,9 @@ two bases on the way and hold the Main City in the middle.
   it on, and anyone can switch it with the button.
 - Each city has its own flag and emblem, raised over every base it captures. The
   player with the strongest single ninja has a gold crown on theirs.
+- The **Ranks** button at the top opens two leaderboards, both ranked by each player's strongest single ninja.
+  **This Server** shows everyone playing here, live. **All Players** shows the top 50 from every server, by the
+  strongest ninja each has ever had, and updates every minute. It works once the game is published, like saving.
 - Leaving gives up your bases. Coins, tokens, upgrades, boosts and your 20 best ninjas are saved.
 
 ## Sound
@@ -55,6 +58,7 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/server/Sim.luau` | The rules: merging, money, marching, fighting, capturing |
 | `src/server/World.luau` | Builds the map |
 | `src/server/Flags.luau` | The eight city flags and emblems |
+| `src/server/Ranks.luau` | The leaderboard of all players |
 | `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
 | `src/client/` | Ninja models, merging controls and the screen |
 

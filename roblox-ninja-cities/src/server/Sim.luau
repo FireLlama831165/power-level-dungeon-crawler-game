@@ -46,6 +46,7 @@ export type City = {
 	shieldUntil: number,
 	throneTime: number,
 	best: number,
+	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
 	boosts: { [string]: number }, -- seconds left
@@ -97,6 +98,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return if boosted(unit.owner, "war") then damage * Config.WAR_BOOST else damage
 	end
 
+	-- How strong one ninja is, for the crown and the leaderboards. A level 1 ninja is 10.
+	local function ninjaPower(level: number, kind: string?): number
+		local fighter = if kind then Config.Fighters[kind] else nil
+		return 10 * Config.POWER_GROWTH ^ (level - 1) * (if fighter then math.sqrt(fighter.hp * fighter.damage) else 1)
+	end
+
+	-- Remembers the strongest ninja a player has ever had.
+	local function noteRecord(unit: Unit)
+		local city = Sim.cities[unit.owner]
+		if city then
+			city.record = math.max(city.record, ninjaPower(unit.level, unit.kind))
+		end
+	end
+
 	local function newUnit(owner: number, level: number, x: number, z: number, kind: string?): Unit
 		nextId += 1
 		local hp = maxHealth(level, kind)
@@ -117,6 +132,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			fighting = false,
 		}
 		Sim.units[unit.id] = unit
+		noteRecord(unit)
 		return unit
 	end
 
@@ -340,6 +356,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		unit.hp = unit.maxHp
 		local city = Sim.cities[unit.owner]
 		city.best = math.max(city.best, level)
+		noteRecord(unit)
 	end
 
 	local function putOnPad(city: City, unit: Unit, pad: number)
@@ -385,6 +402,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
+			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
 			boosts = data.boosts or {},
@@ -448,6 +466,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			startLevel = city.startLevel,
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
+			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
 			boosts = table.clone(city.boosts),
@@ -477,14 +496,12 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
 	end
 
-	-- The strength of a player's single strongest ninja, at home or in the field. A level 1 ninja is 10.
+	-- The strength of a player's single strongest ninja, at home or in the field.
 	function Sim.power(lane: number): number
 		local best = 0
 		for _, unit in Sim.units do
 			if unit.owner == lane then
-				local fighter = if unit.kind then Config.Fighters[unit.kind] else nil
-				local bonus = if fighter then math.sqrt(fighter.hp * fighter.damage) else 1
-				best = math.max(best, 10 * Config.POWER_GROWTH ^ (unit.level - 1) * bonus)
+				best = math.max(best, ninjaPower(unit.level, unit.kind))
 			end
 		end
 		return best

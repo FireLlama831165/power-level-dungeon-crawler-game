@@ -1,5 +1,6 @@
 --!strict
 -- Draws the ninjas smoothly, handles picking and merging them, and keeps the screen up to date.
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -506,7 +507,50 @@ notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: str
 	end
 end)
 
+-- Everyone on this server, strongest ninja first. On a tie the crown's owner leads.
+local function serverRanks(): { any }
+	local list: { any } = {}
+	local crowned = workspace:GetAttribute("Crowned")
+	for _, other in Players:GetPlayers() do
+		local seat = other:GetAttribute("Lane") :: number?
+		if seat then
+			table.insert(list, {
+				id = other.UserId,
+				name = Config.playerName(other.DisplayName, other.Name),
+				lane = seat,
+				power = other:GetAttribute("Power") or 0,
+			})
+		end
+	end
+	table.sort(list, function(a: any, b: any)
+		if a.power ~= b.power then
+			return a.power > b.power
+		elseif (a.lane == crowned) ~= (b.lane == crowned) then
+			return a.lane == crowned
+		end
+		return a.lane < b.lane
+	end)
+	return list
+end
+
+local ranking = remotes:WaitForChild("Ranking") :: StringValue
+local globalRanks: { any }? = nil
+local globalText = ""
+
 while true do
+	if ranking.Value ~= globalText then
+		globalText = ranking.Value
+		if globalText ~= "off" then
+			globalRanks = HttpService:JSONDecode(globalText)
+		end
+	end
+	hud.setRanks({
+		me = player.UserId,
+		record = player:GetAttribute("Record") or 0,
+		server = serverRanks(),
+		global = globalRanks,
+		off = globalText == "off",
+	})
 	local camera = workspace.CurrentCamera
 	if camera then
 		hud.resize(camera.ViewportSize)

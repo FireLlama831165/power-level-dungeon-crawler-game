@@ -294,4 +294,27 @@ check("a fighter beats an ordinary ninja of its level", sim.power(1) > plainFive
 sim.leave(1)
 check("it moves on when the holder leaves", sim.updateCrown() == 2)
 
+-- The record behind the leaderboard of all players
+sim = fresh(1)
+give(sim, 1, 2, 6)
+run(sim, 1)
+local six = sim.power(1)
+check("a record is set by the strongest ninja", sim.cities[1].record == six and sim.save(1).record == six)
+for id in sim.units do
+	sim.units[id] = nil
+end
+sim.cities[1].pads = {}
+give(sim, 1, 1, 2)
+check("losing that ninja keeps the record", sim.power(1) < six and sim.cities[1].record == six)
+local a, b = sim.spawnOnPad(1, 6), sim.spawnOnPad(1, 6, "oni")
+sim.merge(1, b.id, a.id)
+check("merging a fighter counts its powers", sim.cities[1].record == sim.power(1) and sim.power(1) > six * 2.2)
+local kept = sim.save(1)
+sim.leave(1)
+sim.join(1, kept)
+check("the record comes back with the save", sim.cities[1].record == kept.record)
+sim.leave(1)
+sim.join(1, { best = 6 })
+check("an older save gets a record from its best level", sim.cities[1].record == six)
+
 print(passed .. " checks passed")

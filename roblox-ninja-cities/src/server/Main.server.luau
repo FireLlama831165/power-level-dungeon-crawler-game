@@ -2,6 +2,7 @@
 -- Runs the match: seats players in cities, steps the simulation and shows the result in the world.
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -9,6 +10,7 @@ local Config = require(ReplicatedStorage.Shared.Config) :: any
 local newSim = require(script.Parent.Sim) :: any
 local World = require(script.Parent.World) :: any
 local Saves = require(script.Parent.Saves) :: any
+local Ranks = require(script.Parent.Ranks) :: any
 
 local TICK = 0.1
 local AUTOSAVE = 120
@@ -26,6 +28,9 @@ notice.Parent = remotes
 local shot = Instance.new("UnreliableRemoteEvent")
 shot.Name = "Shot"
 shot.Parent = remotes
+local ranking = Instance.new("StringValue") -- the top players of all servers, as JSON; "off" if it can't be reached
+ranking.Name = "Ranking"
+ranking.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 local ninjaFolder = Instance.new("Folder")
@@ -266,6 +271,7 @@ local homeReady: { [Player]: number } = {} -- when each player can next use the 
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
+	workspace:SetAttribute("Crowned", sim.crowned)
 	workspace:SetAttribute("EventSeconds", math.max(0, math.ceil((if eventOn then sim.eventEnds else sim.nextEvent) - sim.now)))
 	for lane, city in sim.cities do
 		local player = seats[lane]
@@ -277,6 +283,9 @@ local function showPlayers()
 			player:SetAttribute("Speed", city.speed)
 			player:SetAttribute("StartLevel", city.startLevel)
 			player:SetAttribute("Field", sim.fieldCount(lane))
+			local power = math.floor(sim.power(lane))
+			player:SetAttribute("Power", power)
+			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("HomeWait", math.max(0, math.ceil((homeReady[player] or 0) - sim.now)))
@@ -291,7 +300,7 @@ local function showPlayers()
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
 				stats.Coins.Value = Config.short(city.coins)
-				stats.Power.Value = Config.short(sim.power(lane))
+				stats.Power.Value = Config.short(power)
 				stats.Bases.Value = owned
 				stats["King Time"].Value = math.floor(city.throneTime)
 			end
@@ -374,6 +383,7 @@ local function onLeave(player: Player)
 		sim.leave(lane)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
+			task.spawn(Ranks.submit, player.UserId, data.record)
 			Saves.save(player.UserId, data)
 		end
 	end
@@ -396,6 +406,11 @@ local function saveEveryone()
 				Saves.save(player.UserId, sim.save(lane))
 				waiting -= 1
 			end)
+			waiting += 1
+			task.spawn(function()
+				Ranks.submit(player.UserId, sim.cities[lane].record)
+				waiting -= 1
+			end)
 		end
 	end
 	while waiting > 0 do
@@ -410,6 +425,25 @@ task.spawn(function()
 	end
 end)
 game:BindToClose(saveEveryone)
+
+-- The leaderboard of all players: send in new records, then fetch the top again.
+task.spawn(function()
+	while true do
+		for lane = 1, Config.MAX_PLAYERS do
+			local player = seats[lane]
+			if player and canSave[player] and sim.cities[lane] then
+				Ranks.submit(player.UserId, sim.cities[lane].record)
+			end
+		end
+		local top = Ranks.top()
+		if top then
+			ranking.Value = HttpService:JSONEncode(top)
+		elseif ranking.Value == "" then -- otherwise keep showing the last one that worked
+			ranking.Value = "off"
+		end
+		task.wait(Config.RANK_EVERY)
+	end
+end)
 
 ---------------------------------------------------------------- requests from players
 
