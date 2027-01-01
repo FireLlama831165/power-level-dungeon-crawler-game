@@ -13,6 +13,7 @@ local Audio = require(script.Parent.Audio) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
+local Pictures = require(script.Parent.Pictures) :: any
 local Strikes = require(script.Parent.Strikes) :: any
 
 local player = Players.LocalPlayer
@@ -34,6 +35,7 @@ Detail.start(map)
 Detail.set(map, onPhone) -- phones start in Low Detail
 NinjaModel.low = onPhone
 Strikes.low = onPhone
+Pictures.low = onPhone
 
 local effects = Instance.new("Folder")
 effects.Name = "Effects"
@@ -462,6 +464,7 @@ end, Audio.setMusic, Audio.setEffects, function(low: boolean)
 	Detail.set(map, low)
 	NinjaModel.low = low
 	Strikes.low = low
+	Pictures.low = low
 	for root, view in views do
 		view.full = isNear(view.position, false)
 		redraw(root, view)

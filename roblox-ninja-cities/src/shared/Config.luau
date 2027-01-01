@@ -71,7 +71,7 @@ Config.CAPTURE_TIME = 5
 Config.NEW_PLAYER_SHIELD = 180 -- seconds nobody else can attack a new player's two bases
 
 -- Defenses players can build at any base they own, each up to `max` times. They fall when the base is lost.
--- `cost` is in seconds of the coins one ninja of the base's level makes, and STEP_COST raises it each time.
+-- `cost` is in seconds of the gold one ninja of the base's level makes, and STEP_COST raises it each time.
 Config.Defenses = {
 	strength = { order = 1, name = "Strengthen", cost = 90, max = math.huge }, -- raises the whole base's level
 	walls = { order = 2, name = "Stone Walls", cost = 40, max = 3 },
@@ -95,15 +95,16 @@ Config.EVENT_EVERY = 600 -- seconds from one event to the next
 Config.EVENT_LENGTH = 150
 Config.EVENT_CITIES = 4 -- every other gap in the ring, so each player has one equally close
 Config.EVENT_GUARD_BELOW = 2 -- defenders are this far below the weakest player's best ninja
-Config.PRIZE_INCOME_SECONDS = 90 -- a coin prize is worth this much of the winner's income...
+Config.PRIZE_INCOME_SECONDS = 90 -- a gold prize is worth this much of the winner's income...
 Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's income, if that is more
 Config.PRIZE_NINJAS = 3
 Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 
 Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
 
--- Shadow Tokens: earned just by playing, spent at the Black Market
-Config.TOKEN_TIME = 60 -- seconds of play for each token
+-- Players see these currencies as Gold and Shadow Shards. The code and saves call them coins and tokens.
+-- Shadow Shards: earned just by playing, spent at the Black Market
+Config.TOKEN_TIME = 60 -- seconds of play for each shard
 
 -- The Black Market is a stall in every player's home city. Its dealer comes and goes with the Bonus Cities,
 -- and players can only buy while standing at their own stall.
@@ -123,17 +124,20 @@ Config.WAR_BOOST = 1.5 -- damage
 
 -- The Robux store. Make each item on the Creator Dashboard (create.roblox.com), set its price there, and paste
 -- its ID here as storeId. An item whose ID is 0 is not on sale, and players don't see it.
+-- `price` is the Robux price to set there: about 10 for each minute of play the item saved in a simulated game, at most
+-- 500. (Auto Merge saves time only for players who forget to merge.) Roblox charges the price on the dashboard, and
+-- the store shows that one.
 -- A "pass" is kept for good. A "product" can be bought again and again.
 Config.Store = {
-	riches = { order = 1, type = "pass", name = "Double Coins", storeId = 0 },
-	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 0 },
-	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 0 },
-	coins_small = { order = 4, type = "product", name = "Coin Pouch", storeId = 0, seconds = 900 }, -- see packCoins
-	coins_large = { order = 5, type = "product", name = "Coin Chest", storeId = 0, seconds = 7200 },
-	tokens_small = { order = 6, type = "product", name = "Token Pouch", storeId = 0, tokens = 15 },
-	tokens_large = { order = 7, type = "product", name = "Token Chest", storeId = 0, tokens = 60 },
+	riches = { order = 1, type = "pass", name = "Double Gold", storeId = 0, price = 499 },
+	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 0, price = 399 },
+	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 0, price = 99 },
+	coins_small = { order = 4, type = "product", name = "Gold Pouch", storeId = 0, price = 65, seconds = 900 }, -- see packCoins
+	coins_large = { order = 5, type = "product", name = "Gold Chest", storeId = 0, price = 129, seconds = 7200 },
+	tokens_small = { order = 6, type = "product", name = "Shard Pouch", storeId = 0, price = 35, tokens = 15 },
+	tokens_large = { order = 7, type = "product", name = "Shard Chest", storeId = 0, price = 125, tokens = 60 },
 }
-Config.PACK_NINJAS = 4 -- coin packs are worth `seconds` of what this many of the buyer's best ninja would make
+Config.PACK_NINJAS = 4 -- gold packs are worth `seconds` of what this many of the buyer's best ninja would make
 Config.PASS_MONEY = 2
 Config.PASS_SPAWN = 1.5
 Config.PASS_MERGE_EVERY = 3 -- seconds
@@ -228,7 +232,7 @@ function Config.baseName(id: string): string
 	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
 end
 
--- Coins in a store pack for a player whose best ninja ever is this level. That level never falls, so neither does this.
+-- Gold in a store pack for a player whose best ninja ever is this level. That level never falls, so neither does this.
 function Config.packCoins(level: number, seconds: number): number
 	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end

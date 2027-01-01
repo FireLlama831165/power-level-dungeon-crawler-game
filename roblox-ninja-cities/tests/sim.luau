@@ -428,6 +428,11 @@ local purse = sim.cities[1].coins
 local seconds = Config.Store.coins_small.seconds
 local pouch = Config.packCoins(5, seconds)
 check("a coin pack pays by the player's level", sim.grant(1, "coins_small", "r1") ~= nil and sim.cities[1].coins == purse + pouch)
+local fair = true
+for _, item in Config.Store do
+	fair = fair and item.price >= 1 and item.price <= 500
+end
+check("nothing costs more than 500 Robux", fair)
 check("the same receipt never pays twice", sim.grant(1, "coins_small", "r1") == nil and sim.cities[1].coins == purse + pouch)
 for id in sim.units do
 	sim.units[id] = nil

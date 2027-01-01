@@ -2,6 +2,8 @@
 -- Everything on the screen: money, upgrades, the merge button and the war map.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
 
+local Pictures = require(script.Parent.Pictures) :: any
+
 local Hud = {}
 
 local BRUSH = (Enum.Font :: any)[Config.FONT]
@@ -18,7 +20,7 @@ local VIOLET = Color3.fromRGB(205, 150, 255)
 local STALL = Color3.fromRGB(120, 56, 180)
 
 local BOOST_TEXT: { [string]: string } = {
-	money = "x" .. Config.MONEY_BOOST .. " coins",
+	money = "x" .. Config.MONEY_BOOST .. " gold",
 	spawn = "Ninjas appear x" .. Config.SPAWN_BOOST .. " as fast",
 	war = "x" .. Config.WAR_BOOST .. " damage",
 }
@@ -73,6 +75,146 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 	return b
 end
 
+---------------------------------------------------------------- currency icons, drawn from plain frames so there is nothing to upload
+
+local function block(parent: Instance, x: number, y: number, width: number, height: number, color: Color3): Frame
+	return make("Frame", parent, {
+		Name = "Bit",
+		Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromScale(width, height),
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+	})
+end
+
+-- An old gold coin with a square hole.
+local function drawCoin(icon: Frame)
+	for _, ring in {
+		{ 0, Color3.fromRGB(122, 74, 10) },
+		{ 0.06, Color3.fromRGB(255, 226, 110) },
+		{ 0.14, Color3.fromRGB(214, 142, 24) },
+		{ 0.2, Color3.fromRGB(255, 196, 48) },
+	} do
+		local inset = ring[1] :: number
+		round(block(icon, inset, inset, 1 - inset * 2, 1 - inset * 2, ring[2] :: Color3), -1)
+	end
+	block(icon, 0.34, 0.34, 0.32, 0.32, Color3.fromRGB(255, 232, 130))
+	block(icon, 0.39, 0.39, 0.22, 0.22, Color3.fromRGB(110, 66, 10))
+end
+
+-- A purple crystal: a long body with a point at each end. Each point is two squares cut corner to corner by a
+-- gradient that turns see-through, which gives smooth straight edges at any size.
+local function facet(parent: Instance, x: number, y: number, size: number, toward: number, color: Color3)
+	make("UIGradient", block(parent, x, y, size, size, color), {
+		Rotation = toward,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.49, 0),
+			NumberSequenceKeypoint.new(0.53, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	})
+end
+local function drawCrystal(parent: Instance, half: number, body: number, colors: { Color3 })
+	local top, bottom = 0.5 - body / 2, 0.5 + body / 2
+	facet(parent, 0.5 - half, top - half, half, 225, colors[1])
+	facet(parent, 0.5, top - half, half, 315, colors[2])
+	block(parent, 0.5 - half, top - 0.01, half, body + 0.02, colors[3])
+	block(parent, 0.5, top - 0.01, half, body + 0.02, colors[4])
+	facet(parent, 0.5 - half, bottom, half, 135, colors[5])
+	facet(parent, 0.5, bottom, half, 45, colors[6])
+end
+local function drawShard(icon: Frame)
+	local tilted = block(icon, 0, 0, 1, 1, WHITE)
+	tilted.BackgroundTransparency = 1
+	tilted.Rotation = 18
+	local EDGE = Color3.fromRGB(52, 18, 96)
+	drawCrystal(tilted, 0.31, 0.38, { EDGE, EDGE, EDGE, EDGE, EDGE, EDGE })
+	drawCrystal(tilted, 0.24, 0.38, {
+		Color3.fromRGB(246, 218, 255),
+		Color3.fromRGB(206, 142, 255),
+		Color3.fromRGB(216, 158, 255),
+		Color3.fromRGB(150, 72, 240),
+		Color3.fromRGB(168, 92, 248),
+		Color3.fromRGB(112, 42, 200),
+	})
+end
+
+local function drawIcon(parent: Instance, kind: string, position: UDim2, size: number): Frame
+	local icon = make("Frame", parent, {
+		Name = "Icon",
+		Position = position,
+		Size = UDim2.fromOffset(size, size),
+		BackgroundTransparency = 1,
+	})
+	if kind == "gold" then
+		drawCoin(icon)
+	else
+		drawShard(icon)
+	end
+	return icon
+end
+
+type Amount = { label: TextLabel, icon: Frame }
+
+-- Centred text with a currency icon in front of it.
+local function amountText(parent: Instance, name: string, kind: string, position: UDim2, size: UDim2, fontSize: number, color: Color3): Amount
+	local holder = make("Frame", parent, { Name = name, Position = position, Size = size, BackgroundTransparency = 1 })
+	make("UIListLayout", holder, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 5),
+	})
+	local icon = drawIcon(holder, kind, UDim2.new(), math.floor(fontSize * 1.15))
+	icon.LayoutOrder = 1
+	local label = text(holder, "Label", UDim2.new(), UDim2.fromScale(0, 1), fontSize, color, true)
+	label.TextWrapped = false
+	label.AutomaticSize = Enum.AutomaticSize.X
+	label.LayoutOrder = 2
+	return { label = label, icon = icon }
+end
+
+-- Shows a price, or plain words such as "MAX" without the icon.
+local function setAmount(amount: Amount, price: number?, otherwise: string)
+	amount.label.Text = if price then Config.short(price) else otherwise
+	amount.icon.Visible = price ~= nil
+end
+
+-- The picture panel of a shop card, with a bold tag such as "x2" in its corner.
+type Card = { picture: any, tag: TextLabel, stroke: UIStroke }
+local function pictureCard(card: TextButton, key: string, height: number, top: Color3, bottom: Color3): Card
+	card.BackgroundColor3 = INK
+	local stroke = make("UIStroke", card, { Color = OFF, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	local window = make("Frame", card, {
+		Name = "Window",
+		Position = UDim2.fromOffset(5, 32),
+		Size = UDim2.new(1, -10, 0, height),
+		BackgroundColor3 = WHITE,
+		BorderSizePixel = 0,
+	})
+	round(window, 8)
+	make("UIGradient", window, { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, top), ColorSequenceKeypoint.new(1, bottom) }), Rotation = 90 })
+	local picture = Pictures.add(window, key)
+	local tag = text(window, "Tag", UDim2.new(0, 4, 1, -27), UDim2.new(1, -10, 0, 25), 21, WHITE, true)
+	tag.TextXAlignment = Enum.TextXAlignment.Right
+	tag.ZIndex = 2
+	make("UIStroke", tag, { Color = INK, Thickness = 2.5 })
+	return { picture = picture, tag = tag, stroke = stroke }
+end
+
+local SCENE_GOLD = { Color3.fromRGB(255, 190, 70), Color3.fromRGB(150, 64, 24) }
+local SCENE_SHARD = { Color3.fromRGB(150, 96, 226), Color3.fromRGB(44, 20, 84) }
+local SCENE_NINJA = { Color3.fromRGB(98, 170, 236), Color3.fromRGB(30, 46, 104) }
+local SCENE_WAR = { Color3.fromRGB(240, 110, 76), Color3.fromRGB(92, 20, 32) }
+local SCENE_FOR: { [string]: { Color3 } } = {
+	riches = SCENE_GOLD, coins_small = SCENE_GOLD, coins_large = SCENE_GOLD, money = SCENE_GOLD,
+	tokens_small = SCENE_SHARD, tokens_large = SCENE_SHARD, merger = SCENE_SHARD, master = SCENE_SHARD,
+	swift = SCENE_NINJA, spawn = SCENE_NINJA, ronin = SCENE_NINJA,
+	war = SCENE_WAR, oni = SCENE_WAR,
+}
+
 -- onAction(name, ...) is called whenever the player presses something.
 function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> (), onLowDetail: (boolean) -> ()): any
 	local gui = make("ScreenGui", nil, {
@@ -99,8 +241,8 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	-- Money and the current goal
 	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 118)
-	local coins = text(top, "Coins", UDim2.fromOffset(0, 6), UDim2.new(0.5, 0, 0, 38), 30, GOLD, true)
-	local income = text(top, "Income", UDim2.new(0.5, 0, 0, 6), UDim2.new(0.5, 0, 0, 38), 19, WHITE)
+	local coins = amountText(top, "Gold", "gold", UDim2.fromOffset(6, 6), UDim2.new(0.56, 0, 0, 38), 28, GOLD)
+	local income = text(top, "Income", UDim2.new(0.56, 6, 0, 6), UDim2.new(0.44, -12, 0, 38), 18, WHITE)
 	local goal = text(top, "Goal", UDim2.fromOffset(10, 46), UDim2.new(1, -20, 0, 40), 16, SOFT)
 
 	local event = text(top, "Event", UDim2.fromOffset(10, 88), UDim2.new(1, -20, 0, 24), 16, GOLD, true)
@@ -248,6 +390,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 252)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
 	local buys: { [string]: TextButton } = {}
+	local costs: { [string]: Amount } = {}
 	local details: { [string]: TextLabel } = {}
 	for i, key in { "speed", "level" } do
 		local y = 40 + (i - 1) * 76
@@ -256,7 +399,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		title.Text = Config.Upgrades[key].name
 		details[key] = text(b, "Detail", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 18), 14, WHITE)
 		buys[key] = b
-		text(b, "Cost", UDim2.fromOffset(0, 43), UDim2.new(1, 0, 0, 20), 17, GOLD, true)
+		costs[key] = amountText(b, "Cost", "gold", UDim2.fromOffset(0, 43), UDim2.new(1, 0, 0, 20), 17, GOLD)
 		b.Activated:Connect(function()
 			onAction("buy", key)
 		end)
@@ -264,14 +407,14 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	-- Black Market: when the dealer is in town, and the shop that opens when you talk to them at your stall
 	local stall = panel("Stall", Vector2.new(0, 0), UDim2.new(0, 10, 0, 10), 236, 116)
-	local tokens = text(stall, "Tokens", UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 17, VIOLET, true)
+	local tokens = amountText(stall, "Shards", "shard", UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 17, VIOLET)
 	local dealer = text(stall, "Dealer", UDim2.fromOffset(10, 32), UDim2.new(1, -20, 0, 42), 15, WHITE, true)
 	dealer.BackgroundTransparency = 0
 	dealer.BackgroundColor3 = OFF
 	round(dealer, 10)
 	local active = text(stall, "Boosts", UDim2.fromOffset(6, 76), UDim2.new(1, -12, 0, 36), 13, WHITE)
 
-	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), 500, 372)
+	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 490)
 	table.insert(windows, market)
 	market.Visible = false
 	market.ZIndex = 5
@@ -282,13 +425,16 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		market.Visible = false
 	end)
 	local goods: { [string]: TextButton } = {}
+	local goodsCosts: { [string]: Amount } = {}
+	local goodsCards: { [string]: Card } = {}
 	for key, item in Config.Market do
 		local column = (item.order - 1) % 3
 		local row = (item.order - 1) // 3
-		local b = button(market, key, UDim2.fromOffset(14 + column * 160, 64 + row * 150), UDim2.fromOffset(152, 142), OFF, "", 16)
+		local b = button(market, key, UDim2.fromOffset(14 + column * 160, 64 + row * 208), UDim2.fromOffset(152, 200), OFF, "", 16)
 		text(b, "Name", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 22), 16, WHITE, true).Text = item.name
-		text(b, "Detail", UDim2.fromOffset(6, 32), UDim2.new(1, -12, 0, 70), 14, WHITE)
-		text(b, "Cost", UDim2.fromOffset(0, 110), UDim2.new(1, 0, 0, 22), 17, GOLD, true)
+		text(b, "Detail", UDim2.fromOffset(6, 138), UDim2.new(1, -12, 0, 32), 13, WHITE)
+		goodsCards[key] = pictureCard(b, key, 104, SCENE_FOR[key][1], SCENE_FOR[key][2])
+		goodsCosts[key] = amountText(b, "Cost", "shard", UDim2.fromOffset(0, 172), UDim2.new(1, 0, 0, 22), 18, GOLD)
 		b.Activated:Connect(function()
 			onAction("market", key)
 		end)
@@ -299,7 +445,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local storeHolder = panel("StoreButton", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 76), 116, 50)
 	local openStore = button(storeHolder, "OpenStore", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(40, 170, 110), "STORE", 20)
 	storeHolder.Visible = false
-	local store = panel("Store", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 440)
+	local store = panel("Store", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 504)
 	table.insert(windows, store)
 	store.Visible = false
 	store.ZIndex = 6
@@ -309,22 +455,24 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		store.Visible = false
 	end)
 	text(store, "KeepTitle", UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Yours for good"
-	text(store, "PackTitle", UDim2.fromOffset(0, 238), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Buy as often as you like"
+	text(store, "PackTitle", UDim2.fromOffset(0, 272), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Buy as often as you like. Gold packs grow with your level"
 	local wares: { [string]: TextButton } = {}
+	local wareCards: { [string]: Card } = {}
 	for key, item in Config.Store do
 		local isPass = item.type == "pass"
 		local b = button(
 			store,
 			key,
-			if isPass then UDim2.fromOffset(14 + (item.order - 1) * 160, 72) else UDim2.fromOffset(14 + (item.order - 4) * 119, 264),
-			UDim2.fromOffset(if isPass then 152 else 113, if isPass then 156 else 158),
+			if isPass then UDim2.fromOffset(14 + (item.order - 1) * 160, 72) else UDim2.fromOffset(14 + (item.order - 4) * 119, 298),
+			UDim2.fromOffset(if isPass then 152 else 113, if isPass then 192 else 192),
 			OFF,
 			"",
 			16
 		)
 		text(b, "Name", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 24), if isPass then 17 else 16, WHITE, true).Text = item.name
-		text(b, "Detail", UDim2.fromOffset(6, 36), UDim2.new(1, -12, 0, 78), 14, WHITE)
-		text(b, "Cost", UDim2.new(0, 2, 1, -36), UDim2.new(1, -4, 0, 26), 16, GOLD, true)
+		wareCards[key] = pictureCard(b, key, 92, SCENE_FOR[key][1], SCENE_FOR[key][2])
+		text(b, "Detail", UDim2.fromOffset(6, 126), UDim2.new(1, -12, 0, 34), 13, WHITE)
+		text(b, "Cost", UDim2.new(0, 2, 1, -31), UDim2.new(1, -4, 0, 26), 17, GOLD, true)
 		b.Activated:Connect(function()
 			onAction("store", key)
 		end)
@@ -332,6 +480,10 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 	openStore.Activated:Connect(function()
 		openOnly(store, not store.Visible)
+		for key, card in wareCards do
+			Pictures.draw(card.picture, 1, lane)
+		end
+		Pictures.watch(store)
 	end)
 	-- state: testing, prices (from Roblox, by item), owned (by item), best (their level), mergerOff
 	local setStore = function(state: any)
@@ -344,24 +496,31 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			b.Visible = item.storeId > 0 or state.testing
 			anything = anything or b.Visible
 			if key == "riches" then
-				detail.Text = "x" .. Config.PASS_MONEY .. " coins from everything, always"
+				detail.Text = "All gold income doubled, always"
 			elseif key == "swift" then
-				detail.Text = "Ninjas appear x" .. Config.PASS_SPAWN .. " as fast, always"
+				detail.Text = "Ninjas appear faster, always"
 			elseif key == "merger" then
-				detail.Text = "Merges matching ninjas for you every " .. Config.PASS_MERGE_EVERY .. " seconds"
+				detail.Text = "Merges for you every " .. Config.PASS_MERGE_EVERY .. " seconds"
 			elseif item.seconds then
-				detail.Text = Config.short(Config.packCoins(state.best, item.seconds)) .. " coins at level " .. state.best .. ". More as you level up"
+				detail.Text = "Gold for a level " .. state.best .. " player"
 			else
-				detail.Text = item.tokens .. " Shadow Tokens for the Black Market"
+				detail.Text = "Shards for the Black Market"
 			end
 			if owned then
 				cost.Text = if key ~= "merger" then "Owned" elseif state.mergerOff then "Off. Tap: on" else "On. Tap: off"
 			elseif item.storeId <= 0 then
-				cost.Text = "No ID yet"
+				cost.Text = item.price .. " Robux" -- only seen in Studio
 			else
 				cost.Text = if state.prices[key] then state.prices[key] .. " Robux" else "..."
 			end
-			b.BackgroundColor3 = if owned then STALL elseif item.storeId > 0 then GREEN else OFF
+			local card = wareCards[key]
+			card.stroke.Color = if owned then VIOLET elseif item.storeId > 0 then GREEN else OFF
+			card.tag.Text = if key == "riches"
+				then "x" .. Config.PASS_MONEY
+				elseif key == "swift" then "x" .. Config.PASS_SPAWN
+				elseif key == "merger" then "AUTO"
+				elseif item.seconds then "+" .. Config.short(Config.packCoins(state.best, item.seconds))
+				else "+" .. item.tokens
 		end
 		storeHolder.Visible = anything
 	end
@@ -387,7 +546,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	fortNote.Text = "Defenses are destroyed if you lose the base."
 	local fortId: string? = nil
 	local fortState: any = nil
-	type Fort = { frame: Frame, detail: TextLabel, steps: TextLabel, buy: TextButton }
+	type Fort = { frame: Frame, detail: TextLabel, steps: TextLabel, buy: TextButton, cost: Amount }
 	local fortRows: { [string]: Fort } = {}
 	for key, item in Config.Defenses do
 		local frame = make("Frame", forts, {
@@ -411,7 +570,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 				onAction("defend", fortId, key)
 			end
 		end)
-		fortRows[key] = { frame = frame, detail = detail, steps = steps, buy = buy }
+		fortRows[key] = { frame = frame, detail = detail, steps = steps, buy = buy, cost = amountText(buy, "Cost", "gold", UDim2.new(), UDim2.fromScale(1, 1), 16, WHITE) }
 	end
 
 	local function fortIndex(): number
@@ -441,7 +600,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			if base then
 				local built = base.built[key]
 				local cost = Config.defenseCost(base.id, key, built, base.level, fortState.best)
-				r.buy.Text = if cost then Config.short(cost) .. " coins" elseif key == "strength" then "Up to date" else "MAX"
+				setAmount(r.cost, cost, if key == "strength" then "Up to date" else "MAX")
 				r.buy.BackgroundColor3 = if cost and fortState.coins >= cost then GREEN else OFF
 				if key == "strength" then
 					local goal = math.max(base.level, Config.strengthLevel(base.id, fortState.best))
@@ -576,10 +735,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		city.AutoButtonColor = false
 	end
 	dot("main", 140, 140, 46, 18)
+	local bonusCoins: { Frame } = {}
 	for gap = 1, Config.MAX_PLAYERS do -- hidden until a Bonus City pops up there
 		local x, y = spot(gap + 0.5, Config.RING_DISTANCE)
 		local bonus = dot("bonus" .. gap, x, y, 30, 15)
 		bonus.Visible = false
+		bonusCoins[gap] = drawIcon(bonus, "gold", UDim2.fromOffset(4, 4), 22)
 		local stroke = bonus:FindFirstChildOfClass("UIStroke") :: UIStroke
 		stroke.Color = GOLD
 		stroke.Thickness = 3
@@ -633,6 +794,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	local toast = make("TextLabel", gui, {
 		Name = "Toast",
+		ZIndex = 10, -- above any open window
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 134),
 		Size = UDim2.fromOffset(460, 40),
@@ -683,14 +845,13 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	-- state: coins, income, multiplier, speed, startLevel
 	function hud.setMoney(state: any)
-		coins.Text = Config.short(state.coins) .. " coins"
+		coins.label.Text = Config.short(state.coins) .. " gold"
 		income.Text = string.format("+%s/s  (x%.1f)", Config.short(state.income), state.multiplier)
 		local now: { [string]: number } = { speed = state.speed, level = state.startLevel }
 		for key, b in buys do
 			local owned = now[key]
 			local cost = Config.upgradeCost(key, owned)
-			local costLabel = b:FindFirstChild("Cost") :: TextLabel
-			costLabel.Text = if cost then Config.short(cost) .. " coins" else "MAX"
+			setAmount(costs[key], cost, "MAX")
 			b.BackgroundColor3 = if cost and state.coins >= cost then GREEN else OFF
 			if key == "speed" then
 				local current = string.format("%.1fs", Config.spawnTime(owned))
@@ -706,39 +867,53 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		return string.format("%d:%02d", seconds // 60, seconds % 60)
 	end
 
+	local goodsLevel: { [string]: number } = {}
+	local function drawGoods()
+		for key, card in goodsCards do
+			Pictures.draw(card.picture, goodsLevel[key] or 1, lane)
+		end
+	end
+
 	function hud.openMarket()
 		openOnly(market, true)
+		drawGoods()
+		Pictures.watch(market)
 	end
 
 	-- state: open, near, seconds, tokens, best, startLevel, boosts, bought
 	function hud.setMarket(state: any)
-		tokens.Text = state.tokens .. (if state.tokens == 1 then " Shadow Token" else " Shadow Tokens")
+		tokens.label.Text = state.tokens .. (if state.tokens == 1 then " Shadow Shard" else " Shadow Shards")
 		dealer.Text = if state.open then "Dealer at your stall! " .. clockText(state.seconds) else "Dealer arrives in " .. clockText(state.seconds)
 		dealer.BackgroundColor3 = if state.open then STALL else OFF
 		if not state.open or not state.near then -- the dealer has gone, or you walked off
 			market.Visible = false
 		end
-		marketHint.Text = "The dealer leaves in " .. clockText(state.seconds) .. ". You have " .. state.tokens .. " tokens."
+		marketHint.Text = "The dealer leaves in " .. clockText(state.seconds) .. ". You have " .. state.tokens .. " shards."
 		local running: { string } = {}
 		for key, b in goods do
 			local item = Config.Market[key]
 			local detail = b:FindFirstChild("Detail") :: TextLabel
-			local cost = b:FindFirstChild("Cost") :: TextLabel
 			if item.type == "boost" then
 				local left = state.boosts[key]
 				if left > 0 then
 					table.insert(running, item.name .. " " .. clockText(left))
 				end
+				goodsCards[key].tag.Text = "x" .. (if key == "money" then Config.MONEY_BOOST elseif key == "spawn" then Config.SPAWN_BOOST else Config.WAR_BOOST)
 				detail.Text = BOOST_TEXT[key] .. " for " .. item.seconds // 60 .. " minutes"
 			else
 				local level = Config.fighterLevel(key, state.best, state.startLevel)
-				detail.Text = "Level " .. level .. ". " .. FIGHTER_TEXT[key]
+				goodsLevel[key] = level
+				goodsCards[key].tag.Text = "Lv " .. level
+				detail.Text = FIGHTER_TEXT[key]
 			end
-			cost.Text = if state.bought[key] then "Sold out" else item.cost .. " tokens"
-			b.BackgroundColor3 = if not state.bought[key] and state.tokens >= item.cost then STALL else OFF
+			setAmount(goodsCosts[key], if state.bought[key] then nil else item.cost, "Sold out")
+			goodsCards[key].stroke.Color = if not state.bought[key] and state.tokens >= item.cost then VIOLET else OFF
+		end
+		if market.Visible then
+			drawGoods()
 		end
 		table.sort(running)
-		active.Text = if #running > 0 then table.concat(running, "  ") else "1 token for each minute you play"
+		active.Text = if #running > 0 then table.concat(running, "  ") else "1 shard for each minute you play"
 	end
 
 	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest
@@ -747,7 +922,8 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		for gap = 1, Config.MAX_PLAYERS do
 			local id = "bonus" .. gap
 			dots[id].Visible = prizes[id] ~= nil
-			dots[id].Text = if prizes[id] == "coins" then "$" else "+" .. Config.PRIZE_NINJAS
+			dots[id].Text = if prizes[id] == "coins" then "" else "+" .. Config.PRIZE_NINJAS
+			bonusCoins[gap].Visible = prizes[id] == "coins"
 			if leaders[id] == lane then
 				winning += 1
 			end

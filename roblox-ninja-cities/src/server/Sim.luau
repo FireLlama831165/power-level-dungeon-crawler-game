@@ -554,10 +554,10 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		if item.seconds then
 			local amount = Config.packCoins(city.best, item.seconds)
 			city.coins += amount
-			return "You got " .. Config.short(amount) .. " coins. Thank you!"
+			return "You got " .. Config.short(amount) .. " gold. Thank you!"
 		end
 		city.tokens += item.tokens
-		return "You got " .. item.tokens .. " Shadow Tokens. Thank you!"
+		return "You got " .. item.tokens .. " Shadow Shards. Thank you!"
 	end
 
 	-- The strength of a player's single strongest ninja, at home or in the field.
@@ -635,7 +635,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		elseif city.bought[key] then
 			return false, "Sold out until the next Black Market."
 		elseif city.tokens < item.cost then
-			return false, "You need " .. item.cost - city.tokens .. " more Shadow Tokens."
+			return false, "You need " .. item.cost - city.tokens .. " more Shadow Shards."
 		end
 		city.tokens -= item.cost
 		if item.type == "boost" then
@@ -958,7 +958,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		if city.coins < cost then
-			return false, "You need " .. Config.short(cost) .. " coins for that."
+			return false, "You need " .. Config.short(cost) .. " gold for that."
 		end
 		city.coins -= cost
 		if key == "strength" then

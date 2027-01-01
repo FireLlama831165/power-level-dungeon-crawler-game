@@ -19,15 +19,15 @@ two bases on the way and hold the Main City in the middle.
 - To take a base, beat its ninjas and towers, then hold it for 5 seconds.
 - Money multiplier: x1, plus 0.5 for each base and 2 for the Main City.
 - Roads to other players' bases run through the Main City. Home cities can't be captured.
-- **Base Defenses**, in the Upgrades panel, lets you spend coins to fortify any base you own, the Main City included:
+- **Base Defenses**, in the Upgrades panel, lets you spend gold to fortify any base you own, the Main City included:
   walls, extra archer towers, spike traps and a fire cannon, three steps of each. Strengthen raises the whole base
   to about the level of your best ninja. Prices follow the base's level. You can't build during an attack, and
   everything is destroyed if you lose the base. Bonus Cities can't be fortified.
 - New players' two bases are shielded from others for 3 minutes.
 - Every 10 minutes, four Bonus Cities appear on the ring road for 2.5 minutes. Whoever holds one
-  longest wins its prize: coins ($) or three ninjas (+3), scaled to the winner's own level.
+  longest wins its prize: gold (the coin) or three ninjas (+3), scaled to the winner's own level.
   They don't count towards the money multiplier.
-- You earn 1 Shadow Token for each minute you play. Every home city has a Black Market stall. A hooded
+- You earn 1 Shadow Shard for each minute you play. Every home city has a Black Market stall. A hooded
   dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters at about your level.
   Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
 - The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
@@ -42,20 +42,30 @@ two bases on the way and hold the Main City in the middle.
 - The **Ranks** button at the top opens two leaderboards, both ranked by each player's strongest single ninja.
   **This Server** shows everyone playing here, live. **All Players** shows the top 50 from every server, by the
   strongest ninja each has ever had, and updates every minute. It works once the game is published, like saving.
-- Leaving gives up your bases. Coins, tokens, upgrades, boosts and your 20 best ninjas are saved.
+- Leaving gives up your bases. Gold, Shadow Shards, upgrades, boosts and your 20 best ninjas are saved.
 
 ## Robux store
 
-The **Store** button sells three passes that are kept for good (Double Coins, Swift Spawning, Auto Merge) and four
-packs that can be bought again (two sizes of coins, and 15 or 60 Shadow Tokens).
-Coin packs grow with the level of the buyer's best ninja. Nothing is random. To put them on sale:
+The **Store** button sells three passes that are kept for good (Double Gold, Swift Spawning, Auto Merge) and four
+packs that can be bought again (two sizes of gold, and 15 or 60 Shadow Shards).
+Gold packs grow with the level of the buyer's best ninja. Nothing is random. To put them on sale:
 
 1. Publish the game, then open it on the [Creator Dashboard](https://create.roblox.com/dashboard/creations).
-2. Make each item there: the passes under **Passes**, the packs under **Developer Products**. You set the prices.
+2. Make each item there: the passes under **Passes**, the packs under **Developer Products**. Use the prices below.
 3. Paste each ID into `Config.Store` in `src/shared/Config.luau` (in Studio: ReplicatedStorage > Shared > Config)
    as `storeId`, then publish again.
 
-Items with no ID are hidden from players; in Studio they show as "No ID yet". Purchases made while testing in
+| Item | Robux | Time it saved in a simulated game |
+| --- | --- | --- |
+| Double Gold | 499 | about 24% of the whole game |
+| Swift Spawning | 399 | about 19% of the whole game |
+| Auto Merge | 99 | none for a player who merges often |
+| Gold Pouch | 65 | 5 to 8 minutes |
+| Gold Chest | 129 | 9 to 15 minutes |
+| Shard Pouch | 35 | 3 minutes |
+| Shard Chest | 125 | about 12 minutes, if spent on Double Money |
+
+Items with no ID are hidden from players; in Studio they show with a grey border. Purchases made while testing in
 Studio are free. A purchase is confirmed to Roblox only after it is saved, and is never given twice.
 
 ## Sound

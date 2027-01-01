@@ -133,7 +133,7 @@ function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: numb
 	views.bases[base.id] = nil
 	local player = seats[winner]
 	if player then
-		local prize = if base.prize == "coins" then Config.short(amount) .. " coins" else amount .. " Lv " .. level .. " ninjas"
+		local prize = if base.prize == "coins" then Config.short(amount) .. " gold" else amount .. " Lv " .. level .. " ninjas"
 		notice:FireClient(player, "You held a Bonus City longest (" .. math.floor(seconds) .. "s) and won " .. prize .. "!", GOOD, "upgrade")
 	end
 end
@@ -202,7 +202,7 @@ local function showBases()
 			local leader, seconds = sim.leader(base)
 			model:SetAttribute("Prize", base.prize)
 			model:SetAttribute("Leader", leader)
-			text = (if base.prize == "coins" then "Bonus City: Coins" else "Bonus City: Ninjas") .. "\n"
+			text = (if base.prize == "coins" then "Bonus City: Gold" else "Bonus City: Ninjas") .. "\n"
 			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerName(leader) .. " " .. math.floor(seconds) .. "s"
 		end
 		if view.label.Text ~= text then
@@ -314,7 +314,7 @@ local function showPlayers()
 			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
-				stats.Coins.Value = Config.short(city.coins)
+				stats.Gold.Value = Config.short(city.coins)
 				stats.Power.Value = Config.short(power)
 				stats.Bases.Value = owned
 				stats["King Time"].Value = math.floor(city.throneTime)
@@ -353,7 +353,7 @@ local function onJoin(player: Player)
 
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
-	addStat(stats, "StringValue", "Coins")
+	addStat(stats, "StringValue", "Gold")
 	addStat(stats, "StringValue", "Power")
 	addStat(stats, "IntValue", "Bases")
 	addStat(stats, "IntValue", "King Time")
