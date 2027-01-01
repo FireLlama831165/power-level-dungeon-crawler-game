@@ -57,8 +57,8 @@ Gold packs grow with the level of the buyer's best ninja. Nothing is random. To 
 
 | Item | Robux | Time it saved in a simulated game |
 | --- | --- | --- |
-| Double Gold | 499 | about 24% of the whole game |
-| Swift Spawning | 399 | about 19% of the whole game |
+| Double Gold | 499 | about 24% of the time to reach level 20 |
+| Swift Spawning | 399 | about 19% of the time to reach level 20 |
 | Auto Merge | 99 | none for a player who merges often |
 | Gold Pouch | 65 | 5 to 8 minutes |
 | Gold Chest | 129 | 9 to 15 minutes |
