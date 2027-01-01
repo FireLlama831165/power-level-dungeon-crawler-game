@@ -126,7 +126,18 @@ Config.Sounds = {
 	merge = { id = 9116394876, volume = 0.5 }, -- magic chimes
 	upgrade = { id = 9113728049, volume = 0.5 }, -- cash register
 	march = { id = 9046417006, volume = 0.7 }, -- short taiko hit
-	slash = { id = 9119747138, volume = 0.5 }, -- sword impact
+	-- attacks, one for each group of five levels
+	attack1 = { id = 9125573849, volume = 0.4 }, -- wooden knock
+	attack2 = { id = 9119747138, volume = 0.45 }, -- sword impact
+	attack3 = { id = 9125620110, volume = 0.5 }, -- thick blade swoosh
+	attack4 = { id = 9114314786, volume = 0.45 }, -- whiplash of energy
+	attack5 = { id = 9114446277, volume = 0.6 }, -- burst of fire
+	attack6 = { id = 9116673944, volume = 0.65 }, -- heavy ringing metal
+	attack7 = { id = 9114856304, volume = 0.7 }, -- shattering ice
+	attack8 = { id = 9126082657, volume = 0.8 }, -- crack of thunder
+	whoosh = { id = 9126229255, volume = 0.5 }, -- joins the bigger attacks
+	boom = { id = 9125484367, volume = 0.7 }, -- joins the biggest blows
+	roar = { id = 9116302323, volume = 0.8 }, -- the level 40 dragon
 	arrow = { id = 9113166218, volume = 0.4 }, -- arrow passing by
 	capture = { id = 9046415691, volume = 0.7 }, -- "Shori" (victory) on taiko
 	lost = { id = 1837830656, volume = 0.7 }, -- deep boom

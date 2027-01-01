@@ -11,6 +11,7 @@ local Audio = require(script.Parent.Audio) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
+local Strikes = require(script.Parent.Strikes) :: any
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -30,6 +31,7 @@ local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnab
 Detail.start(map)
 Detail.set(map, onPhone) -- phones start in Low Detail
 NinjaModel.low = onPhone
+Strikes.low = onPhone
 
 local effects = Instance.new("Folder")
 effects.Name = "Effects"
@@ -118,7 +120,12 @@ end
 
 ---------------------------------------------------------------- drawing ninjas
 
-type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string, full: boolean }
+type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string, full: boolean,
+	attack: number, -- how far through the current attack, 0 to 1
+	blow: number, -- the next blow of it to land
+	aim: Vector3?, -- what they are attacking
+	offset: CFrame, -- jumps, dashes and spins
+}
 local views: { [BasePart]: View } = {}
 
 -- Ninjas are only drawn in full detail close to the camera; further away they use far fewer parts.
@@ -151,6 +158,10 @@ local function onAdded(child: Instance)
 		facing = facing,
 		level = root:GetAttribute("Level") :: number,
 		state = "",
+		attack = 0,
+		blow = 1,
+		aim = nil,
+		offset = CFrame.identity,
 	}
 end
 
@@ -163,6 +174,57 @@ end
 ninjas.ChildAdded:Connect(onAdded)
 for _, child in ninjas:GetChildren() do
 	onAdded(child)
+end
+
+---------------------------------------------------------------- attacking
+
+local REACH = 14 -- a little over the distance ninjas fight at
+
+-- The nearest enemy ninja, or failing that the nearest enemy tower.
+local function findTarget(root: BasePart, view: View): Vector3?
+	local owner = root:GetAttribute("Owner")
+	local best: Vector3? = nil
+	local nearest = REACH
+	for other, seen in views do
+		if not other:GetAttribute("InCity") and other:GetAttribute("Owner") ~= owner then
+			local d = (seen.position - view.position).Magnitude
+			if d < nearest then
+				nearest, best = d, seen.position
+			end
+		end
+	end
+	if best then
+		return best
+	end
+	for _, base in map:GetChildren() do
+		if base:GetAttribute("Owner") and base:GetAttribute("Owner") ~= owner then
+			for _, tower in base:GetChildren() do
+				local platform = tower.Name == "Tower" and tower:FindFirstChild("Platform") :: BasePart?
+				if platform then
+					local spot = Vector3.new(platform.Position.X, view.position.Y, platform.Position.Z)
+					local d = (spot - view.position).Magnitude
+					if d < nearest then
+						nearest, best = d, spot
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function strike(view: View, level: number, style: any, eye: Vector3)
+	local ahead = view.facing * Vector3.new(0, 0, -4)
+	local target = view.aim or view.position + ahead
+	for _, sound in style.sounds[view.blow] do
+		Audio.at(sound, view.position, 1.08 - (level - 1) % 5 * 0.04) -- deeper with each level of a group
+	end
+	if level >= 40 and view.blow == #style.hits then
+		Audio.at("roar", view.position, 0.8)
+	end
+	if (eye - view.position).Magnitude < (if Strikes.low then 80 else 170) then
+		Strikes.cast(level, view.blow, CFrame.new(view.position) * view.facing, target, view.drawn.scale, NinjaModel.glow(level))
+	end
 end
 
 ---------------------------------------------------------------- merging
@@ -322,27 +384,50 @@ RunService.RenderStepped:Connect(function(dt)
 		else
 			view.position += gap * math.min(1, dt * 9)
 		end
-		if gap.Magnitude > 0.4 then
-			view.facing = view.facing:Lerp(CFrame.lookAt(Vector3.zero, Vector3.new(gap.X, 0, gap.Z)).Rotation, math.min(1, dt * 10))
+		local fighting = root:GetAttribute("Fighting") == true
+		local toward = if fighting and view.aim then view.aim - view.position else gap
+		if Vector3.new(toward.X, 0, toward.Z).Magnitude > 0.4 then
+			view.facing = view.facing:Lerp(CFrame.lookAt(Vector3.zero, Vector3.new(toward.X, 0, toward.Z)).Rotation, math.min(1, dt * 10))
 		end
 		table.insert(parts, view.drawn.root)
-		table.insert(frames, CFrame.new(view.position) * view.facing)
 
-		local state = if root:GetAttribute("Fighting") then "fight" elseif gap.Magnitude > 0.4 then "walk" else "idle"
+		local state = if fighting then "fight" elseif gap.Magnitude > 0.4 then "walk" else "idle"
 		if state == "fight" then
 			battling = battling or root:GetAttribute("Owner") == lane
-			Audio.at("slash", view.position)
+			local style = Strikes.style(level)
+			if view.state ~= "fight" then -- start at different moments, so a crowd doesn't move as one
+				view.attack = math.random() * 0.25
+				view.blow = 1
+				view.aim = findTarget(root, view)
+			end
+			view.attack += math.min(dt, 0.1) / style.period
+			while style.hits[view.blow] and view.attack >= style.hits[view.blow] do
+				strike(view, level, style, eye)
+				view.blow += 1
+			end
+			if view.attack >= 1 then
+				view.attack -= 1
+				view.blow = 1
+				view.aim = findTarget(root, view)
+			end
 		end
 		if (eye - view.position).Magnitude < 220 and (state ~= "idle" or view.state ~= "idle") then
-			view.drawn.pose(state, clock + level)
+			view.offset = view.drawn.pose(state, clock + level, view.attack)
 			view.state = state
+		else
+			view.offset = CFrame.identity
+			if state ~= "fight" then
+				view.state = "idle"
+			end
 		end
+		table.insert(frames, CFrame.new(view.position) * view.facing * view.offset)
 		local health = (root:GetAttribute("Health") or 1) :: number
 		view.drawn.bar.Visible = health < 1
 		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
 	end
 	Audio.update(dt, battling)
 	raiseFlags()
+	Strikes.update(dt)
 	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 end)
 
@@ -353,6 +438,7 @@ local hud = Hud.build(lane, onPhone, function(...)
 end, Audio.setMusic, Audio.setEffects, function(low: boolean)
 	Detail.set(map, low)
 	NinjaModel.low = low
+	Strikes.low = low
 	for root, view in views do
 		view.full = isNear(view.position, false)
 		redraw(root, view)

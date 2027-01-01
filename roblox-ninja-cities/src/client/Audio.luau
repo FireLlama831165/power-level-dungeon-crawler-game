@@ -10,7 +10,21 @@ local BATTLE_HOLD = 6 -- seconds battle music keeps going after the last blow
 local FADE_TIME = 1.5
 
 -- Shortest gap between two plays of the same sound, so a big battle isn't a wall of noise.
-local GAPS = { slash = 0.11, arrow = 0.12, merge = 0.07 }
+local GAPS = {
+	arrow = 0.12,
+	merge = 0.07,
+	attack1 = 0.1,
+	attack2 = 0.1,
+	attack3 = 0.13,
+	attack4 = 0.18,
+	attack5 = 0.2,
+	attack6 = 0.22,
+	attack7 = 0.25,
+	attack8 = 0.45,
+	whoosh = 0.2,
+	boom = 0.5,
+	roar = 1.5,
+}
 
 local musicGroup = Instance.new("SoundGroup")
 musicGroup.Name = "Music"
@@ -68,7 +82,7 @@ function Audio.play(name: string, speed: number?, volume: number?)
 end
 
 -- A sound coming from a place in the world.
-function Audio.at(name: string, position: Vector3)
+function Audio.at(name: string, position: Vector3, speed: number?)
 	local camera = workspace.CurrentCamera
 	if effectGroup.Volume == 0 or not camera or (camera.CFrame.Position - position).Magnitude > HEARING or not ready(name) then
 		return
@@ -77,7 +91,7 @@ function Audio.at(name: string, position: Vector3)
 	spot.Name = "SoundSpot"
 	spot.Position = position -- Terrain sits at the origin, so this is a world position
 	spot.Parent = workspace.Terrain
-	start(name, spot, 0.9 + math.random() * 0.2, 1)
+	start(name, spot, (speed or 1) * (0.92 + math.random() * 0.16), 1)
 	task.delay(9, function()
 		spot:Destroy()
 	end)

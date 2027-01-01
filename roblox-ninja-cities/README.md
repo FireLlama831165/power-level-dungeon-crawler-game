@@ -29,6 +29,8 @@ two bases on the way and hold the Main City in the middle.
 - The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
 - Ninjas have 40 levels, each with its own look: armour, weapons and auras build up from a wooden stick to
   a dragon. They are drawn in full detail close to the camera and more simply far away.
+- Every five levels ninjas learn a new way to fight, with its own moves, effects and sound: stick, twin slash, lunge,
+  shadow spin, fire slam, golden cleave, ice storm, and lightning with a dragon at level 40.
 - **Low Detail** hides small decorations, textures, shadows and grass blades to run faster. Phones start with
   it on, and anyone can switch it with the button.
 - Each city has its own flag and emblem, raised over every base it captures. The

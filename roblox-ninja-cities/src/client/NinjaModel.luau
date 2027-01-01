@@ -2,6 +2,8 @@
 -- Draws one ninja. Every level from 1 to 40 has its own model: each row of GEAR adds to the one before it.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
 
+local Strikes = require(script.Parent.Strikes) :: any
+
 local NinjaModel = { low = false } -- low: shorter name tag range for phones
 
 local SKIN = Color3.fromRGB(240, 198, 160)
@@ -72,6 +74,11 @@ for i, row in GEAR do
 	for slot, value in row do
 		sets[i][slot] = value
 	end
+end
+
+-- The aura colour of a level, which its attacks share.
+function NinjaModel.glow(level: number): Color3
+	return STYLES[(math.clamp(level, 1, #sets) - 1) // 5 + 1].glow
 end
 
 local at = CFrame.new
@@ -170,7 +177,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 
 	---------------------------------------------------------------- body
 
-	local torso = piece(Vector3.new(1.7, 1.7, 0.9), at(0, 2.35, 0), cloth, nil, FABRIC)
+	local torso, torsoWeld = piece(Vector3.new(1.7, 1.7, 0.9), at(0, 2.35, 0), cloth, nil, FABRIC)
 	torso.CastShadow = true
 	piece(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso, FABRIC)
 	piece(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * turn(0, 0, 0.7), team, torso, FABRIC)
@@ -676,7 +683,10 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	local function swing(i: number, angle: number)
 		joints[i].C0 = rest[i] * hinge * CFrame.Angles(angle, 0, 0) * hinge:Inverse()
 	end
-	local function pose(state: string, clock: number)
+	local torsoRest = torsoWeld.C0
+	local hips = at(0, -0.85 * scale, 0)
+	-- Moves the limbs, and returns how far the whole ninja has jumped, dashed or spun from where they stand.
+	local function pose(state: string, clock: number, attack: number): CFrame
 		if state == "walk" then
 			local s = math.sin(clock * 11) * 0.75
 			swing(1, s)
@@ -684,16 +694,20 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 			swing(3, -s * 0.6)
 			swing(4, s * 0.6)
 		elseif state == "fight" then
-			local s = math.abs(math.sin(clock * 7))
-			swing(1, 0.3)
-			swing(2, -0.3)
-			swing(3, 0.3 + (1 - s) * 1.6)
-			swing(4, 0.3 + s * 1.6)
+			local now = Strikes.pose(rank, attack, scale)
+			swing(1, now.legs[1])
+			swing(2, now.legs[2])
+			swing(3, now.arms[1])
+			swing(4, now.arms[2])
+			torsoWeld.C0 = torsoRest * hips * CFrame.Angles(now.lean, now.twist, 0) * hips:Inverse()
+			return now.offset
 		else
 			for i = 1, 4 do
 				swing(i, 0)
 			end
 		end
+		torsoWeld.C0 = torsoRest
+		return CFrame.identity
 	end
 	local function spin(clock: number)
 		if full and hubs[1] then
