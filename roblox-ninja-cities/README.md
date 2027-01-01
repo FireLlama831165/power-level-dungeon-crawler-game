@@ -27,6 +27,8 @@ two bases on the way and hold the Main City in the middle.
   dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters at about your level.
   Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
 - The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
+- Ninjas have 40 levels, each with its own look: armour, weapons and auras build up from a wooden stick to
+  a dragon. They are drawn in full detail close to the camera and more simply far away.
 - **Low Detail** hides small decorations, textures, shadows and grass blades to run faster. Phones start with
   it on, and anyone can switch it with the button.
 - Each city has its own flag and emblem, raised over every base it captures. The

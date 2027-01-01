@@ -2,6 +2,8 @@
 -- Every number you are likely to want to tweak lives here.
 local Config = {}
 
+Config.FONT = "PermanentMarker" -- brush lettering for titles, levels and signs; any name from Enum.Font works
+
 Config.MAX_PLAYERS = 8 -- one city each, evenly spaced around the ring
 
 -- Map (studs, measured from the Main City in the middle)
@@ -18,7 +20,7 @@ Config.PAD_COLUMNS = 5
 Config.PAD_ROWS = 4
 Config.PADS = Config.PAD_COLUMNS * Config.PAD_ROWS
 Config.PAD_SPACING = 11
-Config.MAX_LEVEL = 30
+Config.MAX_LEVEL = 40 -- each level has its own look, see GEAR in NinjaModel
 Config.MAX_FIELD_NINJAS = 40 -- per player, outside their city
 
 -- Ninja strength. Above 2 means one merged ninja beats the two it was made from.
@@ -45,7 +47,7 @@ Config.SPAWN_TIME_FACTOR = 0.93
 Config.SPAWN_TIME_MIN = 0.8
 Config.Upgrades = {
 	speed = { name = "Spawn Speed", baseCost = 60, growth = 1.9, max = 25 },
-	level = { name = "Starting Level", baseCost = 300, growth = 4, max = 19 },
+	level = { name = "Starting Level", baseCost = 300, growth = 4, max = 29, softenAfter = 8, softGrowth = 2.6 }, -- gentler once 8 are bought
 }
 
 -- Defenders waiting in unclaimed bases
@@ -158,7 +160,8 @@ function Config.upgradeCost(key: string, owned: number): number?
 	if owned >= upgrade.max then
 		return nil
 	end
-	return math.floor(upgrade.baseCost * upgrade.growth ^ owned)
+	local steep = math.min(owned, upgrade.softenAfter or owned)
+	return math.floor(upgrade.baseCost * upgrade.growth ^ steep * (upgrade.softGrowth or 1) ^ (owned - steep))
 end
 
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }

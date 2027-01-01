@@ -5,11 +5,14 @@ local Lighting = game:GetService("Lighting")
 
 local Detail = {}
 
+-- Don't list any piece of the dealer's Figure here: the client counts those pieces before it moves them.
 local tiny: { [string]: boolean } = {}
 for _, name in {
 	"PavingStone", "Lattice", "Bloom", "Stem", "Berry", "Root", "BambooJoint", "Petals", "WallTile", "Bracket",
 	"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
 	"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
+	"RugMark", "PostBand", "TasselTop", "CounterPlank", "Rivet", "Fringe", "JarLid", "CharmInk", "MaskTooth", "Book",
+	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
 	"Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
 } do

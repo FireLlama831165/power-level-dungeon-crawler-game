@@ -4,6 +4,8 @@ local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: an
 
 local Hud = {}
 
+local BRUSH = (Enum.Font :: any)[Config.FONT]
+
 local INK = Color3.fromRGB(30, 26, 38)
 local PANEL = Color3.fromRGB(46, 40, 58)
 local WHITE = Color3.new(1, 1, 1)
@@ -47,7 +49,7 @@ local function text(parent: Instance, name: string, position: UDim2, size: UDim2
 		BackgroundTransparency = 1,
 		Position = position,
 		Size = size,
-		Font = if bold then Enum.Font.GothamBlack else Enum.Font.GothamBold,
+		Font = if bold then BRUSH else Enum.Font.GothamBold,
 		TextSize = fontSize,
 		TextColor3 = color,
 		TextWrapped = true,
@@ -62,7 +64,7 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 		Size = size,
 		BackgroundColor3 = color,
 		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBlack,
+		Font = BRUSH,
 		TextSize = fontSize,
 		TextColor3 = WHITE,
 		Text = label,

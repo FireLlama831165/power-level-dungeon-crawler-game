@@ -118,11 +118,21 @@ end
 
 ---------------------------------------------------------------- drawing ninjas
 
-type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string }
+type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string, full: boolean }
 local views: { [BasePart]: View } = {}
 
-local function draw(root: BasePart): any
-	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"), root:GetAttribute("Kind"))
+-- Ninjas are only drawn in full detail close to the camera; further away they use far fewer parts.
+local function isNear(position: Vector3, already: boolean): boolean
+	local camera = workspace.CurrentCamera
+	local reach = if NinjaModel.low then 45 else 140
+	if already then
+		reach *= 1.25 -- so nobody flickers back and forth at the edge
+	end
+	return camera ~= nil and (camera.CFrame.Position - position).Magnitude < reach
+end
+
+local function draw(root: BasePart, full: boolean): any
+	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"), root:GetAttribute("Kind"), full)
 	drawn.model.Parent = effects
 	return drawn
 end
@@ -132,14 +142,22 @@ local function onAdded(child: Instance)
 	local position = root.Position - Vector3.new(0, 3, 0)
 	local home = Vector3.new(0, position.Y, 0)
 	local facing = if position.Magnitude > 5 then CFrame.lookAt(position, home).Rotation else CFrame.identity
+	local full = isNear(position, false)
 	views[root] = {
 		root = root,
-		drawn = draw(root),
+		full = full,
+		drawn = draw(root, full),
 		position = position,
 		facing = facing,
 		level = root:GetAttribute("Level") :: number,
 		state = "",
 	}
+end
+
+local function redraw(root: BasePart, view: View)
+	view.drawn.model:Destroy()
+	view.drawn = draw(root, view.full)
+	view.state = ""
 end
 
 ninjas.ChildAdded:Connect(onAdded)
@@ -272,19 +290,29 @@ RunService.RenderStepped:Connect(function(dt)
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
 	local battling = false
+	local redraws = 4 -- at most this many a frame, to keep things smooth
 	for root, view in views do
 		local level = root:GetAttribute("Level") :: number
 		if level ~= view.level then
 			view.level = level
-			view.drawn.model:Destroy()
-			view.drawn = draw(root)
-			view.state = ""
+			redraw(root, view)
 			burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(255, 220, 90), 11)
 			if root:GetAttribute("Owner") == lane then
 				Audio.play("merge", 0.9 + math.min(level, 20) * 0.03) -- higher levels ring higher
 			end
 			showSelection()
 		end
+
+		local near = isNear(view.position, view.full)
+		if near ~= view.full and redraws > 0 then
+			redraws -= 1
+			view.full = near
+			redraw(root, view)
+			if selected then
+				showSelection()
+			end
+		end
+		view.drawn.spin(clock + level)
 
 		-- The server moves ninjas ten times a second; glide between those positions.
 		local goal = root.Position - Vector3.new(0, 3, 0)
@@ -326,9 +354,8 @@ end, Audio.setMusic, Audio.setEffects, function(low: boolean)
 	Detail.set(map, low)
 	NinjaModel.low = low
 	for root, view in views do
-		view.drawn.model:Destroy()
-		view.drawn = draw(root)
-		view.state = ""
+		view.full = isNear(view.position, false)
+		redraw(root, view)
 	end
 	showSelection()
 end)
