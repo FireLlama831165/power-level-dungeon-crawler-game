@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Audio = require(script.Parent.Audio) :: any
+local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 
@@ -26,29 +27,9 @@ local lane = player:GetAttribute("Lane") :: number
 
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
--- Phones skip the smallest decorations to keep the game smooth. This only changes this player's view.
-if onPhone then
-	local tiny: { [string]: boolean } = {}
-	for _, name in {
-		"PavingStone", "Lattice", "Bloom", "Stem", "Berry", "Root", "BambooJoint", "Petals", "WallTile", "Bracket",
-		"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
-		"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
-		"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop",
-	} do
-		tiny[name] = true
-	end
-	local function trim(thing: Instance)
-		if tiny[thing.Name] and thing:IsA("BasePart") then
-			thing:Destroy()
-		end
-	end
-	for _, thing in map:GetDescendants() do
-		trim(thing)
-	end
-	map.DescendantAdded:Connect(function(thing)
-		task.defer(trim, thing) -- towers and Bonus Cities are built later
-	end)
-end
+Detail.start(map)
+Detail.set(map, onPhone) -- phones start in Low Detail
+NinjaModel.low = onPhone
 
 local effects = Instance.new("Folder")
 effects.Name = "Effects"
@@ -297,7 +278,16 @@ end)
 
 local hud = Hud.build(lane, onPhone, function(...)
 	action:FireServer(...)
-end, Audio.setMusic, Audio.setEffects)
+end, Audio.setMusic, Audio.setEffects, function(low: boolean)
+	Detail.set(map, low)
+	NinjaModel.low = low
+	for root, view in views do
+		view.drawn.model:Destroy()
+		view.drawn = draw(root)
+		view.state = ""
+	end
+	showSelection()
+end)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
 notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: string?)
 	hud.notice(message, color)

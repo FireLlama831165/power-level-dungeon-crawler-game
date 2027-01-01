@@ -72,7 +72,7 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 end
 
 -- onAction(name, ...) is called whenever the player presses something.
-function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> ()): any
+function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> (), onLowDetail: (boolean) -> ()): any
 	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
 	local scales: { UIScale } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
@@ -157,18 +157,18 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end)
 
 	-- Sound switches
-	local sound = panel("Sound", Vector2.new(0, 1), UDim2.new(0, 10, 1, -12), 190, 46)
-	local function switch(label: string, x: number, changed: (boolean) -> ())
-		local on = true
-		local b = button(sound, label, UDim2.fromOffset(x, 6), UDim2.fromOffset(86, 34), GREEN, label, 15)
+	local sound = panel("Sound", Vector2.new(0, 1), UDim2.new(0, 10, 1, -12), 292, 46)
+	local function switch(label: string, x: number, on: boolean, changed: (boolean) -> ())
+		local b = button(sound, label, UDim2.fromOffset(x, 6), UDim2.fromOffset(if label == "Low Detail" then 96 else 86, 34), if on then GREEN else OFF, label, 15)
 		b.Activated:Connect(function()
 			on = not on
 			b.BackgroundColor3 = if on then GREEN else OFF
 			changed(on)
 		end)
 	end
-	switch("Music", 6, onMusic)
-	switch("Sounds", 98, onEffects)
+	switch("Music", 6, true, onMusic)
+	switch("Sounds", 98, true, onEffects)
+	switch("Low Detail", 190, touch, onLowDetail)
 	if touch then -- the thumbstick lives in the bottom corner
 		sound.AnchorPoint = Vector2.zero
 		sound.Position = UDim2.new(0, 10, 0, 130)

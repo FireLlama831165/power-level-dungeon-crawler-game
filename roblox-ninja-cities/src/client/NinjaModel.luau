@@ -2,7 +2,7 @@
 -- Draws one ninja. Higher levels are bigger, change outfit and pick up more gear.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
 
-local NinjaModel = {}
+local NinjaModel = { low = false } -- low: leave out the smallest pieces
 
 local OUTFITS = { -- a new one every 3 levels
 	Color3.fromRGB(62, 64, 78),
@@ -69,18 +69,23 @@ function NinjaModel.build(level: number, owner: number, kind: string?): any
 		return p, weld
 	end
 	local at = CFrame.new
+	local function extra(...: any)
+		if not NinjaModel.low then
+			piece(...)
+		end
+	end
 
 	local torso = piece(Vector3.new(1.7, 1.7, 0.9), at(0, 2.35, 0), outfit)
 	torso.CastShadow = true
-	piece(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso)
-	piece(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * CFrame.Angles(0, 0, 0.7), team, torso)
+	extra(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso)
+	extra(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * CFrame.Angles(0, 0, 0.7), team, torso)
 	local head = piece(Vector3.new(1.35, 1.25, 1.25), at(0, 1.5, 0), outfit, torso)
 	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), SKIN, head)
 	for _, side in { -1, 1 } do
-		piece(Vector3.new(0.18, 0.24, 0.08), at(side * 0.27, 0.08, -0.67), DARK, head)
+		extra(Vector3.new(0.18, 0.24, 0.08), at(side * 0.27, 0.08, -0.67), DARK, head)
 	end
 	piece(Vector3.new(1.42, 0.28, 1.32), at(0, 0.4, 0), team, head)
-	piece(Vector3.new(0.3, 1, 0.1), at(0.2, 0.1, 0.85) * CFrame.Angles(0.5, 0, 0.2), team, head)
+	extra(Vector3.new(0.3, 1, 0.1), at(0.2, 0.1, 0.85) * CFrame.Angles(0.5, 0, 0.2), team, head)
 
 	local _, leftLeg = piece(Vector3.new(0.72, 1.5, 0.8), at(-0.45, 0.75, 0), outfit)
 	local _, rightLeg = piece(Vector3.new(0.72, 1.5, 0.8), at(0.45, 0.75, 0), outfit)
@@ -89,8 +94,8 @@ function NinjaModel.build(level: number, owner: number, kind: string?): any
 
 	local glowing = level >= 16
 	local function sword(arm: BasePart)
-		piece(Vector3.new(0.2, 0.25, 0.9), at(0, -0.8, -0.2), DARK, arm)
-		piece(Vector3.new(0.5, 0.5, 0.12), at(0, -0.8, -0.65), GOLD, arm)
+		extra(Vector3.new(0.2, 0.25, 0.9), at(0, -0.8, -0.2), DARK, arm)
+		extra(Vector3.new(0.5, 0.5, 0.12), at(0, -0.8, -0.65), GOLD, arm)
 		piece(Vector3.new(0.12, 0.3, 2.6), at(0, -0.8, -1.95), if glowing then team else STEEL, arm, if glowing then Enum.Material.Neon else Enum.Material.Metal)
 	end
 	sword(rightArm)
@@ -139,7 +144,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?): any
 	gui.Name = "Tag"
 	gui.Size = UDim2.fromScale(if kind then 7 else 4, 1.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 5.6 * scale, 0)
-	gui.MaxDistance = 160
+	gui.MaxDistance = if NinjaModel.low then 90 else 160
 	gui.LightInfluence = 0
 	gui.Adornee = root
 	gui.Parent = root

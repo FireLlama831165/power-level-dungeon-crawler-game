@@ -26,6 +26,8 @@ two bases on the way and hold the Main City in the middle.
 - You earn 1 Shadow Token for each minute you play. The Black Market opens with the Bonus Cities and
   sells boosts (double money, double spawning, War Drums) and special fighters at about your level.
   Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
+- **Low Detail** hides small decorations, textures, shadows and grass blades to run faster. Phones start with
+  it on, and anyone can switch it with the button.
 - Leaving gives up your bases. Coins, tokens, upgrades, boosts and your 20 best ninjas are saved.
 
 ## Sound

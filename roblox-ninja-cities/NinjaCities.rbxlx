@@ -2793,6 +2793,93 @@ return Audio
         </Item>
         <Item class="ModuleScript" referent="14">
           <Properties>
+            <string name="Name">Detail</string>
+            <string name="Source"><![CDATA[--!strict
+-- Low Detail mode for phones and slow computers. It only changes this player's own view:
+-- small decorations are put away, textures and shadows go, and grass stops growing blades.
+local Lighting = game:GetService("Lighting")
+
+local Detail = {}
+
+local tiny: { [string]: boolean } = {}
+for _, name in {
+	"PavingStone", "Lattice", "Bloom", "Stem", "Berry", "Root", "BambooJoint", "Petals", "WallTile", "Bracket",
+	"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
+	"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
+	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
+	"Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "EmblemHole", "FlagStarHole", "Lotus",
+} do
+	tiny[name] = true
+end
+
+local low = false
+local stored: { [BasePart]: Instance } = {} -- part -> where it belongs
+local materials: { [BasePart]: Enum.Material } = {}
+
+local function simplify(thing: Instance)
+	if not low or not thing:IsA("BasePart") then
+		return
+	end
+	if tiny[thing.Name] then
+		if thing.Parent then
+			stored[thing] = thing.Parent
+			thing.Parent = nil
+		end
+	elseif thing.Material ~= Enum.Material.Neon and thing.Material ~= Enum.Material.SmoothPlastic then
+		materials[thing] = thing.Material
+		thing.Material = Enum.Material.SmoothPlastic
+	end
+end
+
+-- Only ordinary terrain grass has blades, so Low Detail swaps it for leafy grass.
+local function swapGrass(from: Enum.Material, to: Enum.Material)
+	local half, tile = 640, 320
+	for x = -half, half - tile, tile do
+		for z = -half, half - tile, tile do
+			local region = Region3.new(Vector3.new(x, -8, z), Vector3.new(x + tile, 4, z + tile))
+			workspace.Terrain:ReplaceMaterial(region:ExpandToGrid(4), 4, from, to)
+		end
+	end
+end
+
+function Detail.start(map: Instance)
+	map.DescendantAdded:Connect(function(thing)
+		task.defer(simplify, thing) -- towers and Bonus Cities are built later
+	end)
+end
+
+function Detail.set(map: Instance, on: boolean)
+	if on == low then
+		return
+	end
+	low = on
+	Lighting.GlobalShadows = not on
+	if on then
+		for _, thing in map:GetDescendants() do
+			simplify(thing)
+		end
+		swapGrass(Enum.Material.Grass, Enum.Material.LeafyGrass)
+		return
+	end
+	for part, parent in stored do
+		if parent:IsDescendantOf(map) then -- skip towers that have been rebuilt since
+			part.Parent = parent
+		end
+	end
+	table.clear(stored)
+	for part, material in materials do
+		part.Material = material
+	end
+	table.clear(materials)
+	swapGrass(Enum.Material.LeafyGrass, Enum.Material.Grass)
+end
+
+return Detail
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
 -- Everything on the screen: money, upgrades, the merge button and the war map.
@@ -2868,7 +2955,7 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 end
 
 -- onAction(name, ...) is called whenever the player presses something.
-function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> ()): any
+function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> (), onLowDetail: (boolean) -> ()): any
 	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
 	local scales: { UIScale } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
@@ -2953,18 +3040,18 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end)
 
 	-- Sound switches
-	local sound = panel("Sound", Vector2.new(0, 1), UDim2.new(0, 10, 1, -12), 190, 46)
-	local function switch(label: string, x: number, changed: (boolean) -> ())
-		local on = true
-		local b = button(sound, label, UDim2.fromOffset(x, 6), UDim2.fromOffset(86, 34), GREEN, label, 15)
+	local sound = panel("Sound", Vector2.new(0, 1), UDim2.new(0, 10, 1, -12), 292, 46)
+	local function switch(label: string, x: number, on: boolean, changed: (boolean) -> ())
+		local b = button(sound, label, UDim2.fromOffset(x, 6), UDim2.fromOffset(if label == "Low Detail" then 96 else 86, 34), if on then GREEN else OFF, label, 15)
 		b.Activated:Connect(function()
 			on = not on
 			b.BackgroundColor3 = if on then GREEN else OFF
 			changed(on)
 		end)
 	end
-	switch("Music", 6, onMusic)
-	switch("Sounds", 98, onEffects)
+	switch("Music", 6, true, onMusic)
+	switch("Sounds", 98, true, onEffects)
+	switch("Low Detail", 190, touch, onLowDetail)
 	if touch then -- the thumbstick lives in the bottom corner
 		sound.AnchorPoint = Vector2.zero
 		sound.Position = UDim2.new(0, 10, 0, 130)
@@ -3238,7 +3325,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="15">
+        <Item class="LocalScript" referent="16">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -3251,6 +3338,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Audio = require(script.Parent.Audio) :: any
+local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 
@@ -3269,29 +3357,9 @@ local lane = player:GetAttribute("Lane") :: number
 
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
--- Phones skip the smallest decorations to keep the game smooth. This only changes this player's view.
-if onPhone then
-	local tiny: { [string]: boolean } = {}
-	for _, name in {
-		"PavingStone", "Lattice", "Bloom", "Stem", "Berry", "Root", "BambooJoint", "Petals", "WallTile", "Bracket",
-		"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
-		"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
-		"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop",
-	} do
-		tiny[name] = true
-	end
-	local function trim(thing: Instance)
-		if tiny[thing.Name] and thing:IsA("BasePart") then
-			thing:Destroy()
-		end
-	end
-	for _, thing in map:GetDescendants() do
-		trim(thing)
-	end
-	map.DescendantAdded:Connect(function(thing)
-		task.defer(trim, thing) -- towers and Bonus Cities are built later
-	end)
-end
+Detail.start(map)
+Detail.set(map, onPhone) -- phones start in Low Detail
+NinjaModel.low = onPhone
 
 local effects = Instance.new("Folder")
 effects.Name = "Effects"
@@ -3540,7 +3608,16 @@ end)
 
 local hud = Hud.build(lane, onPhone, function(...)
 	action:FireServer(...)
-end, Audio.setMusic, Audio.setEffects)
+end, Audio.setMusic, Audio.setEffects, function(low: boolean)
+	Detail.set(map, low)
+	NinjaModel.low = low
+	for root, view in views do
+		view.drawn.model:Destroy()
+		view.drawn = draw(root)
+		view.state = ""
+	end
+	showSelection()
+end)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
 notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: string?)
 	hud.notice(message, color)
@@ -3595,14 +3672,14 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
 -- Draws one ninja. Higher levels are bigger, change outfit and pick up more gear.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
 
-local NinjaModel = {}
+local NinjaModel = { low = false } -- low: leave out the smallest pieces
 
 local OUTFITS = { -- a new one every 3 levels
 	Color3.fromRGB(62, 64, 78),
@@ -3669,18 +3746,23 @@ function NinjaModel.build(level: number, owner: number, kind: string?): any
 		return p, weld
 	end
 	local at = CFrame.new
+	local function extra(...: any)
+		if not NinjaModel.low then
+			piece(...)
+		end
+	end
 
 	local torso = piece(Vector3.new(1.7, 1.7, 0.9), at(0, 2.35, 0), outfit)
 	torso.CastShadow = true
-	piece(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso)
-	piece(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * CFrame.Angles(0, 0, 0.7), team, torso)
+	extra(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso)
+	extra(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * CFrame.Angles(0, 0, 0.7), team, torso)
 	local head = piece(Vector3.new(1.35, 1.25, 1.25), at(0, 1.5, 0), outfit, torso)
 	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), SKIN, head)
 	for _, side in { -1, 1 } do
-		piece(Vector3.new(0.18, 0.24, 0.08), at(side * 0.27, 0.08, -0.67), DARK, head)
+		extra(Vector3.new(0.18, 0.24, 0.08), at(side * 0.27, 0.08, -0.67), DARK, head)
 	end
 	piece(Vector3.new(1.42, 0.28, 1.32), at(0, 0.4, 0), team, head)
-	piece(Vector3.new(0.3, 1, 0.1), at(0.2, 0.1, 0.85) * CFrame.Angles(0.5, 0, 0.2), team, head)
+	extra(Vector3.new(0.3, 1, 0.1), at(0.2, 0.1, 0.85) * CFrame.Angles(0.5, 0, 0.2), team, head)
 
 	local _, leftLeg = piece(Vector3.new(0.72, 1.5, 0.8), at(-0.45, 0.75, 0), outfit)
 	local _, rightLeg = piece(Vector3.new(0.72, 1.5, 0.8), at(0.45, 0.75, 0), outfit)
@@ -3689,8 +3771,8 @@ function NinjaModel.build(level: number, owner: number, kind: string?): any
 
 	local glowing = level >= 16
 	local function sword(arm: BasePart)
-		piece(Vector3.new(0.2, 0.25, 0.9), at(0, -0.8, -0.2), DARK, arm)
-		piece(Vector3.new(0.5, 0.5, 0.12), at(0, -0.8, -0.65), GOLD, arm)
+		extra(Vector3.new(0.2, 0.25, 0.9), at(0, -0.8, -0.2), DARK, arm)
+		extra(Vector3.new(0.5, 0.5, 0.12), at(0, -0.8, -0.65), GOLD, arm)
 		piece(Vector3.new(0.12, 0.3, 2.6), at(0, -0.8, -1.95), if glowing then team else STEEL, arm, if glowing then Enum.Material.Neon else Enum.Material.Metal)
 	end
 	sword(rightArm)
@@ -3739,7 +3821,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?): any
 	gui.Name = "Tag"
 	gui.Size = UDim2.fromScale(if kind then 7 else 4, 1.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 5.6 * scale, 0)
-	gui.MaxDistance = 160
+	gui.MaxDistance = if NinjaModel.low then 90 else 160
 	gui.LightInfluence = 0
 	gui.Adornee = root
 	gui.Parent = root
@@ -3808,13 +3890,13 @@ return NinjaModel
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="17">
+  <Item class="Workspace" referent="18">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="18">
+    <Item class="Terrain" referent="19">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>
