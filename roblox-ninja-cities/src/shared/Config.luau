@@ -27,9 +27,8 @@ Config.BASE_DAMAGE = 8 -- per second
 Config.POWER_GROWTH = 2.2
 Config.MARCH_SPEED = 24
 
--- The crown on the flags of the strongest player
+-- The crown on the flags of the player with the strongest single ninja
 Config.CROWN_CHECK = 5 -- seconds between checks
-Config.CROWN_LEAD = 1.1 -- a rival needs this much more power to take it, so it doesn't flicker
 Config.CROWN_NEWS = 60 -- least seconds between announcements about it
 
 -- Money

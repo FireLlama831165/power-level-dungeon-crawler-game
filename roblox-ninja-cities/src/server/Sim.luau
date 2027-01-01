@@ -64,7 +64,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		cities = {} :: { [number]: City },
 		nextEvent = Config.EVENT_EVERY,
 		eventEnds = 0, -- 0 when no event is on
-		crowned = 0, -- lane of the strongest player, see Sim.updateCrown
+		crowned = 0, -- lane of the player with the strongest ninja, see Sim.updateCrown
 	}
 	local eventCount = 0
 	local nextId = 0
@@ -477,29 +477,30 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
 	end
 
-	-- The combined strength of everything a player has, at home and in the field. A level 1 ninja is 10.
+	-- The strength of a player's single strongest ninja, at home or in the field. A level 1 ninja is 10.
 	function Sim.power(lane: number): number
-		local total = 0
+		local best = 0
 		for _, unit in Sim.units do
 			if unit.owner == lane then
 				local fighter = if unit.kind then Config.Fighters[unit.kind] else nil
 				local bonus = if fighter then math.sqrt(fighter.hp * fighter.damage) else 1
-				total += 10 * Config.POWER_GROWTH ^ (unit.level - 1) * bonus
+				best = math.max(best, 10 * Config.POWER_GROWTH ^ (unit.level - 1) * bonus)
 			end
 		end
-		return total
+		return best
 	end
 
 	-- Works out who wears the crown. Returns their lane, or 0 while nobody has any ninjas.
+	-- On a tie the crown stays where it is: a rival needs a stronger ninja to take it.
 	function Sim.updateCrown(): number
 		local holder = Sim.crowned
-		local best = if Sim.cities[holder] then Sim.power(holder) * Config.CROWN_LEAD else 0
+		local best = if Sim.cities[holder] then Sim.power(holder) else 0
 		if best == 0 then
 			holder = 0
 		end
 		for lane in Sim.cities do
 			local power = Sim.power(lane)
-			if lane ~= holder and power > best then
+			if power > best then
 				holder, best = lane, power
 			end
 		end

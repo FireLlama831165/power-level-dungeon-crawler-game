@@ -212,7 +212,7 @@ local function showBases()
 	end
 end
 
--- Moves the crown to the strongest player's flags, on their city and every base they hold.
+-- Moves the crown to the flags of whoever has the strongest ninja, on their city and every base they hold.
 local lastCrownNews = 0
 local function showCrown()
 	local before = sim.crowned
@@ -232,7 +232,7 @@ local function showCrown()
 	end
 	if seats[now] and sim.now - lastCrownNews >= Config.CROWN_NEWS then
 		lastCrownNews = sim.now
-		notice:FireAllClients(ownerName(now) .. " is now the most powerful and wears the crown!", Config.CityColors[now], "capture")
+		notice:FireAllClients(ownerName(now) .. " has the strongest ninja and wears the crown!", Config.CityColors[now], "capture")
 	end
 end
 
