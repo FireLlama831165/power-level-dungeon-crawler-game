@@ -405,6 +405,7 @@ while true do
 		speed = player:GetAttribute("Speed") or 0,
 		startLevel = player:GetAttribute("StartLevel") or 0,
 	})
+	hud.setHome(player:GetAttribute("HomeWait") or 0)
 	local owners, levels = {}, {}
 	local prizes, leaders = {}, {}
 	for _, model in map:GetChildren() do

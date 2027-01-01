@@ -261,6 +261,8 @@ local function atStall(lane: number): boolean
 	return (root.Position - views.cities[lane].stall.counter.Position).Magnitude <= Config.STALL_RANGE + 6
 end
 
+local homeReady: { [Player]: number } = {} -- when each player can next use the Home button
+
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
@@ -277,6 +279,7 @@ local function showPlayers()
 			player:SetAttribute("Field", sim.fieldCount(lane))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Tokens", city.tokens)
+			player:SetAttribute("HomeWait", math.max(0, math.ceil((homeReady[player] or 0) - sim.now)))
 			for key, item in Config.Market do
 				if item.type == "boost" then
 					player:SetAttribute("Boost_" .. key, math.ceil(city.boosts[key] or 0))
@@ -375,6 +378,7 @@ local function onLeave(player: Player)
 		end
 	end
 	canSave[player] = nil
+	homeReady[player] = nil
 end
 
 Players.PlayerAdded:Connect(onJoin)
@@ -445,12 +449,18 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		return nil, nil
 	end,
 	home = function(lane) -- brings the player's own character back to their city
-		local character = seats[lane].Character
+		local player = seats[lane]
+		local wait = math.ceil((homeReady[player] or 0) - sim.now)
+		if wait > 0 then
+			return false, "You can go home again in " .. wait .. "s."
+		end
+		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if character and root and humanoid and humanoid.Health > 0 then
 			root.AssemblyLinearVelocity = Vector3.zero
 			character:PivotTo(views.cities[lane].spawn.CFrame * CFrame.new(0, 4, 0))
+			homeReady[player] = sim.now + Config.HOME_COOLDOWN
 		end
 		return nil, nil
 	end,

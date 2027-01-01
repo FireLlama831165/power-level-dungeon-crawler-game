@@ -74,6 +74,8 @@ Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's i
 Config.PRIZE_NINJAS = 3
 Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 
+Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
+
 -- Shadow Tokens: earned just by playing, spent at the Black Market
 Config.TOKEN_TIME = 60 -- seconds of play for each token
 

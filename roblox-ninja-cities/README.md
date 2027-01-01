@@ -26,7 +26,7 @@ two bases on the way and hold the Main City in the middle.
 - You earn 1 Shadow Token for each minute you play. Every home city has a Black Market stall. A hooded
   dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters at about your level.
   Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
-- The **Home** button at the top takes you back to your own city from anywhere.
+- The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
 - **Low Detail** hides small decorations, textures, shadows and grass blades to run faster. Phones start with
   it on, and anyone can switch it with the button.
 - Each city has its own flag and emblem, raised over every base it captures. The

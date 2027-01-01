@@ -325,6 +325,11 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
 	end
 
+	function hud.setHome(wait: number)
+		home.Text = if wait > 0 then wait .. "s" else "HOME"
+		home.BackgroundColor3 = if wait > 0 then OFF else Color3.fromRGB(64, 132, 220)
+	end
+
 	local toastCount = 0
 	function hud.notice(message: string, color: Color3)
 		toastCount += 1
