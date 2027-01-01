@@ -138,6 +138,18 @@ function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: numb
 	end
 end
 
+function hooks.daily(lane: number, number: number, amount: number, level: number)
+	local player = seats[lane]
+	if player then
+		local item = Config.Daily[number]
+		local prize = if item.seconds
+			then Config.short(amount) .. " gold"
+			elseif item.tokens then amount .. " Shadow Shards"
+			else "a Lv " .. level .. " " .. Config.Market[item.kind].name
+		notice:FireClient(player, "Daily Reward " .. number .. " of " .. #Config.Daily .. ": you got " .. prize .. "!", GOOD, "upgrade")
+	end
+end
+
 function hooks.shot(tower: any, unit: any)
 	shot:FireAllClients(Vector3.new(tower.x, 16, tower.z), Vector3.new(unit.x, 3.5, unit.z))
 end
@@ -265,6 +277,14 @@ local function showDealers()
 	end
 end
 
+-- The Daily Rewards board in each city shows how far that city's own player has come today.
+local function showBoards()
+	for lane, view in views.cities do
+		local city = sim.cities[lane]
+		World.showBoard(view.board, if city then math.floor(city.today) else nil)
+	end
+end
+
 local function atStall(lane: number): boolean
 	local character = seats[lane] and seats[lane].Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -297,6 +317,7 @@ local function showPlayers()
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Tokens", city.tokens)
+			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("HomeWait", math.max(0, math.ceil((homeReady[player] or 0) - sim.now)))
 			for key, item in Config.Market do
 				if item.type == "boost" then
@@ -616,5 +637,6 @@ RunService.Heartbeat:Connect(function(dt)
 	showNinjas()
 	showBases()
 	showDealers()
+	showBoards()
 	showPlayers()
 end)

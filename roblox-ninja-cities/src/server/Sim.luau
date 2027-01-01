@@ -51,6 +51,8 @@ export type City = {
 	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
+	day: number, -- the day `today` belongs to
+	today: number, -- seconds played that day, up to the last daily reward
 	boosts: { [string]: number }, -- seconds left
 	passes: { [string]: boolean }, -- owned from the Robux store
 	mergerOff: boolean, -- Auto Merge switched off by its owner
@@ -70,6 +72,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		cities = {} :: { [number]: City },
 		nextEvent = Config.EVENT_EVERY,
 		eventEnds = 0, -- 0 when no event is on
+		today = function(): number -- which day it is, in UTC
+			return os.time() // 86400
+		end,
 		crowned = 0, -- lane of the player with the strongest ninja, see Sim.updateCrown
 	}
 	local eventCount = 0
@@ -442,6 +447,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
+			day = data.day or 0,
+			today = data.today or 0,
 			boosts = data.boosts or {},
 			passes = {},
 			mergerOff = data.mergerOff == true,
@@ -509,6 +516,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
+			day = city.day,
+			today = math.floor(city.today),
 			boosts = table.clone(city.boosts),
 			mergerOff = city.mergerOff,
 			receipts = table.clone(city.receipts),
@@ -1124,6 +1133,37 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	---------------------------------------------------------------- Daily Rewards
+
+	local function giveDaily(lane: number, number: number)
+		local city, item = Sim.cities[lane], Config.Daily[number]
+		local amount, level = 0, 0
+		if item.seconds then
+			amount = Config.packCoins(city.best, item.seconds)
+			city.coins += amount
+		elseif item.tokens then
+			amount = item.tokens
+			city.tokens += amount
+		else
+			level = Config.dailyLevel(item, city.best, city.startLevel)
+			award(lane, level, item.kind)
+		end
+		emit("daily", lane, number, amount, level)
+	end
+
+	local function stepDaily(lane: number, city: City, dt: number)
+		local day = Sim.today()
+		if city.day ~= day then
+			city.day = day
+			city.today = 0
+		end
+		local before = city.today // Config.DAILY_EVERY
+		city.today = math.min(city.today + dt, Config.DAILY_EVERY * #Config.Daily)
+		for number = before + 1, city.today // Config.DAILY_EVERY do
+			giveDaily(lane, number)
+		end
+	end
+
 	local nextMerge = 0
 	function Sim.step(dt: number)
 		Sim.now += dt
@@ -1147,6 +1187,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				city.played -= Config.TOKEN_TIME
 				city.tokens += 1
 			end
+			stepDaily(lane, city, dt)
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
 				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)

@@ -184,7 +184,7 @@ end
 
 -- The picture panel of a shop card, with a bold tag such as "x2" in its corner.
 type Card = { picture: any, tag: TextLabel, stroke: UIStroke }
-local function pictureCard(card: TextButton, key: string, height: number, top: Color3, bottom: Color3): Card
+local function pictureCard(card: GuiObject, key: string, height: number, top: Color3, bottom: Color3): Card
 	card.BackgroundColor3 = INK
 	local stroke = make("UIStroke", card, { Color = OFF, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	local window = make("Frame", card, {
@@ -440,6 +440,100 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 		goods[key] = b
 	end
+
+	-- Daily Rewards, opened from a button under Home or at the board in your city. They are handed over by themselves.
+	local dailyHolder = panel("DailyButton", Vector2.new(1, 0), UDim2.new(0.5, -208, 0, 76), 116, 62)
+	local openDaily = button(dailyHolder, "OpenDaily", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(214, 92, 52), "", 20)
+	text(openDaily, "Title", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 24), 20, WHITE, true).Text = "DAILY"
+	local dailyNext = text(openDaily, "Next", UDim2.fromOffset(0, 28), UDim2.new(1, 0, 0, 16), 13, WHITE)
+	local daily = panel("Daily", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 520)
+	table.insert(windows, daily)
+	daily.Visible = false
+	daily.ZIndex = 6
+	text(daily, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Daily Rewards"
+	local dailyHint = text(daily, "Hint", UDim2.fromOffset(10, 40), UDim2.new(1, -20, 0, 18), 13, SOFT)
+	local closeDaily = button(daily, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeDaily.Activated:Connect(function()
+		daily.Visible = false
+	end)
+	local dailyBar = make("Frame", daily, { Name = "Bar", Position = UDim2.fromOffset(14, 64), Size = UDim2.new(1, -28, 0, 20), BackgroundColor3 = INK, BorderSizePixel = 0 })
+	round(dailyBar, 8)
+	local dailyFill = make("Frame", dailyBar, { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
+	round(dailyFill, 8)
+	local dailyPlayed = text(dailyBar, "Played", UDim2.new(), UDim2.fromScale(1, 1), 13, WHITE)
+	dailyPlayed.ZIndex = 2
+	type Reward = { card: Card, detail: TextLabel }
+	local rewards: { Reward } = {}
+	for i, item in Config.Daily do
+		local frame = make("Frame", daily, {
+			Name = "Reward" .. i,
+			Position = UDim2.fromOffset(14 + (i - 1) % 4 * 119, 94 + (i - 1) // 4 * 141),
+			Size = UDim2.fromOffset(113, 134),
+			BorderSizePixel = 0,
+		})
+		round(frame, 10)
+		text(frame, "Time", UDim2.fromOffset(4, 6), UDim2.new(1, -8, 0, 24), 16, WHITE, true).Text = Config.playTime(i * Config.DAILY_EVERY)
+		local scene = if item.seconds
+			then (if item.seconds < 600 then "coins_small" else "coins_large")
+			elseif item.tokens then (if item.tokens < 15 then "tokens_small" else "tokens_large")
+			else item.kind
+		rewards[i] = {
+			card = pictureCard(frame, scene, 76, SCENE_FOR[scene][1], SCENE_FOR[scene][2]),
+			detail = text(frame, "Detail", UDim2.fromOffset(2, 110), UDim2.new(1, -4, 0, 20), 13, WHITE),
+		}
+	end
+	local dailyState: any = nil
+	local function drawDaily()
+		local state = dailyState
+		if not state then
+			return
+		end
+		local done = state.today // Config.DAILY_EVERY
+		dailyHint.Text = "They arrive as you play and keep getting better. Resets in " .. Config.clock(state.untilReset)
+		dailyFill.Size = UDim2.fromScale(state.today / (Config.DAILY_EVERY * #Config.Daily), 1)
+		dailyPlayed.Text = "Played today: " .. Config.clock(state.today) .. " of " .. Config.playTime(Config.DAILY_EVERY * #Config.Daily)
+		for i, reward in rewards do
+			local item = Config.Daily[i]
+			local level = if item.kind then Config.dailyLevel(item, state.best, state.startLevel) else 1
+			local collected = i <= done
+			if not collected or not reward.card.picture.model then -- what you already have stays as it was
+				Pictures.draw(reward.card.picture, level, lane)
+			end
+			reward.card.picture.frame.ImageTransparency = if collected then 0.55 else 0
+			reward.card.stroke.Color = if collected then GREEN elseif i == done + 1 then GOLD else OFF
+			reward.card.tag.Text = if collected
+				then ""
+				elseif item.seconds then "+" .. Config.short(Config.packCoins(state.best, item.seconds))
+				elseif item.tokens then "+" .. item.tokens
+				else "Lv " .. level
+			reward.detail.TextColor3 = if collected then GREEN elseif i == done + 1 then GOLD else WHITE
+			reward.detail.Text = if collected
+				then "Collected"
+				elseif i == done + 1 then "In " .. Config.clock(i * Config.DAILY_EVERY - state.today)
+				elseif item.seconds then "Gold"
+				elseif item.tokens then "Shadow Shards"
+				else Config.Market[item.kind].name
+		end
+	end
+	-- state: today (seconds played), best, startLevel, untilReset (seconds)
+	local setDaily = function(state: any)
+		dailyState = state
+		local done = state.today // Config.DAILY_EVERY
+		dailyNext.Text = if done >= #Config.Daily then "All done" else "next " .. Config.clock((done + 1) * Config.DAILY_EVERY - state.today)
+		if daily.Visible then
+			drawDaily()
+		end
+	end
+	local function showDaily(open: boolean)
+		openOnly(daily, open)
+		if open then
+			drawDaily()
+			Pictures.watch(daily)
+		end
+	end
+	openDaily.Activated:Connect(function()
+		showDaily(not daily.Visible)
+	end)
 
 	-- The Robux store, opened from a button under Ranks. It stays hidden while nothing is on sale.
 	local storeHolder = panel("StoreButton", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 76), 116, 50)
@@ -811,7 +905,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore }
+	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -822,6 +916,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
 		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
 		storeHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8 + 68 * scale)
+		dailyHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8 + 68 * scale)
 	end
 
 	function hud.setHome(wait: number)
@@ -872,6 +967,10 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		for key, card in goodsCards do
 			Pictures.draw(card.picture, goodsLevel[key] or 1, lane)
 		end
+	end
+
+	function hud.openDaily()
+		showDaily(true)
 	end
 
 	function hud.openMarket()

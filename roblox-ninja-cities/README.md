@@ -30,6 +30,11 @@ two bases on the way and hold the Main City in the middle.
 - You earn 1 Shadow Shard for each minute you play. Every home city has a Black Market stall. A hooded
   dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters at about your level.
   Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
+- **Daily Rewards**: a board in every city, and the **Daily** button, show twelve rewards, one for each 15 minutes of
+  your first three hours of play each day. Each hour brings gold, Shadow Shards, more gold and then a fighter: a Ronin,
+  an Oni and, at three hours, a Shadow Master two levels above your best ninja. Each reward is worth more than the last. Gold and fighters grow with your level.
+  Rewards arrive by themselves, play time adds up over several visits, and the board starts over at midnight UTC.
+  Change them in `Config.Daily`.
 - The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
 - Ninjas have 40 levels, each with its own look: armour, weapons and auras build up from a wooden stick to
   a dragon. They are drawn in full detail close to the camera and more simply far away.

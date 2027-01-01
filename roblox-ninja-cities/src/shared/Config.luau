@@ -106,6 +106,19 @@ Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
 -- Shadow Shards: earned just by playing, spent at the Black Market
 Config.TOKEN_TIME = 60 -- seconds of play for each shard
 
+-- Daily Rewards: one for every DAILY_EVERY seconds of play, for the first three hours of play each day. A day starts
+-- at midnight UTC. Each row below is an hour. Gold is worth `seconds` of Config.packCoins, and a fighter arrives
+-- at the level of the player's best ninja plus `above`, so every reward grows with the player.
+-- Each reward is worth more than the one before. Counted in shards: 30 seconds of gold is about 1, and a fighter is its
+-- Black Market price, doubled for each level it arrives above the one sold there. That makes them worth
+-- 10, 12, 14, 16, then 20, 24, 28, 32, then 40, 50, 60 and 80.
+Config.DAILY_EVERY = 900
+Config.Daily = {
+	{ seconds = 300 }, { tokens = 12 }, { seconds = 420 }, { kind = "ronin", above = 0 },
+	{ seconds = 600 }, { tokens = 24 }, { seconds = 840 }, { kind = "oni", above = 1 },
+	{ seconds = 1200 }, { tokens = 50 }, { seconds = 1800 }, { kind = "master", above = 2 },
+} :: { any }
+
 -- The Black Market is a stall in every player's home city. Its dealer comes and goes with the Bonus Cities,
 -- and players can only buy while standing at their own stall.
 Config.STALL_RANGE = 16 -- how close they must be
@@ -237,6 +250,11 @@ function Config.packCoins(level: number, seconds: number): number
 	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end
 
+-- The level of a fighter on the Daily Rewards board.
+function Config.dailyLevel(item: any, best: number, startLevel: number): number
+	return math.min(Config.MAX_LEVEL, math.max(best, startLevel + 1) + item.above)
+end
+
 -- The level Strengthen brings a base to.
 function Config.strengthLevel(id: string, best: number): number
 	return math.max(1, best - (if id == "main" then Config.STRENGTH_BELOW_MAIN else Config.STRENGTH_BELOW))
@@ -250,6 +268,23 @@ function Config.defenseCost(id: string, key: string, built: number, level: numbe
 		return if goal > level then math.floor(item.cost * Config.ninjaIncome(goal)) else nil
 	end
 	return if built < item.max then math.floor(item.cost * (Config.DEFENSE_STEP_COST[built + 1] or 1) * Config.ninjaIncome(level)) else nil
+end
+
+-- 75 seconds is "1:15", and two hours "2:00:00".
+function Config.clock(seconds: number): string
+	if seconds >= 3600 then
+		return string.format("%d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
+	end
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+-- Round times in words: "45 min", "1 hr", "1 hr 15".
+function Config.playTime(seconds: number): string
+	local hours, minutes = seconds // 3600, seconds // 60 % 60
+	if hours == 0 then
+		return minutes .. " min"
+	end
+	return hours .. " hr" .. (if minutes > 0 then " " .. minutes else "")
 end
 
 function Config.playerName(display: string, username: string): string

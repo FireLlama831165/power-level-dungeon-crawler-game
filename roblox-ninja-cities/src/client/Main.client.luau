@@ -483,9 +483,9 @@ local dealerHome = CFrame.identity
 local function onDealer(thing: Instance)
 	if thing:IsA("ProximityPrompt") then
 		if thing:IsDescendantOf(myCity) then
-			thing.Triggered:Connect(hud.openMarket)
+			thing.Triggered:Connect(if thing.Name == "DailyPrompt" then hud.openDaily else hud.openMarket)
 		else
-			thing.Enabled = false -- you can only trade at your own stall
+			thing.Enabled = false -- you can only use the stall and the board in your own city
 		end
 	elseif thing.Name == "Dealer" and thing:IsA("Model") and thing.Parent == myCity then
 		burst(counter.Position + Vector3.new(0, 3, 0), SMOKE, 14)
@@ -642,6 +642,12 @@ while true do
 		startLevel = player:GetAttribute("StartLevel") or 0,
 		boosts = boosts,
 		bought = bought,
+	})
+	hud.setDaily({
+		today = player:GetAttribute("Today") or 0,
+		best = player:GetAttribute("Best") or 1,
+		startLevel = player:GetAttribute("StartLevel") or 0,
+		untilReset = 86400 - math.floor(workspace:GetServerTimeNow()) % 86400,
 	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	table.sort(mine, function(a: any, b: any)

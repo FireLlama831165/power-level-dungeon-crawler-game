@@ -126,6 +126,19 @@ Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
 -- Shadow Shards: earned just by playing, spent at the Black Market
 Config.TOKEN_TIME = 60 -- seconds of play for each shard
 
+-- Daily Rewards: one for every DAILY_EVERY seconds of play, for the first three hours of play each day. A day starts
+-- at midnight UTC. Each row below is an hour. Gold is worth `seconds` of Config.packCoins, and a fighter arrives
+-- at the level of the player's best ninja plus `above`, so every reward grows with the player.
+-- Each reward is worth more than the one before. Counted in shards: 30 seconds of gold is about 1, and a fighter is its
+-- Black Market price, doubled for each level it arrives above the one sold there. That makes them worth
+-- 10, 12, 14, 16, then 20, 24, 28, 32, then 40, 50, 60 and 80.
+Config.DAILY_EVERY = 900
+Config.Daily = {
+	{ seconds = 300 }, { tokens = 12 }, { seconds = 420 }, { kind = "ronin", above = 0 },
+	{ seconds = 600 }, { tokens = 24 }, { seconds = 840 }, { kind = "oni", above = 1 },
+	{ seconds = 1200 }, { tokens = 50 }, { seconds = 1800 }, { kind = "master", above = 2 },
+} :: { any }
+
 -- The Black Market is a stall in every player's home city. Its dealer comes and goes with the Bonus Cities,
 -- and players can only buy while standing at their own stall.
 Config.STALL_RANGE = 16 -- how close they must be
@@ -257,6 +270,11 @@ function Config.packCoins(level: number, seconds: number): number
 	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end
 
+-- The level of a fighter on the Daily Rewards board.
+function Config.dailyLevel(item: any, best: number, startLevel: number): number
+	return math.min(Config.MAX_LEVEL, math.max(best, startLevel + 1) + item.above)
+end
+
 -- The level Strengthen brings a base to.
 function Config.strengthLevel(id: string, best: number): number
 	return math.max(1, best - (if id == "main" then Config.STRENGTH_BELOW_MAIN else Config.STRENGTH_BELOW))
@@ -270,6 +288,23 @@ function Config.defenseCost(id: string, key: string, built: number, level: numbe
 		return if goal > level then math.floor(item.cost * Config.ninjaIncome(goal)) else nil
 	end
 	return if built < item.max then math.floor(item.cost * (Config.DEFENSE_STEP_COST[built + 1] or 1) * Config.ninjaIncome(level)) else nil
+end
+
+-- 75 seconds is "1:15", and two hours "2:00:00".
+function Config.clock(seconds: number): string
+	if seconds >= 3600 then
+		return string.format("%d:%02d:%02d", seconds // 3600, seconds // 60 % 60, seconds % 60)
+	end
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+-- Round times in words: "45 min", "1 hr", "1 hr 15".
+function Config.playTime(seconds: number): string
+	local hours, minutes = seconds // 3600, seconds // 60 % 60
+	if hours == 0 then
+		return minutes .. " min"
+	end
+	return hours .. " hr" .. (if minutes > 0 then " " .. minutes else "")
 end
 
 function Config.playerName(display: string, username: string): string
@@ -754,6 +789,18 @@ function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: numb
 	end
 end
 
+function hooks.daily(lane: number, number: number, amount: number, level: number)
+	local player = seats[lane]
+	if player then
+		local item = Config.Daily[number]
+		local prize = if item.seconds
+			then Config.short(amount) .. " gold"
+			elseif item.tokens then amount .. " Shadow Shards"
+			else "a Lv " .. level .. " " .. Config.Market[item.kind].name
+		notice:FireClient(player, "Daily Reward " .. number .. " of " .. #Config.Daily .. ": you got " .. prize .. "!", GOOD, "upgrade")
+	end
+end
+
 function hooks.shot(tower: any, unit: any)
 	shot:FireAllClients(Vector3.new(tower.x, 16, tower.z), Vector3.new(unit.x, 3.5, unit.z))
 end
@@ -881,6 +928,14 @@ local function showDealers()
 	end
 end
 
+-- The Daily Rewards board in each city shows how far that city's own player has come today.
+local function showBoards()
+	for lane, view in views.cities do
+		local city = sim.cities[lane]
+		World.showBoard(view.board, if city then math.floor(city.today) else nil)
+	end
+end
+
 local function atStall(lane: number): boolean
 	local character = seats[lane] and seats[lane].Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -913,6 +968,7 @@ local function showPlayers()
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Tokens", city.tokens)
+			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("HomeWait", math.max(0, math.ceil((homeReady[player] or 0) - sim.now)))
 			for key, item in Config.Market do
 				if item.type == "boost" then
@@ -1232,6 +1288,7 @@ RunService.Heartbeat:Connect(function(dt)
 	showNinjas()
 	showBases()
 	showDealers()
+	showBoards()
 	showPlayers()
 end)
 ]]></string>
@@ -1458,6 +1515,8 @@ export type City = {
 	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
+	day: number, -- the day `today` belongs to
+	today: number, -- seconds played that day, up to the last daily reward
 	boosts: { [string]: number }, -- seconds left
 	passes: { [string]: boolean }, -- owned from the Robux store
 	mergerOff: boolean, -- Auto Merge switched off by its owner
@@ -1477,6 +1536,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		cities = {} :: { [number]: City },
 		nextEvent = Config.EVENT_EVERY,
 		eventEnds = 0, -- 0 when no event is on
+		today = function(): number -- which day it is, in UTC
+			return os.time() // 86400
+		end,
 		crowned = 0, -- lane of the player with the strongest ninja, see Sim.updateCrown
 	}
 	local eventCount = 0
@@ -1849,6 +1911,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
+			day = data.day or 0,
+			today = data.today or 0,
 			boosts = data.boosts or {},
 			passes = {},
 			mergerOff = data.mergerOff == true,
@@ -1916,6 +1980,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
+			day = city.day,
+			today = math.floor(city.today),
 			boosts = table.clone(city.boosts),
 			mergerOff = city.mergerOff,
 			receipts = table.clone(city.receipts),
@@ -2531,6 +2597,37 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	---------------------------------------------------------------- Daily Rewards
+
+	local function giveDaily(lane: number, number: number)
+		local city, item = Sim.cities[lane], Config.Daily[number]
+		local amount, level = 0, 0
+		if item.seconds then
+			amount = Config.packCoins(city.best, item.seconds)
+			city.coins += amount
+		elseif item.tokens then
+			amount = item.tokens
+			city.tokens += amount
+		else
+			level = Config.dailyLevel(item, city.best, city.startLevel)
+			award(lane, level, item.kind)
+		end
+		emit("daily", lane, number, amount, level)
+	end
+
+	local function stepDaily(lane: number, city: City, dt: number)
+		local day = Sim.today()
+		if city.day ~= day then
+			city.day = day
+			city.today = 0
+		end
+		local before = city.today // Config.DAILY_EVERY
+		city.today = math.min(city.today + dt, Config.DAILY_EVERY * #Config.Daily)
+		for number = before + 1, city.today // Config.DAILY_EVERY do
+			giveDaily(lane, number)
+		end
+	end
+
 	local nextMerge = 0
 	function Sim.step(dt: number)
 		Sim.now += dt
@@ -2554,6 +2651,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				city.played -= Config.TOKEN_TIME
 				city.tokens += 1
 			end
+			stepDaily(lane, city, dt)
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
 				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
@@ -3568,6 +3666,100 @@ function World.dealer(view: any): Model
 	return model
 end
 
+-- The Daily Rewards board: a roofed notice board with a tile for each reward. -Z is the front.
+local TILE_COLORS = { gold = Color3.fromRGB(206, 138, 30), shard = Color3.fromRGB(122, 62, 200), fighter = Color3.fromRGB(190, 56, 48) }
+local function rewardBoard(city: Instance, frame: CFrame, color: Color3): any
+	local model = Instance.new("Model")
+	model.Name = "RewardBoard"
+	local at = frame * CFrame.new(0, World.GROUND, 0)
+	part(model, "BoardStep", Vector3.new(15, 0.5, 5), at * CFrame.new(0, 0.25, 0), DARK_STONE, M.Slate)
+	for _, side in { -1, 1 } do
+		part(model, "BoardPost", Vector3.new(0.9, 11.4, 0.9), at * CFrame.new(side * 6.6, 5.7, 0), DARK_WOOD, M.Wood)
+		deco(model, "BoardFoot", Vector3.new(1.5, 1, 1.5), at * CFrame.new(side * 6.6, 1, 0), STONE, M.Slate)
+		deco(model, "BoardBand", Vector3.new(1.05, 0.35, 1.05), at * CFrame.new(side * 6.6, 9.9, 0), GOLD, M.Metal)
+		paperLantern(model, at * Vector3.new(side * 8, 8.3, 0), LIGHT)
+		deco(model, "BoardArm", Vector3.new(2, 0.3, 0.3), at * CFrame.new(side * 7.6, 10.4, 0), DARK_WOOD, M.Wood)
+		-- two slopes of roof meeting over the middle, with a gold ridge
+		deco(model, "BoardRoof", Vector3.new(16.6, 0.45, 3.2), at * CFrame.new(0, 11.9, side * 1.3) * CFrame.Angles(side * 0.5, 0, 0), color, M.Wood)
+		deco(model, "BoardEave", Vector3.new(16.8, 0.3, 0.3), at * CFrame.new(0, 11.05, side * 2.75), GOLD, M.Metal)
+		beam(model, "BoardRail", at, Vector3.new(-6.6, if side == 1 then 10.2 else 2, 0), Vector3.new(6.6, if side == 1 then 10.2 else 2, 0), 0.6, 0.6, DARK_WOOD, M.Wood)
+	end
+	deco(model, "BoardRidge", Vector3.new(17.4, 0.5, 0.7), at * CFrame.new(0, 12.75, 0), GOLD, M.Metal)
+	local face = part(model, "BoardFace", Vector3.new(12.4, 7.8, 0.4), at * CFrame.new(0, 6.1, 0), PAPER, M.Wood)
+	model.PrimaryPart = face
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Rewards"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 50
+	gui.LightInfluence = 0.3
+	gui.MaxDistance = 160
+	gui.Parent = face
+	local brush = (Enum.Font :: any)[Config.FONT]
+	local function words(parent: Instance, name: string, y: number, height: number, ink: Color3): TextLabel
+		local label = Instance.new("TextLabel")
+		label.Name = name
+		label.BackgroundTransparency = 1
+		label.Position = UDim2.fromScale(0.03, y)
+		label.Size = UDim2.fromScale(0.94, height)
+		label.Font = brush
+		label.TextScaled = true
+		label.TextColor3 = ink
+		label.Parent = parent
+		return label
+	end
+	local INK = Color3.fromRGB(56, 30, 24)
+	words(gui, "Title", 0.02, 0.15, INK).Text = "Daily Rewards"
+	local clock = words(gui, "Clock", 0.87, 0.1, INK)
+	local tiles: { any } = {}
+	for i, item in Config.Daily do
+		local tile = Instance.new("Frame")
+		tile.Name = "Tile" .. i
+		tile.Position = UDim2.fromScale(0.03 + (i - 1) % 4 * 0.24, 0.19 + (i - 1) // 4 * 0.225)
+		tile.Size = UDim2.fromScale(0.22, 0.205)
+		tile.BorderSizePixel = 0
+		tile.Parent = gui
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = tile
+		words(tile, "Time", 0.08, 0.38, Color3.new(1, 1, 1)).Text = Config.playTime(i * Config.DAILY_EVERY)
+		tiles[i] = {
+			frame = tile,
+			prize = words(tile, "Prize", 0.5, 0.42, Color3.new(1, 1, 1)),
+			color = if item.seconds then TILE_COLORS.gold elseif item.tokens then TILE_COLORS.shard else TILE_COLORS.fighter,
+			name = if item.seconds then "Gold" elseif item.tokens then "Shards" else Config.Market[item.kind].name,
+		}
+	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "DailyPrompt"
+	prompt.ObjectText = "Daily Rewards"
+	prompt.ActionText = "Look"
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = face
+	model.Parent = city
+	return { clock = clock, tiles = tiles }
+end
+
+-- `seconds` is how long the city's player has played today, or nil if nobody lives there.
+function World.showBoard(board: any, seconds: number?)
+	local done = (seconds or 0) // Config.DAILY_EVERY
+	local text = if not seconds
+		then "Play to fill this board"
+		elseif done >= #Config.Daily then "All collected. New rewards tomorrow!"
+		else "Next reward in " .. Config.clock((done + 1) * Config.DAILY_EVERY - seconds)
+	if board.clock.Text == text then
+		return
+	end
+	board.clock.Text = text
+	for i, tile in board.tiles do
+		tile.frame.BackgroundColor3 = if i <= done then Color3.fromRGB(64, 150, 84) else tile.color
+		tile.prize.Text = if i <= done then "Collected" else tile.name
+	end
+end
+
 local function buildCity(map: Instance, lane: number): any
 	local model = Instance.new("Model")
 	model.Name = "City" .. lane
@@ -3641,8 +3833,9 @@ local function buildCity(map: Instance, lane: number): any
 	local label = sign(model, top.X, top.Y, top.Z, 44, 900)
 	label.Text = Config.CityNames[lane] .. " City"
 	local shop = stall(model, frame * CFrame.new(-37.5, 0, 32) * CFrame.Angles(0, -math.pi / 2, 0))
+	local board = rewardBoard(model, frame * CFrame.new(38, 0, 30) * CFrame.Angles(0, math.pi / 2, 0), color)
 	model.Parent = map
-	local view = { model = model, label = label, spawn = spawn, flags = flags, stall = shop }
+	local view = { model = model, label = label, spawn = spawn, flags = flags, stall = shop, board = board }
 	World.fly(view, lane, false, false)
 	return view
 end
@@ -4492,7 +4685,7 @@ end
 
 -- The picture panel of a shop card, with a bold tag such as "x2" in its corner.
 type Card = { picture: any, tag: TextLabel, stroke: UIStroke }
-local function pictureCard(card: TextButton, key: string, height: number, top: Color3, bottom: Color3): Card
+local function pictureCard(card: GuiObject, key: string, height: number, top: Color3, bottom: Color3): Card
 	card.BackgroundColor3 = INK
 	local stroke = make("UIStroke", card, { Color = OFF, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 	local window = make("Frame", card, {
@@ -4748,6 +4941,100 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 		goods[key] = b
 	end
+
+	-- Daily Rewards, opened from a button under Home or at the board in your city. They are handed over by themselves.
+	local dailyHolder = panel("DailyButton", Vector2.new(1, 0), UDim2.new(0.5, -208, 0, 76), 116, 62)
+	local openDaily = button(dailyHolder, "OpenDaily", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(214, 92, 52), "", 20)
+	text(openDaily, "Title", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 24), 20, WHITE, true).Text = "DAILY"
+	local dailyNext = text(openDaily, "Next", UDim2.fromOffset(0, 28), UDim2.new(1, 0, 0, 16), 13, WHITE)
+	local daily = panel("Daily", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 520)
+	table.insert(windows, daily)
+	daily.Visible = false
+	daily.ZIndex = 6
+	text(daily, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Daily Rewards"
+	local dailyHint = text(daily, "Hint", UDim2.fromOffset(10, 40), UDim2.new(1, -20, 0, 18), 13, SOFT)
+	local closeDaily = button(daily, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeDaily.Activated:Connect(function()
+		daily.Visible = false
+	end)
+	local dailyBar = make("Frame", daily, { Name = "Bar", Position = UDim2.fromOffset(14, 64), Size = UDim2.new(1, -28, 0, 20), BackgroundColor3 = INK, BorderSizePixel = 0 })
+	round(dailyBar, 8)
+	local dailyFill = make("Frame", dailyBar, { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
+	round(dailyFill, 8)
+	local dailyPlayed = text(dailyBar, "Played", UDim2.new(), UDim2.fromScale(1, 1), 13, WHITE)
+	dailyPlayed.ZIndex = 2
+	type Reward = { card: Card, detail: TextLabel }
+	local rewards: { Reward } = {}
+	for i, item in Config.Daily do
+		local frame = make("Frame", daily, {
+			Name = "Reward" .. i,
+			Position = UDim2.fromOffset(14 + (i - 1) % 4 * 119, 94 + (i - 1) // 4 * 141),
+			Size = UDim2.fromOffset(113, 134),
+			BorderSizePixel = 0,
+		})
+		round(frame, 10)
+		text(frame, "Time", UDim2.fromOffset(4, 6), UDim2.new(1, -8, 0, 24), 16, WHITE, true).Text = Config.playTime(i * Config.DAILY_EVERY)
+		local scene = if item.seconds
+			then (if item.seconds < 600 then "coins_small" else "coins_large")
+			elseif item.tokens then (if item.tokens < 15 then "tokens_small" else "tokens_large")
+			else item.kind
+		rewards[i] = {
+			card = pictureCard(frame, scene, 76, SCENE_FOR[scene][1], SCENE_FOR[scene][2]),
+			detail = text(frame, "Detail", UDim2.fromOffset(2, 110), UDim2.new(1, -4, 0, 20), 13, WHITE),
+		}
+	end
+	local dailyState: any = nil
+	local function drawDaily()
+		local state = dailyState
+		if not state then
+			return
+		end
+		local done = state.today // Config.DAILY_EVERY
+		dailyHint.Text = "They arrive as you play and keep getting better. Resets in " .. Config.clock(state.untilReset)
+		dailyFill.Size = UDim2.fromScale(state.today / (Config.DAILY_EVERY * #Config.Daily), 1)
+		dailyPlayed.Text = "Played today: " .. Config.clock(state.today) .. " of " .. Config.playTime(Config.DAILY_EVERY * #Config.Daily)
+		for i, reward in rewards do
+			local item = Config.Daily[i]
+			local level = if item.kind then Config.dailyLevel(item, state.best, state.startLevel) else 1
+			local collected = i <= done
+			if not collected or not reward.card.picture.model then -- what you already have stays as it was
+				Pictures.draw(reward.card.picture, level, lane)
+			end
+			reward.card.picture.frame.ImageTransparency = if collected then 0.55 else 0
+			reward.card.stroke.Color = if collected then GREEN elseif i == done + 1 then GOLD else OFF
+			reward.card.tag.Text = if collected
+				then ""
+				elseif item.seconds then "+" .. Config.short(Config.packCoins(state.best, item.seconds))
+				elseif item.tokens then "+" .. item.tokens
+				else "Lv " .. level
+			reward.detail.TextColor3 = if collected then GREEN elseif i == done + 1 then GOLD else WHITE
+			reward.detail.Text = if collected
+				then "Collected"
+				elseif i == done + 1 then "In " .. Config.clock(i * Config.DAILY_EVERY - state.today)
+				elseif item.seconds then "Gold"
+				elseif item.tokens then "Shadow Shards"
+				else Config.Market[item.kind].name
+		end
+	end
+	-- state: today (seconds played), best, startLevel, untilReset (seconds)
+	local setDaily = function(state: any)
+		dailyState = state
+		local done = state.today // Config.DAILY_EVERY
+		dailyNext.Text = if done >= #Config.Daily then "All done" else "next " .. Config.clock((done + 1) * Config.DAILY_EVERY - state.today)
+		if daily.Visible then
+			drawDaily()
+		end
+	end
+	local function showDaily(open: boolean)
+		openOnly(daily, open)
+		if open then
+			drawDaily()
+			Pictures.watch(daily)
+		end
+	end
+	openDaily.Activated:Connect(function()
+		showDaily(not daily.Visible)
+	end)
 
 	-- The Robux store, opened from a button under Ranks. It stays hidden while nothing is on sale.
 	local storeHolder = panel("StoreButton", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 76), 116, 50)
@@ -5119,7 +5406,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore }
+	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -5130,6 +5417,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
 		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
 		storeHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8 + 68 * scale)
+		dailyHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8 + 68 * scale)
 	end
 
 	function hud.setHome(wait: number)
@@ -5180,6 +5468,10 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		for key, card in goodsCards do
 			Pictures.draw(card.picture, goodsLevel[key] or 1, lane)
 		end
+	end
+
+	function hud.openDaily()
+		showDaily(true)
 	end
 
 	function hud.openMarket()
@@ -5769,9 +6061,9 @@ local dealerHome = CFrame.identity
 local function onDealer(thing: Instance)
 	if thing:IsA("ProximityPrompt") then
 		if thing:IsDescendantOf(myCity) then
-			thing.Triggered:Connect(hud.openMarket)
+			thing.Triggered:Connect(if thing.Name == "DailyPrompt" then hud.openDaily else hud.openMarket)
 		else
-			thing.Enabled = false -- you can only trade at your own stall
+			thing.Enabled = false -- you can only use the stall and the board in your own city
 		end
 	elseif thing.Name == "Dealer" and thing:IsA("Model") and thing.Parent == myCity then
 		burst(counter.Position + Vector3.new(0, 3, 0), SMOKE, 14)
@@ -5928,6 +6220,12 @@ while true do
 		startLevel = player:GetAttribute("StartLevel") or 0,
 		boosts = boosts,
 		bought = bought,
+	})
+	hud.setDaily({
+		today = player:GetAttribute("Today") or 0,
+		best = player:GetAttribute("Best") or 1,
+		startLevel = player:GetAttribute("StartLevel") or 0,
+		untilReset = 86400 - math.floor(workspace:GetServerTimeNow()) % 86400,
 	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	table.sort(mine, function(a: any, b: any)

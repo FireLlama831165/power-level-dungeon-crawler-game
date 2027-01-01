@@ -472,4 +472,83 @@ sim.cities[1].spawnAt, sim.cities[2].spawnAt = 0, 0
 run(sim, 31)
 check("Swift Spawning is faster", padCount(sim, 1) > padCount(sim, 2) * 1.3)
 
+-- Daily Rewards
+local day = 100
+local function daily()
+	local s = fresh(1)
+	s.today = function() return day end
+	return s
+end
+sim = daily()
+local got = {}
+local hooked = newSim(Config, { daily = function(lane, number, amount, level) table.insert(got, { number, amount, level }) end })
+hooked.start()
+hooked.today = function() return day end
+hooked.join(1)
+hooked.cities[1].best = 12
+hooked.cities[1].spawnAt = math.huge
+local EVERY, ALL = Config.DAILY_EVERY, Config.DAILY_EVERY * #Config.Daily
+check("the daily rewards cover three hours", ALL == 3 * 3600)
+hooked.step(1) -- starts the day
+hooked.cities[1].today = EVERY - 1
+local before = hooked.cities[1].coins
+hooked.step(0.5)
+check("no reward early", #got == 0)
+hooked.step(0.5)
+check("gold after 15 minutes, by level", #got == 1 and got[1][2] == Config.packCoins(12, 300) and hooked.cities[1].coins >= before + got[1][2])
+for n = 2, #Config.Daily do
+	hooked.cities[1].today = EVERY * n - 0.5
+	hooked.step(1)
+end
+local inOrder = #got == #Config.Daily
+for n, entry in got do
+	inOrder = inOrder and entry[1] == n
+end
+check("every reward once, in order", inOrder)
+local kinds = {}
+for _, unit in hooked.units do
+	if unit.owner == 1 and unit.kind then
+		kinds[unit.kind] = unit.level
+	end
+end
+check("each fighter beats the best ninja so far by more", kinds.ronin == 12 and kinds.oni == 13 and kinds.master == 15)
+local rising, last = true, 0
+for _, item in Config.Daily do
+	local worth = if item.seconds
+		then item.seconds / 30
+		elseif item.tokens then item.tokens
+		else Config.Market[item.kind].cost * 2 ^ (Config.Fighters[item.kind].below + item.above)
+	rising = rising and worth > last
+	last = worth
+end
+check("every daily reward is worth more than the one before", rising)
+for _ = 1, 100 do
+	hooked.step(20)
+end
+check("nothing more after three hours", #got == #Config.Daily and hooked.cities[1].today == ALL)
+local kept = hooked.save(1)
+hooked.leave(1)
+hooked.join(1, kept)
+hooked.step(1)
+check("rejoining gives nothing twice", #got == #Config.Daily)
+day += 1
+hooked.step(1)
+hooked.cities[1].today = EVERY - 0.5
+hooked.step(1)
+check("a new day starts over", #got == #Config.Daily + 1 and got[#got][1] == 1)
+sim.join(1, { best = 40 })
+sim.step(1)
+sim.cities[1].today = ALL - 0.5
+for pad = 1, Config.PADS do
+	sim.spawnOnPad(1, 3)
+end
+sim.step(1)
+local master = nil
+for _, unit in sim.units do
+	if unit.kind == "master" then
+		master = unit
+	end
+end
+check("a full city still gets its fighter, never above the top level", master ~= nil and master.level == Config.MAX_LEVEL)
+
 print(passed .. " checks passed")
