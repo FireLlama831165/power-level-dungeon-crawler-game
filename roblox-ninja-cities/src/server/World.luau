@@ -540,14 +540,15 @@ local function flagPole(parent: Instance, frame: CFrame, height: number, scale: 
 	return { frame = frame * CFrame.new(5.2 * scale, top, 0), scale = scale, drop = top - 8.5 * scale - 0.6 }
 end
 
--- Takes down whatever a base is flying and raises the new owner's flag. 0 is unclaimed.
-function World.raise(view: any, lane: number)
+-- Takes down whatever a place is flying and puts up this city's flag (0 is unclaimed).
+-- `hoist` sends it up the pole; otherwise it is simply swapped.
+function World.fly(view: any, lane: number, crowned: boolean, hoist: boolean)
 	for _, old in view.flying or {} do
 		old:Destroy()
 	end
 	view.flying = {}
 	for i, spot in view.flags do
-		view.flying[i] = Flags.build(view.model, spot.frame, lane, spot.scale, spot.drop)
+		view.flying[i] = Flags.build(view.model, spot.frame, lane, spot.scale, if hoist then spot.drop else 0, crowned)
 	end
 end
 
@@ -599,9 +600,9 @@ local function buildCity(map: Instance, lane: number): any
 	barrel(model, frame * CFrame.new(38.6, ground, -21))
 	barrel(model, frame * CFrame.new(41.2, ground, -22.4))
 	torii(model, frame * CFrame.new(0, 0, -44), 30, color)
+	local flags: { any } = {}
 	for _, side in { -1, 1 } do -- the city's own flag either side of the gate
-		local spot = flagPole(model, frame * CFrame.new(side * 23, 0, -38) * (if side == -1 then CFrame.Angles(0, math.pi, 0) else CFrame.identity), 32, 1.2)
-		Flags.build(model, spot.frame, lane, spot.scale, 0)
+		flags[#flags + 1] = flagPole(model, frame * CFrame.new(side * 23, 0, -38) * (if side == -1 then CFrame.Angles(0, math.pi, 0) else CFrame.identity), 32, 1.2)
 	end
 	pagoda(model, frame * CFrame.new(0, 0, 72), color, 3, 30)
 
@@ -624,7 +625,9 @@ local function buildCity(map: Instance, lane: number): any
 	local label = sign(model, top.X, top.Y, top.Z, 44, 900)
 	label.Text = Config.CityNames[lane] .. " City"
 	model.Parent = map
-	return { model = model, label = label, spawn = spawn }
+	local view = { model = model, label = label, spawn = spawn, flags = flags }
+	World.fly(view, lane, false, false)
+	return view
 end
 
 -- Lines and blocks set into the floor of a round base.

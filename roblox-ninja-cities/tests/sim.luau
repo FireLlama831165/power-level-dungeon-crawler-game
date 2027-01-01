@@ -274,4 +274,20 @@ end
 check("fighters win even fights", duel("ronin") and duel("oni") and duel("master"))
 check("War Drums win even fights", duel(nil, true) and not duel(nil, false))
 
+-- The crown
+sim = fresh(1, 2)
+check("nobody is crowned without ninjas", sim.updateCrown() == 0)
+give(sim, 1, 2, 3)
+give(sim, 2, 1, 3)
+check("the strongest player gets the crown", sim.updateCrown() == 1)
+give(sim, 2, 1, 3)
+check("a tie does not move it", sim.updateCrown() == 1)
+give(sim, 2, 1, 3)
+check("a stronger rival takes it", sim.updateCrown() == 2)
+sim.send(2, "outer2", "all")
+run(sim, 1)
+check("ninjas in the field still count", sim.updateCrown() == 2)
+sim.leave(2)
+check("it moves on when the holder leaves", sim.updateCrown() == 1)
+
 print(passed .. " checks passed")

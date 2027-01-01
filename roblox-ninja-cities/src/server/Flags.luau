@@ -44,6 +44,32 @@ local function petals(count: number, distance: number, size: number, color: Colo
 	return shapes
 end
 
+-- Worn above the emblem by the strongest player's flags.
+local CROWN: { Shape } = (function()
+	local gold = {
+		box(0, -0.75, 4.4, 0.9, 0, GOLD),
+		box(-1.8, 0.1, 0.8, 1.5, 8, GOLD),
+		box(0, 0.25, 0.95, 1.8, 0, GOLD),
+		box(1.8, 0.1, 0.8, 1.5, -8, GOLD),
+		dot(-1.95, 0.95, 0.85, GOLD),
+		dot(0, 1.3, 1, GOLD),
+		dot(1.95, 0.95, 0.85, GOLD),
+	}
+	local shapes = {}
+	for _, shape in gold do -- the same shapes, darker and a little bigger, make an outline
+		local edge = table.clone(shape)
+		edge.w += 0.4
+		edge.h += 0.4
+		edge.color = Color3.fromRGB(60, 34, 10)
+		table.insert(shapes, edge)
+	end
+	table.move(gold, 1, #gold, #shapes + 1, shapes)
+	table.insert(shapes, dot(-1.35, -0.75, 0.55, Color3.fromRGB(230, 50, 60)))
+	table.insert(shapes, dot(0, -0.75, 0.6, Color3.fromRGB(60, 140, 255)))
+	table.insert(shapes, dot(1.35, -0.75, 0.55, Color3.fromRGB(230, 50, 60)))
+	return shapes
+end)()
+
 local function color(lane: number): Color3
 	return Config.CityColors[lane]
 end
@@ -216,7 +242,7 @@ end
 
 -- A whole flag centred on `frame`. Lane 0 is the bare grey flag of an unclaimed base.
 -- `drop` is how far down the pole it starts when it is being raised.
-function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: number, drop: number): Model
+function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: number, drop: number, crowned: boolean?): Model
 	local model = Instance.new("Model")
 	model.Name = "Flag"
 	local design: Design? = designs[lane]
@@ -233,7 +259,10 @@ function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: numbe
 			plain("Tail", Vector3.new(wide, 2.2, 0.25) * scale, frame * CFrame.new(x * scale, -7.1 * scale, 0), design.second, Enum.Material.Fabric).Parent = model
 		end
 		draw(model, "Pattern", frame, design.pattern, scale, 0.3)
-		draw(model, "Emblem", frame * CFrame.new(0, 0.3 * scale, 0), design.emblem, scale * 0.95, 0.45)
+		draw(model, "Emblem", frame * CFrame.new(0, (if crowned then -1.2 else 0.3) * scale, 0), design.emblem, scale * (if crowned then 0.82 else 0.95), 0.45)
+		if crowned then
+			draw(model, "FlagCrown", frame * CFrame.new(0, 3.65 * scale, 0), CROWN, scale, 1)
+		end
 		for _, y in { 5.9, -5.9 } do
 			plain("Trim", Vector3.new(9.3, 0.4, 1.05) * scale, frame * CFrame.new(0, y * scale, 0), GOLD, Enum.Material.Metal).Parent = model
 		end

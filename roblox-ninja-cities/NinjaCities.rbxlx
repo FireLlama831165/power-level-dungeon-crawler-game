@@ -47,6 +47,11 @@ Config.BASE_DAMAGE = 8 -- per second
 Config.POWER_GROWTH = 2.2
 Config.MARCH_SPEED = 24
 
+-- The crown on the flags of the strongest player
+Config.CROWN_CHECK = 5 -- seconds between checks
+Config.CROWN_LEAD = 1.1 -- a rival needs this much more power to take it, so it doesn't flicker
+Config.CROWN_NEWS = 60 -- least seconds between announcements about it
+
 -- Money
 Config.START_COINS = 50
 Config.CITY_INCOME = 5 -- per second, before multipliers
@@ -274,6 +279,32 @@ local function petals(count: number, distance: number, size: number, color: Colo
 	return shapes
 end
 
+-- Worn above the emblem by the strongest player's flags.
+local CROWN: { Shape } = (function()
+	local gold = {
+		box(0, -0.75, 4.4, 0.9, 0, GOLD),
+		box(-1.8, 0.1, 0.8, 1.5, 8, GOLD),
+		box(0, 0.25, 0.95, 1.8, 0, GOLD),
+		box(1.8, 0.1, 0.8, 1.5, -8, GOLD),
+		dot(-1.95, 0.95, 0.85, GOLD),
+		dot(0, 1.3, 1, GOLD),
+		dot(1.95, 0.95, 0.85, GOLD),
+	}
+	local shapes = {}
+	for _, shape in gold do -- the same shapes, darker and a little bigger, make an outline
+		local edge = table.clone(shape)
+		edge.w += 0.4
+		edge.h += 0.4
+		edge.color = Color3.fromRGB(60, 34, 10)
+		table.insert(shapes, edge)
+	end
+	table.move(gold, 1, #gold, #shapes + 1, shapes)
+	table.insert(shapes, dot(-1.35, -0.75, 0.55, Color3.fromRGB(230, 50, 60)))
+	table.insert(shapes, dot(0, -0.75, 0.6, Color3.fromRGB(60, 140, 255)))
+	table.insert(shapes, dot(1.35, -0.75, 0.55, Color3.fromRGB(230, 50, 60)))
+	return shapes
+end)()
+
 local function color(lane: number): Color3
 	return Config.CityColors[lane]
 end
@@ -446,7 +477,7 @@ end
 
 -- A whole flag centred on `frame`. Lane 0 is the bare grey flag of an unclaimed base.
 -- `drop` is how far down the pole it starts when it is being raised.
-function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: number, drop: number): Model
+function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: number, drop: number, crowned: boolean?): Model
 	local model = Instance.new("Model")
 	model.Name = "Flag"
 	local design: Design? = designs[lane]
@@ -463,7 +494,10 @@ function Flags.build(parent: Instance, frame: CFrame, lane: number, scale: numbe
 			plain("Tail", Vector3.new(wide, 2.2, 0.25) * scale, frame * CFrame.new(x * scale, -7.1 * scale, 0), design.second, Enum.Material.Fabric).Parent = model
 		end
 		draw(model, "Pattern", frame, design.pattern, scale, 0.3)
-		draw(model, "Emblem", frame * CFrame.new(0, 0.3 * scale, 0), design.emblem, scale * 0.95, 0.45)
+		draw(model, "Emblem", frame * CFrame.new(0, (if crowned then -1.2 else 0.3) * scale, 0), design.emblem, scale * (if crowned then 0.82 else 0.95), 0.45)
+		if crowned then
+			draw(model, "FlagCrown", frame * CFrame.new(0, 3.65 * scale, 0), CROWN, scale, 1)
+		end
 		for _, y in { 5.9, -5.9 } do
 			plain("Trim", Vector3.new(9.3, 0.4, 1.05) * scale, frame * CFrame.new(0, y * scale, 0), GOLD, Enum.Material.Metal).Parent = model
 		end
@@ -577,7 +611,7 @@ function hooks.owner(base: any, previous: number)
 	for _, p in views.bases[base.id].paint do
 		p.Color = color
 	end
-	World.raise(views.bases[base.id], base.owner)
+	World.fly(views.bases[base.id], base.owner, base.owner > 0 and base.owner == sim.crowned, true)
 	if base.owner == 0 then
 		return
 	end
@@ -697,6 +731,30 @@ local function showBases()
 	end
 end
 
+-- Moves the crown to the strongest player's flags, on their city and every base they hold.
+local lastCrownNews = 0
+local function showCrown()
+	local before = sim.crowned
+	local now = sim.updateCrown()
+	if now == before then
+		return
+	end
+	for lane, view in views.cities do
+		if lane == before or lane == now then
+			World.fly(view, lane, lane == now, false)
+		end
+	end
+	for id, base in sim.bases do
+		if base.owner > 0 and (base.owner == before or base.owner == now) then
+			World.fly(views.bases[id], base.owner, base.owner == now, false)
+		end
+	end
+	if seats[now] and sim.now - lastCrownNews >= Config.CROWN_NEWS then
+		lastCrownNews = sim.now
+		notice:FireAllClients(ownerName(now) .. " is now the most powerful and wears the crown!", Config.CityColors[now], "capture")
+	end
+end
+
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
@@ -724,6 +782,7 @@ local function showPlayers()
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
 				stats.Coins.Value = Config.short(city.coins)
+				stats.Power.Value = Config.short(sim.power(lane))
 				stats.Bases.Value = owned
 				stats["King Time"].Value = math.floor(city.throneTime)
 			end
@@ -762,6 +821,7 @@ local function onJoin(player: Player)
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
 	addStat(stats, "StringValue", "Coins")
+	addStat(stats, "StringValue", "Power")
 	addStat(stats, "IntValue", "Bases")
 	addStat(stats, "IntValue", "King Time")
 	stats.Parent = player
@@ -898,7 +958,7 @@ end)
 
 ---------------------------------------------------------------- main loop
 
-local pending, second = 0, 0
+local pending, second, crownCheck = 0, 0, 0
 RunService.Heartbeat:Connect(function(dt)
 	pending = math.min(pending + dt, 0.5)
 	if pending < TICK then
@@ -908,10 +968,15 @@ RunService.Heartbeat:Connect(function(dt)
 		pending -= TICK
 		sim.step(TICK)
 		second += TICK
+		crownCheck += TICK
 	end
 	if second >= 1 then
 		second = 0
 		table.clear(budget)
+	end
+	if crownCheck >= Config.CROWN_CHECK then
+		crownCheck = 0
+		showCrown()
 	end
 	showNinjas()
 	showBases()
@@ -1037,6 +1102,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		cities = {} :: { [number]: City },
 		nextEvent = Config.EVENT_EVERY,
 		eventEnds = 0, -- 0 when no event is on
+		crowned = 0, -- lane of the strongest player, see Sim.updateCrown
 	}
 	local eventCount = 0
 	local nextId = 0
@@ -1447,6 +1513,36 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		total *= (Sim.multiplier(lane))
 		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
+	end
+
+	-- The combined strength of everything a player has, at home and in the field. A level 1 ninja is 10.
+	function Sim.power(lane: number): number
+		local total = 0
+		for _, unit in Sim.units do
+			if unit.owner == lane then
+				local fighter = if unit.kind then Config.Fighters[unit.kind] else nil
+				local bonus = if fighter then math.sqrt(fighter.hp * fighter.damage) else 1
+				total += 10 * Config.POWER_GROWTH ^ (unit.level - 1) * bonus
+			end
+		end
+		return total
+	end
+
+	-- Works out who wears the crown. Returns their lane, or 0 while nobody has any ninjas.
+	function Sim.updateCrown(): number
+		local holder = Sim.crowned
+		local best = if Sim.cities[holder] then Sim.power(holder) * Config.CROWN_LEAD else 0
+		if best == 0 then
+			holder = 0
+		end
+		for lane in Sim.cities do
+			local power = Sim.power(lane)
+			if lane ~= holder and power > best then
+				holder, best = lane, power
+			end
+		end
+		Sim.crowned = holder
+		return holder
 	end
 
 	function Sim.merge(lane: number, fromId: number, intoId: number): boolean
@@ -2530,14 +2626,15 @@ local function flagPole(parent: Instance, frame: CFrame, height: number, scale: 
 	return { frame = frame * CFrame.new(5.2 * scale, top, 0), scale = scale, drop = top - 8.5 * scale - 0.6 }
 end
 
--- Takes down whatever a base is flying and raises the new owner's flag. 0 is unclaimed.
-function World.raise(view: any, lane: number)
+-- Takes down whatever a place is flying and puts up this city's flag (0 is unclaimed).
+-- `hoist` sends it up the pole; otherwise it is simply swapped.
+function World.fly(view: any, lane: number, crowned: boolean, hoist: boolean)
 	for _, old in view.flying or {} do
 		old:Destroy()
 	end
 	view.flying = {}
 	for i, spot in view.flags do
-		view.flying[i] = Flags.build(view.model, spot.frame, lane, spot.scale, spot.drop)
+		view.flying[i] = Flags.build(view.model, spot.frame, lane, spot.scale, if hoist then spot.drop else 0, crowned)
 	end
 end
 
@@ -2589,9 +2686,9 @@ local function buildCity(map: Instance, lane: number): any
 	barrel(model, frame * CFrame.new(38.6, ground, -21))
 	barrel(model, frame * CFrame.new(41.2, ground, -22.4))
 	torii(model, frame * CFrame.new(0, 0, -44), 30, color)
+	local flags: { any } = {}
 	for _, side in { -1, 1 } do -- the city's own flag either side of the gate
-		local spot = flagPole(model, frame * CFrame.new(side * 23, 0, -38) * (if side == -1 then CFrame.Angles(0, math.pi, 0) else CFrame.identity), 32, 1.2)
-		Flags.build(model, spot.frame, lane, spot.scale, 0)
+		flags[#flags + 1] = flagPole(model, frame * CFrame.new(side * 23, 0, -38) * (if side == -1 then CFrame.Angles(0, math.pi, 0) else CFrame.identity), 32, 1.2)
 	end
 	pagoda(model, frame * CFrame.new(0, 0, 72), color, 3, 30)
 
@@ -2614,7 +2711,9 @@ local function buildCity(map: Instance, lane: number): any
 	local label = sign(model, top.X, top.Y, top.Z, 44, 900)
 	label.Text = Config.CityNames[lane] .. " City"
 	model.Parent = map
-	return { model = model, label = label, spawn = spawn }
+	local view = { model = model, label = label, spawn = spawn, flags = flags }
+	World.fly(view, lane, false, false)
+	return view
 end
 
 -- Lines and blocks set into the floor of a round base.

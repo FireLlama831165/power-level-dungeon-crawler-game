@@ -28,7 +28,8 @@ two bases on the way and hold the Main City in the middle.
   Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
 - **Low Detail** hides small decorations, textures, shadows and grass blades to run faster. Phones start with
   it on, and anyone can switch it with the button.
-- Each city has its own flag and emblem, raised over every base it captures.
+- Each city has its own flag and emblem, raised over every base it captures. The
+  player with the most power (all their ninjas added up) has a gold crown on theirs.
 - Leaving gives up your bases. Coins, tokens, upgrades, boosts and your 20 best ninjas are saved.
 
 ## Sound

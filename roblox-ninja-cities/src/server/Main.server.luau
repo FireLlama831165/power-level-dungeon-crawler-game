@@ -92,7 +92,7 @@ function hooks.owner(base: any, previous: number)
 	for _, p in views.bases[base.id].paint do
 		p.Color = color
 	end
-	World.raise(views.bases[base.id], base.owner)
+	World.fly(views.bases[base.id], base.owner, base.owner > 0 and base.owner == sim.crowned, true)
 	if base.owner == 0 then
 		return
 	end
@@ -212,6 +212,30 @@ local function showBases()
 	end
 end
 
+-- Moves the crown to the strongest player's flags, on their city and every base they hold.
+local lastCrownNews = 0
+local function showCrown()
+	local before = sim.crowned
+	local now = sim.updateCrown()
+	if now == before then
+		return
+	end
+	for lane, view in views.cities do
+		if lane == before or lane == now then
+			World.fly(view, lane, lane == now, false)
+		end
+	end
+	for id, base in sim.bases do
+		if base.owner > 0 and (base.owner == before or base.owner == now) then
+			World.fly(views.bases[id], base.owner, base.owner == now, false)
+		end
+	end
+	if seats[now] and sim.now - lastCrownNews >= Config.CROWN_NEWS then
+		lastCrownNews = sim.now
+		notice:FireAllClients(ownerName(now) .. " is now the most powerful and wears the crown!", Config.CityColors[now], "capture")
+	end
+end
+
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
@@ -239,6 +263,7 @@ local function showPlayers()
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
 				stats.Coins.Value = Config.short(city.coins)
+				stats.Power.Value = Config.short(sim.power(lane))
 				stats.Bases.Value = owned
 				stats["King Time"].Value = math.floor(city.throneTime)
 			end
@@ -277,6 +302,7 @@ local function onJoin(player: Player)
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
 	addStat(stats, "StringValue", "Coins")
+	addStat(stats, "StringValue", "Power")
 	addStat(stats, "IntValue", "Bases")
 	addStat(stats, "IntValue", "King Time")
 	stats.Parent = player
@@ -413,7 +439,7 @@ end)
 
 ---------------------------------------------------------------- main loop
 
-local pending, second = 0, 0
+local pending, second, crownCheck = 0, 0, 0
 RunService.Heartbeat:Connect(function(dt)
 	pending = math.min(pending + dt, 0.5)
 	if pending < TICK then
@@ -423,10 +449,15 @@ RunService.Heartbeat:Connect(function(dt)
 		pending -= TICK
 		sim.step(TICK)
 		second += TICK
+		crownCheck += TICK
 	end
 	if second >= 1 then
 		second = 0
 		table.clear(budget)
+	end
+	if crownCheck >= Config.CROWN_CHECK then
+		crownCheck = 0
+		showCrown()
 	end
 	showNinjas()
 	showBases()
