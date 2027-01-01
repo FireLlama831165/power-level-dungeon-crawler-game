@@ -5,6 +5,7 @@ export type Unit = {
 	id: number,
 	owner: number, -- lane number, 0 for unclaimed defenders
 	level: number,
+	kind: string?, -- a black market fighter, see Config.Fighters
 	hp: number,
 	maxHp: number,
 	x: number,
@@ -45,6 +46,10 @@ export type City = {
 	shieldUntil: number,
 	throneTime: number,
 	best: number,
+	tokens: number,
+	played: number, -- seconds towards the next token
+	boosts: { [string]: number }, -- seconds left
+	bought: { [string]: boolean }, -- fighters already bought at this market
 }
 
 local MELEE = 5
@@ -73,13 +78,32 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return math.sqrt((ax - bx) ^ 2 + (az - bz) ^ 2)
 	end
 
-	local function newUnit(owner: number, level: number, x: number, z: number): Unit
+	local function maxHealth(level: number, kind: string?): number
+		return Config.hp(level) * (if kind then Config.Fighters[kind].hp else 1)
+	end
+
+	local function boosted(lane: number, boost: string): boolean
+		local city = Sim.cities[lane]
+		return city ~= nil and (city.boosts[boost] or 0) > 0
+	end
+
+	-- Damage per second, with fighter powers and War Drums.
+	local function strength(unit: Unit): number
+		local damage = Config.damage(unit.level)
+		if unit.kind then
+			damage *= Config.Fighters[unit.kind].damage
+		end
+		return if boosted(unit.owner, "war") then damage * Config.WAR_BOOST else damage
+	end
+
+	local function newUnit(owner: number, level: number, x: number, z: number, kind: string?): Unit
 		nextId += 1
-		local hp = Config.hp(level)
+		local hp = maxHealth(level, kind)
 		local unit: Unit = {
 			id = nextId,
 			owner = owner,
 			level = level,
+			kind = kind,
 			hp = hp,
 			maxHp = hp,
 			x = x,
@@ -311,7 +335,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 	local function setLevel(unit: Unit, level: number)
 		unit.level = level
-		unit.maxHp = Config.hp(level)
+		unit.maxHp = maxHealth(level, unit.kind)
 		unit.hp = unit.maxHp
 		local city = Sim.cities[unit.owner]
 		city.best = math.max(city.best, level)
@@ -328,16 +352,24 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		city.pads[pad] = unit
 	end
 
-	function Sim.spawnOnPad(lane: number, level: number): Unit?
+	function Sim.spawnOnPad(lane: number, level: number, kind: string?): Unit?
 		local city = Sim.cities[lane]
 		local pad = freePad(city)
 		if not pad then
 			return nil
 		end
-		local unit = newUnit(lane, level, 0, 0)
+		local unit = newUnit(lane, level, 0, 0, kind)
 		putOnPad(city, unit, pad)
 		city.best = math.max(city.best, level)
 		return unit
+	end
+
+	-- Gives a player a ninja. If the city is full it waits at the gate for a free pad.
+	local function award(lane: number, level: number, kind: string?)
+		if not Sim.spawnOnPad(lane, level, kind) then
+			local x, z = Config.ringPosition(lane * 2 - 1)
+			Sim.sendHome(newUnit(lane, level, x, z, kind))
+		end
 	end
 
 	function Sim.join(lane: number, save: any?): City
@@ -352,10 +384,18 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
+			tokens = data.tokens or 0,
+			played = data.played or 0,
+			boosts = data.boosts or {},
+			bought = {},
 		}
 		Sim.cities[lane] = city
-		for _, level in data.ninjas or {} do
-			Sim.spawnOnPad(lane, level)
+		for _, saved in data.ninjas or {} do
+			if type(saved) == "table" then
+				Sim.spawnOnPad(lane, saved.level, if Config.Fighters[saved.kind] then saved.kind else nil)
+			else
+				Sim.spawnOnPad(lane, saved)
+			end
 		end
 		-- A fresh start on your own road, even if someone took it while the city was empty.
 		Sim.resetBase(Sim.bases["outer" .. lane])
@@ -381,15 +421,23 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	-- What gets written to the DataStore. The strongest ninjas are kept, wherever they were.
 	function Sim.save(lane: number): any
 		local city = Sim.cities[lane]
-		local ninjas: { number } = {}
+		local mine: { Unit } = {}
 		for _, unit in Sim.units do
 			if unit.owner == lane then
-				table.insert(ninjas, unit.level)
+				table.insert(mine, unit)
 			end
 		end
-		table.sort(ninjas, function(a: number, b: number)
-			return a > b
+		table.sort(mine, function(a: Unit, b: Unit)
+			if a.level ~= b.level then
+				return a.level > b.level
+			end
+			return a.kind ~= nil and b.kind == nil
 		end)
+		-- An ordinary ninja is saved as just its level, a fighter as its level and kind.
+		local ninjas: { any } = {}
+		for i, unit in mine do
+			ninjas[i] = if unit.kind then { level = unit.level, kind = unit.kind } else unit.level
+		end
 		for i = #ninjas, Config.PADS + 1, -1 do
 			ninjas[i] = nil
 		end
@@ -399,6 +447,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			startLevel = city.startLevel,
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
+			tokens = city.tokens,
+			played = math.floor(city.played),
+			boosts = table.clone(city.boosts),
 			ninjas = ninjas,
 		}
 	end
@@ -421,7 +472,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				total += Config.ninjaIncome(unit.level)
 			end
 		end
-		return total * (Sim.multiplier(lane))
+		total *= (Sim.multiplier(lane))
+		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
 	end
 
 	function Sim.merge(lane: number, fromId: number, intoId: number): boolean
@@ -432,32 +484,58 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		if not from.pad or not into.pad or from.level ~= into.level or into.level >= Config.MAX_LEVEL then
 			return false
 		end
+		into.kind = into.kind or from.kind
 		removeUnit(from)
 		setLevel(into, into.level + 1)
 		emit("merged", into)
 		return true
 	end
 
-	-- Merges pairs, weakest first, until nothing in the city matches.
+	-- Merges pairs, weakest first, until nothing in the city matches. Two fighters are never paired
+	-- up, because one of them would lose its powers; players can still choose to do that by hand.
 	function Sim.mergeAll(lane: number): number
 		local city = Sim.cities[lane]
 		local merges = 0
 		for level = 1, Config.MAX_LEVEL - 1 do
-			local waiting: Unit? = nil
+			local plain: { Unit }, fighters: { Unit } = {}, {}
 			for pad = 1, Config.PADS do
 				local unit = city.pads[pad]
 				if unit and unit.level == level then
-					if waiting then
-						Sim.merge(lane, unit.id, waiting.id)
-						merges += 1
-						waiting = nil
-					else
-						waiting = unit
-					end
+					table.insert(if unit.kind then fighters else plain, unit)
 				end
+			end
+			while #plain > 0 and #plain + #fighters > 1 do
+				local from = table.remove(plain) :: Unit
+				local into = (table.remove(fighters) or table.remove(plain)) :: Unit
+				Sim.merge(lane, from.id, into.id)
+				merges += 1
 			end
 		end
 		return merges
+	end
+
+	function Sim.buyMarket(lane: number, key: string): (boolean, string)
+		local city = Sim.cities[lane]
+		local item = Config.Market[key]
+		if Sim.eventEnds == 0 then
+			return false, "The Black Market is closed."
+		elseif city.bought[key] then
+			return false, "Sold out until the next Black Market."
+		elseif city.tokens < item.cost then
+			return false, "You need " .. item.cost - city.tokens .. " more Shadow Tokens."
+		end
+		city.tokens -= item.cost
+		if item.type == "boost" then
+			city.boosts[key] = (city.boosts[key] or 0) + item.seconds
+			if key == "spawn" then
+				city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed) / Config.SPAWN_BOOST)
+			end
+			return true, item.name .. " is active!"
+		end
+		city.bought[key] = true
+		local level = Config.fighterLevel(key, city.best, city.startLevel)
+		award(lane, level, key)
+		return true, "A Lv " .. level .. " " .. item.name .. " has joined your city!"
 	end
 
 	function Sim.buy(lane: number, key: string): (boolean, string)
@@ -590,7 +668,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			return
 		end
 		for _, other in city.pads do
-			if other.level == unit.level and other.level < Config.MAX_LEVEL then
+			if other.level == unit.level and other.level < Config.MAX_LEVEL and not (other.kind and unit.kind) then
+				other.kind = other.kind or unit.kind
 				Sim.units[unit.id] = nil
 				setLevel(other, other.level + 1)
 				emit("merged", other)
@@ -628,7 +707,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				walk(unit, enemy.x, enemy.z, dt)
 			else
 				unit.fighting = true
-				damage[enemy] = (damage[enemy] or 0) + Config.damage(unit.level) * dt
+				damage[enemy] = (damage[enemy] or 0) + strength(unit) * dt
 			end
 			return
 		end
@@ -648,7 +727,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 					walk(unit, nearest.x, nearest.z, dt)
 				else
 					unit.fighting = true
-					damage[nearest] = (damage[nearest] or 0) + Config.damage(unit.level) * dt
+					damage[nearest] = (damage[nearest] or 0) + strength(unit) * dt
 				end
 			else
 				local x, z = restSpot(unit, base)
@@ -785,6 +864,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		local weakest = Config.MAX_LEVEL
 		for _, city in Sim.cities do
 			weakest = math.min(weakest, city.best)
+			table.clear(city.bought)
 		end
 		eventCount += 1
 		Sim.eventEnds = Sim.now + Config.EVENT_LENGTH
@@ -827,11 +907,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 					Sim.cities[winner].coins += amount
 				else
 					for _ = 1, amount do
-						if not Sim.spawnOnPad(winner, level) then
-							-- No room at home: they wait at the gate for a free pad.
-							local x, z = Config.ringPosition(winner * 2 - 1)
-							Sim.sendHome(newUnit(winner, level, x, z))
-						end
+						award(winner, level)
 					end
 				end
 			end
@@ -867,9 +943,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			if Sim.bases.main.owner == lane then
 				city.throneTime += dt
 			end
+			city.played += dt
+			if city.played >= Config.TOKEN_TIME then
+				city.played -= Config.TOKEN_TIME
+				city.tokens += 1
+			end
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
-				city.spawnAt = Sim.now + Config.spawnTime(city.speed)
+				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1)
+			end
+		end
+
+		for _, city in Sim.cities do
+			for boost, left in city.boosts do
+				city.boosts[boost] = if left > dt then left - dt else nil
 			end
 		end
 

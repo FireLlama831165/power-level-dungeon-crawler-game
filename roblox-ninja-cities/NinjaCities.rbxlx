@@ -90,6 +90,31 @@ Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's i
 Config.PRIZE_NINJAS = 3
 Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 
+-- Shadow Tokens: earned just by playing, spent at the Black Market
+Config.TOKEN_TIME = 60 -- seconds of play for each token
+
+-- The Black Market opens and closes together with the Bonus Cities.
+-- Boosts last `seconds` (buying again adds more time). Each fighter can be bought once per opening.
+Config.Market = {
+	money = { order = 1, type = "boost", name = "Double Money", cost = 6, seconds = 300 },
+	spawn = { order = 2, type = "boost", name = "Double Spawning", cost = 6, seconds = 300 },
+	war = { order = 3, type = "boost", name = "War Drums", cost = 8, seconds = 180 },
+	ronin = { order = 4, type = "fighter", name = "Ronin", cost = 8 },
+	oni = { order = 5, type = "fighter", name = "Oni", cost = 8 },
+	master = { order = 6, type = "fighter", name = "Shadow Master", cost = 20 },
+}
+Config.MONEY_BOOST = 2
+Config.SPAWN_BOOST = 2
+Config.WAR_BOOST = 1.5 -- damage
+
+-- Black market fighters. `below` is how many levels under the buyer's best ninja they arrive.
+-- They keep their powers when merged with an ordinary ninja.
+Config.Fighters = {
+	ronin = { hp = 1, damage = 2, below = 1, color = Color3.fromRGB(255, 170, 90) },
+	oni = { hp = 2.5, damage = 1, below = 1, color = Color3.fromRGB(255, 95, 85) },
+	master = { hp = 2, damage = 2, below = 0, color = Color3.fromRGB(205, 130, 255) },
+}
+
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
 Config.CityColors = {
 	Color3.fromRGB(235, 74, 62),
@@ -103,19 +128,19 @@ Config.CityColors = {
 }
 Config.NEUTRAL_COLOR = Color3.fromRGB(120, 116, 110)
 
--- Sound. `id` is the number Roblox gives you after uploading the matching file from sounds/.
--- While it is 0 the game plays `standIn`, a sound that comes with Roblox, or nothing if there is none.
+-- Sound. These come from Roblox's free library (the Creator Store). To change one, find another
+-- there and paste in its ID. 0 means silent. The sounds/ folder has alternatives you can upload.
 Config.Sounds = {
-	music_calm = { id = 0, volume = 0.35 },
-	music_battle = { id = 0, volume = 0.4 },
-	merge = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
-	upgrade = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
-	march = { id = 0, volume = 0.7, standIn = "unsheath.wav" },
-	slash = { id = 0, volume = 0.5, standIn = "swordslash.wav" },
-	arrow = { id = 0, volume = 0.4, standIn = "swordlunge.wav" },
-	capture = { id = 0, volume = 0.7, standIn = "victory.wav" },
-	lost = { id = 0, volume = 0.7, standIn = "bass.wav" },
-	king = { id = 0, volume = 0.8, standIn = "victory.wav" },
+	music_calm = { id = 1846503297, volume = 0.35 }, -- Japanese Stone Garden
+	music_battle = { id = 9046674561, volume = 0.4 }, -- Taiko Thunderstorm
+	merge = { id = 9116394876, volume = 0.5 }, -- magic chimes
+	upgrade = { id = 9113728049, volume = 0.5 }, -- cash register
+	march = { id = 9046417006, volume = 0.7 }, -- short taiko hit
+	slash = { id = 9119747138, volume = 0.5 }, -- sword impact
+	arrow = { id = 9113166218, volume = 0.4 }, -- arrow passing by
+	capture = { id = 9046415691, volume = 0.7 }, -- "Shori" (victory) on taiko
+	lost = { id = 1837830656, volume = 0.7 }, -- deep boom
+	king = { id = 9125585534, volume = 0.8 }, -- gong
 }
 
 function Config.hp(level: number): number
@@ -128,6 +153,11 @@ end
 
 function Config.ninjaIncome(level: number): number
 	return Config.NINJA_INCOME * Config.NINJA_INCOME_GROWTH ^ (level - 1)
+end
+
+-- The level a black market fighter arrives at, for a player with this best ninja and upgrade.
+function Config.fighterLevel(kind: string, best: number, startLevel: number): number
+	return math.min(Config.MAX_LEVEL, math.max(best - (Config.Fighters :: any)[kind].below, startLevel + 1))
 end
 
 function Config.spawnTime(upgrade: number): number
@@ -314,7 +344,7 @@ function hooks.bonusStart(base: any)
 end
 
 function hooks.eventStart()
-	notice:FireAllClients("Bonus Cities have appeared on the ring road! Hold one the longest to win its prize.", GOOD, "march")
+	notice:FireAllClients("Bonus Cities have appeared on the ring road, and the Black Market is open!", GOOD, "march")
 end
 
 function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: number, level: number)
@@ -367,6 +397,7 @@ local function showNinjas()
 		end
 		-- Setting an attribute to the value it already has sends nothing.
 		root:SetAttribute("Level", unit.level)
+		root:SetAttribute("Kind", unit.kind)
 		root:SetAttribute("InCity", unit.pad ~= nil)
 		root:SetAttribute("Fighting", unit.fighting)
 		root:SetAttribute("Health", math.ceil(unit.hp / unit.maxHp * 50) / 50)
@@ -425,6 +456,15 @@ local function showPlayers()
 			player:SetAttribute("Speed", city.speed)
 			player:SetAttribute("StartLevel", city.startLevel)
 			player:SetAttribute("Field", sim.fieldCount(lane))
+			player:SetAttribute("Best", city.best)
+			player:SetAttribute("Tokens", city.tokens)
+			for key, item in Config.Market do
+				if item.type == "boost" then
+					player:SetAttribute("Boost_" .. key, math.ceil(city.boosts[key] or 0))
+				else
+					player:SetAttribute("Bought_" .. key, city.bought[key] == true)
+				end
+			end
 			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
@@ -568,6 +608,12 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		end
 		return nil, nil
 	end,
+	market = function(lane, key)
+		if type(key) == "string" and Config.Market[key] then
+			return sim.buyMarket(lane, key)
+		end
+		return nil, nil
+	end,
 	send = function(lane, target, amount)
 		if type(target) == "string" and type(amount) == "string" and AMOUNTS[amount] then
 			return sim.send(lane, target, amount)
@@ -579,7 +625,7 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	end,
 }
 
-local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", send = "march", recall = "march" }
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?
@@ -677,6 +723,7 @@ export type Unit = {
 	id: number,
 	owner: number, -- lane number, 0 for unclaimed defenders
 	level: number,
+	kind: string?, -- a black market fighter, see Config.Fighters
 	hp: number,
 	maxHp: number,
 	x: number,
@@ -717,6 +764,10 @@ export type City = {
 	shieldUntil: number,
 	throneTime: number,
 	best: number,
+	tokens: number,
+	played: number, -- seconds towards the next token
+	boosts: { [string]: number }, -- seconds left
+	bought: { [string]: boolean }, -- fighters already bought at this market
 }
 
 local MELEE = 5
@@ -745,13 +796,32 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return math.sqrt((ax - bx) ^ 2 + (az - bz) ^ 2)
 	end
 
-	local function newUnit(owner: number, level: number, x: number, z: number): Unit
+	local function maxHealth(level: number, kind: string?): number
+		return Config.hp(level) * (if kind then Config.Fighters[kind].hp else 1)
+	end
+
+	local function boosted(lane: number, boost: string): boolean
+		local city = Sim.cities[lane]
+		return city ~= nil and (city.boosts[boost] or 0) > 0
+	end
+
+	-- Damage per second, with fighter powers and War Drums.
+	local function strength(unit: Unit): number
+		local damage = Config.damage(unit.level)
+		if unit.kind then
+			damage *= Config.Fighters[unit.kind].damage
+		end
+		return if boosted(unit.owner, "war") then damage * Config.WAR_BOOST else damage
+	end
+
+	local function newUnit(owner: number, level: number, x: number, z: number, kind: string?): Unit
 		nextId += 1
-		local hp = Config.hp(level)
+		local hp = maxHealth(level, kind)
 		local unit: Unit = {
 			id = nextId,
 			owner = owner,
 			level = level,
+			kind = kind,
 			hp = hp,
 			maxHp = hp,
 			x = x,
@@ -983,7 +1053,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 	local function setLevel(unit: Unit, level: number)
 		unit.level = level
-		unit.maxHp = Config.hp(level)
+		unit.maxHp = maxHealth(level, unit.kind)
 		unit.hp = unit.maxHp
 		local city = Sim.cities[unit.owner]
 		city.best = math.max(city.best, level)
@@ -1000,16 +1070,24 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		city.pads[pad] = unit
 	end
 
-	function Sim.spawnOnPad(lane: number, level: number): Unit?
+	function Sim.spawnOnPad(lane: number, level: number, kind: string?): Unit?
 		local city = Sim.cities[lane]
 		local pad = freePad(city)
 		if not pad then
 			return nil
 		end
-		local unit = newUnit(lane, level, 0, 0)
+		local unit = newUnit(lane, level, 0, 0, kind)
 		putOnPad(city, unit, pad)
 		city.best = math.max(city.best, level)
 		return unit
+	end
+
+	-- Gives a player a ninja. If the city is full it waits at the gate for a free pad.
+	local function award(lane: number, level: number, kind: string?)
+		if not Sim.spawnOnPad(lane, level, kind) then
+			local x, z = Config.ringPosition(lane * 2 - 1)
+			Sim.sendHome(newUnit(lane, level, x, z, kind))
+		end
 	end
 
 	function Sim.join(lane: number, save: any?): City
@@ -1024,10 +1102,18 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
+			tokens = data.tokens or 0,
+			played = data.played or 0,
+			boosts = data.boosts or {},
+			bought = {},
 		}
 		Sim.cities[lane] = city
-		for _, level in data.ninjas or {} do
-			Sim.spawnOnPad(lane, level)
+		for _, saved in data.ninjas or {} do
+			if type(saved) == "table" then
+				Sim.spawnOnPad(lane, saved.level, if Config.Fighters[saved.kind] then saved.kind else nil)
+			else
+				Sim.spawnOnPad(lane, saved)
+			end
 		end
 		-- A fresh start on your own road, even if someone took it while the city was empty.
 		Sim.resetBase(Sim.bases["outer" .. lane])
@@ -1053,15 +1139,23 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	-- What gets written to the DataStore. The strongest ninjas are kept, wherever they were.
 	function Sim.save(lane: number): any
 		local city = Sim.cities[lane]
-		local ninjas: { number } = {}
+		local mine: { Unit } = {}
 		for _, unit in Sim.units do
 			if unit.owner == lane then
-				table.insert(ninjas, unit.level)
+				table.insert(mine, unit)
 			end
 		end
-		table.sort(ninjas, function(a: number, b: number)
-			return a > b
+		table.sort(mine, function(a: Unit, b: Unit)
+			if a.level ~= b.level then
+				return a.level > b.level
+			end
+			return a.kind ~= nil and b.kind == nil
 		end)
+		-- An ordinary ninja is saved as just its level, a fighter as its level and kind.
+		local ninjas: { any } = {}
+		for i, unit in mine do
+			ninjas[i] = if unit.kind then { level = unit.level, kind = unit.kind } else unit.level
+		end
 		for i = #ninjas, Config.PADS + 1, -1 do
 			ninjas[i] = nil
 		end
@@ -1071,6 +1165,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			startLevel = city.startLevel,
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
+			tokens = city.tokens,
+			played = math.floor(city.played),
+			boosts = table.clone(city.boosts),
 			ninjas = ninjas,
 		}
 	end
@@ -1093,7 +1190,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				total += Config.ninjaIncome(unit.level)
 			end
 		end
-		return total * (Sim.multiplier(lane))
+		total *= (Sim.multiplier(lane))
+		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
 	end
 
 	function Sim.merge(lane: number, fromId: number, intoId: number): boolean
@@ -1104,32 +1202,58 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		if not from.pad or not into.pad or from.level ~= into.level or into.level >= Config.MAX_LEVEL then
 			return false
 		end
+		into.kind = into.kind or from.kind
 		removeUnit(from)
 		setLevel(into, into.level + 1)
 		emit("merged", into)
 		return true
 	end
 
-	-- Merges pairs, weakest first, until nothing in the city matches.
+	-- Merges pairs, weakest first, until nothing in the city matches. Two fighters are never paired
+	-- up, because one of them would lose its powers; players can still choose to do that by hand.
 	function Sim.mergeAll(lane: number): number
 		local city = Sim.cities[lane]
 		local merges = 0
 		for level = 1, Config.MAX_LEVEL - 1 do
-			local waiting: Unit? = nil
+			local plain: { Unit }, fighters: { Unit } = {}, {}
 			for pad = 1, Config.PADS do
 				local unit = city.pads[pad]
 				if unit and unit.level == level then
-					if waiting then
-						Sim.merge(lane, unit.id, waiting.id)
-						merges += 1
-						waiting = nil
-					else
-						waiting = unit
-					end
+					table.insert(if unit.kind then fighters else plain, unit)
 				end
+			end
+			while #plain > 0 and #plain + #fighters > 1 do
+				local from = table.remove(plain) :: Unit
+				local into = (table.remove(fighters) or table.remove(plain)) :: Unit
+				Sim.merge(lane, from.id, into.id)
+				merges += 1
 			end
 		end
 		return merges
+	end
+
+	function Sim.buyMarket(lane: number, key: string): (boolean, string)
+		local city = Sim.cities[lane]
+		local item = Config.Market[key]
+		if Sim.eventEnds == 0 then
+			return false, "The Black Market is closed."
+		elseif city.bought[key] then
+			return false, "Sold out until the next Black Market."
+		elseif city.tokens < item.cost then
+			return false, "You need " .. item.cost - city.tokens .. " more Shadow Tokens."
+		end
+		city.tokens -= item.cost
+		if item.type == "boost" then
+			city.boosts[key] = (city.boosts[key] or 0) + item.seconds
+			if key == "spawn" then
+				city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed) / Config.SPAWN_BOOST)
+			end
+			return true, item.name .. " is active!"
+		end
+		city.bought[key] = true
+		local level = Config.fighterLevel(key, city.best, city.startLevel)
+		award(lane, level, key)
+		return true, "A Lv " .. level .. " " .. item.name .. " has joined your city!"
 	end
 
 	function Sim.buy(lane: number, key: string): (boolean, string)
@@ -1262,7 +1386,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			return
 		end
 		for _, other in city.pads do
-			if other.level == unit.level and other.level < Config.MAX_LEVEL then
+			if other.level == unit.level and other.level < Config.MAX_LEVEL and not (other.kind and unit.kind) then
+				other.kind = other.kind or unit.kind
 				Sim.units[unit.id] = nil
 				setLevel(other, other.level + 1)
 				emit("merged", other)
@@ -1300,7 +1425,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				walk(unit, enemy.x, enemy.z, dt)
 			else
 				unit.fighting = true
-				damage[enemy] = (damage[enemy] or 0) + Config.damage(unit.level) * dt
+				damage[enemy] = (damage[enemy] or 0) + strength(unit) * dt
 			end
 			return
 		end
@@ -1320,7 +1445,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 					walk(unit, nearest.x, nearest.z, dt)
 				else
 					unit.fighting = true
-					damage[nearest] = (damage[nearest] or 0) + Config.damage(unit.level) * dt
+					damage[nearest] = (damage[nearest] or 0) + strength(unit) * dt
 				end
 			else
 				local x, z = restSpot(unit, base)
@@ -1457,6 +1582,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		local weakest = Config.MAX_LEVEL
 		for _, city in Sim.cities do
 			weakest = math.min(weakest, city.best)
+			table.clear(city.bought)
 		end
 		eventCount += 1
 		Sim.eventEnds = Sim.now + Config.EVENT_LENGTH
@@ -1499,11 +1625,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 					Sim.cities[winner].coins += amount
 				else
 					for _ = 1, amount do
-						if not Sim.spawnOnPad(winner, level) then
-							-- No room at home: they wait at the gate for a free pad.
-							local x, z = Config.ringPosition(winner * 2 - 1)
-							Sim.sendHome(newUnit(winner, level, x, z))
-						end
+						award(winner, level)
 					end
 				end
 			end
@@ -1539,9 +1661,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			if Sim.bases.main.owner == lane then
 				city.throneTime += dt
 			end
+			city.played += dt
+			if city.played >= Config.TOKEN_TIME then
+				city.played -= Config.TOKEN_TIME
+				city.tokens += 1
+			end
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
-				city.spawnAt = Sim.now + Config.spawnTime(city.speed)
+				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1)
+			end
+		end
+
+		for _, city in Sim.cities do
+			for boost, left in city.boosts do
+				city.boosts[boost] = if left > dt then left - dt else nil
 			end
 		end
 
@@ -1610,6 +1743,12 @@ local STONE = Color3.fromRGB(150, 146, 138)
 local DARK_WOOD = Color3.fromRGB(74, 48, 36)
 local PAPER = Color3.fromRGB(240, 228, 200)
 local GOLD = Color3.fromRGB(255, 200, 60)
+local DARK_STONE = Color3.fromRGB(104, 102, 104)
+local ROAD = Color3.fromRGB(176, 152, 116)
+local LIGHT = Color3.fromRGB(255, 170, 80)
+local IRON = Color3.fromRGB(70, 72, 80)
+local M = Enum.Material
+local random = Random.new(11)
 World.GROUND = 0.5 -- height of the paved areas everything stands on
 
 local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): Part
@@ -1631,6 +1770,39 @@ local function disc(parent: Instance, name: string, radius: number, top: number,
 	local p = part(parent, name, Vector3.new(2, radius * 2, radius * 2), cf, color, material)
 	p.Shape = Enum.PartType.Cylinder
 	return p
+end
+
+-- A part that is only there to look nice: nothing bumps into it and it costs little to draw.
+local function deco(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): Part
+	local p = part(parent, name, size, cf, color, material)
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false
+	return p
+end
+
+local function ball(parent: Instance, name: string, size: number, at: Vector3, color: Color3, material: Enum.Material?): Part
+	local p = deco(parent, name, Vector3.one * size, CFrame.new(at), color, material)
+	p.Shape = Enum.PartType.Ball
+	return p
+end
+
+-- An upright cylinder standing on `cf`.
+local function column(parent: Instance, name: string, width: number, height: number, cf: CFrame, color: Color3, material: Enum.Material?): Part
+	local p = deco(parent, name, Vector3.new(height, width, width), cf * CFrame.new(0, height / 2, 0) * CFrame.Angles(0, 0, math.pi / 2), color, material)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- A thin beam between two points of a frame.
+local function beam(parent: Instance, name: string, frame: CFrame, a: Vector3, b: Vector3, width: number, height: number, color: Color3, material: Enum.Material?): Part
+	local from, to = frame * a, frame * b
+	return deco(parent, name, Vector3.new(width, height, (to - from).Magnitude), CFrame.lookAt((from + to) / 2, to), color, material)
+end
+
+local function shade(color: Color3, amount: number): Color3
+	return Color3.new(math.clamp(color.R * amount, 0, 1), math.clamp(color.G * amount, 0, 1), math.clamp(color.B * amount, 0, 1))
 end
 
 -- A frame of reference out along a lane: -Z points at the Main City, +X is to the right.
@@ -1678,54 +1850,420 @@ local function sign(parent: Instance, x: number, y: number, z: number, width: nu
 	return label, bar, fill
 end
 
+local function paperLantern(parent: Instance, at: Vector3, color: Color3)
+	deco(parent, "Cord", Vector3.new(0.12, 1.2, 0.12), CFrame.new(at + Vector3.new(0, 1.6, 0)), DARK_WOOD)
+	ball(parent, "PaperLantern", 1.9, at, color, M.Neon)
+	deco(parent, "LanternCap", Vector3.new(1.1, 0.3, 1.1), CFrame.new(at + Vector3.new(0, 0.95, 0)), DARK_WOOD, M.Wood)
+	deco(parent, "LanternTail", Vector3.new(0.25, 0.9, 0.25), CFrame.new(at - Vector3.new(0, 1.3, 0)), GOLD)
+end
+
+local function brazier(parent: Instance, x: number, z: number, height: number)
+	local at = CFrame.new(x, 0, z)
+	column(parent, "BrazierFoot", 2.6, 1, at, DARK_STONE, M.Slate)
+	column(parent, "BrazierPost", 1.1, height, at, DARK_STONE, M.Slate)
+	column(parent, "BrazierBowl", 3, 1, at * CFrame.new(0, height, 0), IRON, M.Metal)
+	ball(parent, "Embers", 2, Vector3.new(x, height + 1, z), Color3.fromRGB(255, 110, 40), M.Neon)
+	ball(parent, "Flame", 1.3, Vector3.new(x + 0.2, height + 2, z), Color3.fromRGB(255, 190, 80), M.Neon)
+	ball(parent, "FlameTip", 0.7, Vector3.new(x - 0.1, height + 2.9, z), Color3.fromRGB(255, 230, 150), M.Neon)
+end
+
 local function torii(parent: Instance, frame: CFrame, width: number, color: Color3)
 	for _, side in { -1, 1 } do
-		part(parent, "GatePost", Vector3.new(3, 22, 3), frame * CFrame.new(side * width / 2, 11, 0), color, Enum.Material.Wood)
-		part(parent, "GateFoot", Vector3.new(4.5, 3, 4.5), frame * CFrame.new(side * width / 2, 1.5, 0), STONE, Enum.Material.Slate)
-	end
-	part(parent, "GateBeam", Vector3.new(width + 4, 2, 2), frame * CFrame.new(0, 17, 0), color, Enum.Material.Wood)
-	part(parent, "GateTop", Vector3.new(width + 14, 2.4, 4), frame * CFrame.new(0, 22.5, 0), DARK_WOOD, Enum.Material.Wood)
-	for _, side in { -1, 1 } do
+		local post = frame * CFrame.new(side * width / 2, 0, 0)
+		part(parent, "GatePost", Vector3.new(3, 22, 3), post * CFrame.new(0, 11, 0), color, M.Wood)
+		part(parent, "GateFoot", Vector3.new(4.5, 3, 4.5), post * CFrame.new(0, 1.5, 0), DARK_STONE, M.Slate)
+		deco(parent, "GateBand", Vector3.new(3.3, 0.6, 3.3), post * CFrame.new(0, 4, 0), GOLD, M.Metal)
+		deco(parent, "GateBand", Vector3.new(3.3, 0.6, 3.3), post * CFrame.new(0, 14.5, 0), GOLD, M.Metal)
+		deco(parent, "GateWedge", Vector3.new(1.2, 2.6, 3.6), post * CFrame.new(-side * 2, 17, 0), DARK_WOOD, M.Wood)
+		paperLantern(parent, (frame * CFrame.new(side * width * 0.27, 13.4, 0)).Position, LIGHT)
 		local tip = frame * CFrame.new(side * (width / 2 + 9), 23.6, 0) * CFrame.Angles(0, 0, side * 0.35)
-		part(parent, "GateTip", Vector3.new(7, 2.2, 4), tip, DARK_WOOD, Enum.Material.Wood)
+		part(parent, "GateTip", Vector3.new(7, 2.2, 4), tip, DARK_WOOD, M.Wood)
+		deco(parent, "GateTipGold", Vector3.new(0.6, 2.5, 4.3), tip * CFrame.new(side * 3.4, 0, 0), GOLD, M.Metal)
 	end
+	part(parent, "GateBeam", Vector3.new(width + 6, 2, 2), frame * CFrame.new(0, 17, 0), color, M.Wood)
+	part(parent, "GateLintel", Vector3.new(width + 11, 1.4, 3), frame * CFrame.new(0, 20.7, 0), color, M.Wood)
+	part(parent, "GateTop", Vector3.new(width + 14, 2, 4), frame * CFrame.new(0, 22.4, 0), DARK_WOOD, M.Wood)
+	-- Name plaque
+	deco(parent, "PlaqueFrame", Vector3.new(6, 3.6, 2.5), frame * CFrame.new(0, 18.8, 0), GOLD, M.Metal)
+	deco(parent, "Plaque", Vector3.new(5, 2.7, 2.8), frame * CFrame.new(0, 18.8, 0), DARK_WOOD, M.Wood)
+	-- Twisted rope with paper streamers
+	local last = Vector3.new(-width / 2, 15.6, -1.4)
+	for i = 1, 6 do
+		local across = i / 6
+		local nextPoint = Vector3.new((across - 0.5) * width, 15.6 - math.sin(across * math.pi) * 2.2, -1.4)
+		beam(parent, "Rope", frame, last, nextPoint, 0.6, 0.6, Color3.fromRGB(222, 200, 140), M.Fabric)
+		if i < 6 then
+			deco(parent, "Streamer", Vector3.new(0.8, 1.7, 0.1), frame * CFrame.new(nextPoint - Vector3.new(0, 1.1, 0)), Color3.new(1, 1, 1))
+		end
+		last = nextPoint
+	end
+end
+
+-- A tiled roof that curves up at the corners. `inner` is the width of the walls it sits on.
+-- Returns how tall it is.
+local function roof(parent: Instance, frame: CFrame, inner: number, reach: number, color: Color3, lanterns: boolean): number
+	local outer = inner + reach * 2
+	deco(parent, "Rafters", Vector3.new(outer - 1.6, 0.5, outer - 1.6), frame * CFrame.new(0, 0.25, 0), DARK_WOOD, M.WoodPlanks)
+	local layers = 5
+	local height = reach * 0.75
+	for i = 0, layers - 1 do
+		local t = i / layers
+		local width = outer - reach * 2 * t
+		local y = 0.5 + height * t * (0.55 + 0.45 * t)
+		local layer = part(parent, "RoofLayer", Vector3.new(width, height / layers + 0.25, width), frame * CFrame.new(0, y + 0.3, 0), if i % 2 == 0 then color else shade(color, 0.88), M.ClayRoofTiles)
+		layer.CastShadow = i == 0
+	end
+	local top = 0.5 + height
+	local ridge = shade(color, 0.62)
+	for face = 0, 3 do
+		local turned = frame * CFrame.Angles(0, face * math.pi / 2, 0)
+		-- Rows of tiles running down each side
+		local ribs = math.clamp(math.floor(outer / 5), 3, 7)
+		for i = 1, ribs do
+			local across = (i / (ribs + 1) - 0.5) * outer
+			local upper = math.clamp(across, -inner / 2, inner / 2)
+			beam(parent, "TileRow", turned, Vector3.new(across, 1.25, -outer / 2 + 0.1), Vector3.new(upper, top + 0.35, -inner / 2), 0.45, 0.45, ridge)
+		end
+		deco(parent, "Eave", Vector3.new(outer + 0.3, 0.7, 0.5), turned * CFrame.new(0, 0.75, -outer / 2), ridge)
+		-- Corner ridge, with its tip kicking up
+		local corner = Vector3.new(outer / 2, 1.3, -outer / 2)
+		beam(parent, "Hip", turned, corner, Vector3.new(inner / 2, top + 0.6, -inner / 2), 0.9, 0.9, ridge)
+		local tip = corner + Vector3.new(1.6, 1.5, -1.6)
+		beam(parent, "RoofTip", turned, corner - Vector3.new(0.4, 0.2, -0.4), tip, 0.8, 0.8, ridge)
+		ball(parent, "RoofTipGold", 1, turned * tip, GOLD, M.Metal)
+		if lanterns then
+			paperLantern(parent, turned * Vector3.new(outer / 2 - 1.2, -2.3, -outer / 2 + 1.2), LIGHT)
+		end
+	end
+	return top + 0.4
 end
 
 local function pagoda(parent: Instance, frame: CFrame, color: Color3, tiers: number, width: number)
-	local y = 0
-	part(parent, "PagodaBase", Vector3.new(width + 8, 3, width + 8), frame * CFrame.new(0, 1.5, 0), STONE, Enum.Material.Slate)
-	y = 3
+	-- Stone footing with steps up to the door, which faces -Z
+	part(parent, "Footing", Vector3.new(width + 10, 1.6, width + 10), frame * CFrame.new(0, 0.8, 0), DARK_STONE, M.Slate)
+	part(parent, "Terrace", Vector3.new(width + 7, 1.6, width + 7), frame * CFrame.new(0, 2.3, 0), STONE, M.Brick)
+	deco(parent, "TerraceTrim", Vector3.new(width + 7.5, 0.4, width + 7.5), frame * CFrame.new(0, 3, 0), shade(STONE, 1.2), M.Slate)
+	for i = 1, 3 do
+		part(parent, "Step", Vector3.new(width * 0.34, i * 0.85, 1.6), frame * CFrame.new(0, i * 0.425, -(width / 2 + 9.4 - i * 1.5)), STONE, M.Slate)
+	end
+	local y = 3.1
 	for tier = 1, tiers do
 		local w = width * (1 - (tier - 1) * 0.2)
-		part(parent, "Wall", Vector3.new(w, 9, w), frame * CFrame.new(0, y + 4.5, 0), PAPER)
-		for _, side in { -1, 1 } do
-			for _, face in { -1, 1 } do
-				part(parent, "Pillar", Vector3.new(1.4, 9, 1.4), frame * CFrame.new(side * w / 2, y + 4.5, face * w / 2), DARK_WOOD, Enum.Material.Wood)
+		local h = if tier == 1 then 9 else 7.5
+		local floor = frame * CFrame.new(0, y, 0)
+		part(parent, "Wall", Vector3.new(w, h, w), floor * CFrame.new(0, h / 2, 0), PAPER, M.Plaster)
+		for face = 0, 3 do
+			local side = floor * CFrame.Angles(0, face * math.pi / 2, 0)
+			local front = -w / 2
+			column(parent, "Pillar", 1.6, h, side * CFrame.new(w / 2, 0, front), color, M.Wood)
+			deco(parent, "PillarFoot", Vector3.new(2.2, 0.7, 2.2), side * CFrame.new(w / 2, 0.35, front), DARK_STONE, M.Slate)
+			deco(parent, "SillBeam", Vector3.new(w, 0.8, 0.5), side * CFrame.new(0, 0.5, front - 0.1), DARK_WOOD, M.Wood)
+			deco(parent, "MidBeam", Vector3.new(w, 0.5, 0.45), side * CFrame.new(0, h * 0.76, front - 0.1), DARK_WOOD, M.Wood)
+			deco(parent, "TopBeam", Vector3.new(w, 0.9, 0.8), side * CFrame.new(0, h - 0.45, front - 0.2), DARK_WOOD, M.Wood)
+			for i = -1, 1 do -- brackets holding up the roof
+				deco(parent, "Bracket", Vector3.new(0.8, 1.1, 2), side * CFrame.new(i * w * 0.3, h - 0.9, front - 1), color, M.Wood)
 			end
-			part(parent, "Window", Vector3.new(w * 0.22, 4, 0.4), frame * CFrame.new(side * w * 0.25, y + 5, -w / 2 - 0.1), GOLD, Enum.Material.Neon)
+			if tier == 1 and face == 0 then
+				deco(parent, "DoorFrame", Vector3.new(w * 0.3 + 1, h * 0.76, 0.6), side * CFrame.new(0, h * 0.38, front - 0.15), DARK_WOOD, M.Wood)
+				for _, half in { -1, 1 } do
+					local door = side * CFrame.new(half * w * 0.075, h * 0.34, front - 0.4)
+					deco(parent, "Door", Vector3.new(w * 0.15 - 0.15, h * 0.66, 0.4), door, shade(color, 0.7), M.WoodPlanks)
+					deco(parent, "DoorBand", Vector3.new(w * 0.15 - 0.15, 0.3, 0.5), door * CFrame.new(0, h * 0.18, 0), GOLD, M.Metal)
+					deco(parent, "DoorBand", Vector3.new(w * 0.15 - 0.15, 0.3, 0.5), door * CFrame.new(0, -h * 0.18, 0), GOLD, M.Metal)
+					ball(parent, "DoorRing", 0.6, door * Vector3.new(-half * w * 0.045, 0, -0.3), GOLD, M.Metal)
+				end
+			end
+			for _, half in { -1, 1 } do -- paper windows with wooden lattice
+				local wide = w * 0.2
+				local window = side * CFrame.new(half * w * 0.3, h * 0.42, front - 0.1)
+				deco(parent, "WindowFrame", Vector3.new(wide + 0.8, h * 0.42 + 0.8, 0.3), window, DARK_WOOD, M.Wood)
+				deco(parent, "WindowPaper", Vector3.new(wide, h * 0.42, 0.4), window, Color3.fromRGB(255, 214, 130), M.Neon)
+				deco(parent, "Lattice", Vector3.new(0.22, h * 0.42, 0.55), window, DARK_WOOD)
+				deco(parent, "Lattice", Vector3.new(wide, 0.22, 0.55), window * CFrame.new(0, h * 0.08, 0), DARK_WOOD)
+				deco(parent, "Lattice", Vector3.new(wide, 0.22, 0.55), window * CFrame.new(0, -h * 0.08, 0), DARK_WOOD)
+			end
+			if tier > 1 then -- balcony
+				local out = front - 1.7
+				deco(parent, "Rail", Vector3.new(w + 3.6, 0.3, 0.3), side * CFrame.new(0, 2, out), color, M.Wood)
+				deco(parent, "Rail", Vector3.new(w + 3.6, 0.2, 0.2), side * CFrame.new(0, 1.2, out), color, M.Wood)
+				for i = 0, 3 do
+					deco(parent, "RailPost", Vector3.new(0.35, 2.3, 0.35), side * CFrame.new((i / 4 - 0.5) * (w + 3.4), 1.1, out), color, M.Wood)
+				end
+			end
 		end
-		y += 9
-		part(parent, "Roof", Vector3.new(w + 10, 1.4, w + 10), frame * CFrame.new(0, y + 0.7, 0), color)
-		part(parent, "RoofMid", Vector3.new(w + 5, 1.4, w + 5), frame * CFrame.new(0, y + 2.1, 0), color)
-		part(parent, "RoofTop", Vector3.new(w, 1.4, w), frame * CFrame.new(0, y + 3.5, 0), color)
-		y += 4.2
+		if tier > 1 then
+			deco(parent, "BalconyFloor", Vector3.new(w + 4, 0.5, w + 4), floor * CFrame.new(0, 0.05, 0), DARK_WOOD, M.WoodPlanks)
+		end
+		y += h
+		local upper = if tier < tiers then width * (1 - tier * 0.2) else w * 0.3
+		y += roof(parent, frame * CFrame.new(0, y, 0), upper, (w - upper) / 2 + 4.5, color, tier == 1)
 	end
-	part(parent, "Spire", Vector3.new(1, 9, 1), frame * CFrame.new(0, y + 4.5, 0), GOLD, Enum.Material.Metal)
+	column(parent, "Spire", 0.7, 9, frame * CFrame.new(0, y - 0.5, 0), GOLD, M.Metal)
+	for i = 1, 4 do
+		column(parent, "SpireRing", 3.2 - i * 0.5, 0.5, frame * CFrame.new(0, y + i * 1.5 - 1, 0), GOLD, M.Metal)
+	end
+	ball(parent, "SpireJewel", 1.5, frame * Vector3.new(0, y + 9, 0), LIGHT, M.Neon)
+	for _, side in { -1, 1 } do
+		local spot = frame * Vector3.new(side * (width * 0.17 + 4), 0, -(width / 2 + 8))
+		brazier(parent, spot.X, spot.Z, 4)
+	end
 end
 
 local function lantern(parent: Instance, x: number, z: number)
-	part(parent, "LanternPost", Vector3.new(0.8, 7, 0.8), CFrame.new(x, 3.5, z), DARK_WOOD, Enum.Material.Wood)
-	part(parent, "LanternLight", Vector3.new(2, 2.4, 2), CFrame.new(x, 8, z), Color3.fromRGB(255, 170, 80), Enum.Material.Neon)
-	part(parent, "LanternRoof", Vector3.new(3, 0.6, 3), CFrame.new(x, 9.5, z), DARK_WOOD, Enum.Material.Wood)
+	local at = CFrame.new(x, 0, z) * CFrame.Angles(0, math.atan2(-z, x), 0)
+	deco(parent, "LanternFoot", Vector3.new(2.6, 0.8, 2.6), at * CFrame.new(0, 0.4, 0), STONE, M.Slate)
+	part(parent, "LanternPost", Vector3.new(1.1, 5, 1.1), at * CFrame.new(0, 3.2, 0), STONE, M.Slate)
+	deco(parent, "LanternShelf", Vector3.new(2.8, 0.5, 2.8), at * CFrame.new(0, 5.8, 0), STONE, M.Slate)
+	deco(parent, "LanternLight", Vector3.new(1.7, 1.8, 1.7), at * CFrame.new(0, 6.9, 0), LIGHT, M.Neon)
+	for _, a in { -1, 1 } do
+		for _, b in { -1, 1 } do
+			deco(parent, "LanternCorner", Vector3.new(0.35, 1.8, 0.35), at * CFrame.new(a * 0.9, 6.9, b * 0.9), DARK_STONE, M.Slate)
+		end
+	end
+	deco(parent, "LanternRoof", Vector3.new(3.6, 0.5, 3.6), at * CFrame.new(0, 8, 0), DARK_STONE, M.Slate)
+	deco(parent, "LanternRoof", Vector3.new(2.3, 0.5, 2.3), at * CFrame.new(0, 8.5, 0), DARK_STONE, M.Slate)
+	ball(parent, "LanternKnob", 0.9, Vector3.new(x, 9, z), DARK_STONE, M.Slate)
 end
 
-local function tree(parent: Instance, x: number, z: number, scale: number, color: Color3)
-	part(parent, "Trunk", Vector3.new(1.8, 9, 1.8) * scale, CFrame.new(x, 4.5 * scale, z), DARK_WOOD, Enum.Material.Wood)
-	for i, offset in { Vector3.new(0, 12, 0), Vector3.new(3.6, 9.5, 1.5), Vector3.new(-3, 10, -2) } do
-		local size = (if i == 1 then 10 else 7.5) * scale
-		local leaf = part(parent, "Leaves", Vector3.one * size, CFrame.new(Vector3.new(x, 0, z) + offset * scale), color, Enum.Material.Grass)
-		leaf.Shape = Enum.PartType.Ball
-		leaf.CanCollide = false
+---------------------------------------------------------------- props
+
+local function crate(parent: Instance, cf: CFrame, size: number)
+	deco(parent, "Crate", Vector3.one * size, cf * CFrame.new(0, size / 2, 0), Color3.fromRGB(150, 108, 66), M.WoodPlanks)
+	for _, y in { 0.12, 0.88 } do
+		deco(parent, "CrateBand", Vector3.new(size + 0.15, size * 0.14, size + 0.15), cf * CFrame.new(0, size * y, 0), DARK_WOOD, M.Wood)
+	end
+end
+
+local function barrel(parent: Instance, cf: CFrame)
+	column(parent, "Barrel", 2.2, 3, cf, Color3.fromRGB(128, 84, 50), M.WoodPlanks)
+	column(parent, "BarrelHoop", 2.35, 0.3, cf * CFrame.new(0, 0.6, 0), IRON, M.Metal)
+	column(parent, "BarrelHoop", 2.35, 0.3, cf * CFrame.new(0, 2.1, 0), IRON, M.Metal)
+end
+
+local function weaponRack(parent: Instance, cf: CFrame)
+	for _, side in { -1, 1 } do
+		deco(parent, "RackPost", Vector3.new(0.5, 4, 0.5), cf * CFrame.new(side * 3, 2, 0), DARK_WOOD, M.Wood)
+	end
+	deco(parent, "RackBar", Vector3.new(6.6, 0.4, 0.5), cf * CFrame.new(0, 3.4, 0), DARK_WOOD, M.Wood)
+	deco(parent, "RackBar", Vector3.new(6.6, 0.4, 0.5), cf * CFrame.new(0, 1, 0), DARK_WOOD, M.Wood)
+	for i = -2, 2 do
+		local blade = cf * CFrame.new(i * 1.1, 2.9, -0.5) * CFrame.Angles(0.12, 0, 0)
+		deco(parent, "RackBlade", Vector3.new(0.3, 3.6, 0.12), blade, Color3.fromRGB(214, 222, 232), M.Metal)
+		deco(parent, "RackGrip", Vector3.new(0.35, 1.2, 0.3), blade * CFrame.new(0, 2.3, 0), Color3.fromRGB(130, 30, 36), M.Fabric)
+	end
+end
+
+local function dummy(parent: Instance, cf: CFrame)
+	local straw = Color3.fromRGB(222, 190, 120)
+	deco(parent, "DummyPost", Vector3.new(0.5, 5, 0.5), cf * CFrame.new(0, 2.5, 0), DARK_WOOD, M.Wood)
+	deco(parent, "DummyArms", Vector3.new(4.4, 0.5, 0.5), cf * CFrame.new(0, 3.7, 0), DARK_WOOD, M.Wood)
+	column(parent, "DummyBody", 1.8, 2.3, cf * CFrame.new(0, 2, 0), straw, M.Fabric)
+	deco(parent, "DummyBelt", Vector3.new(1.9, 0.3, 1.9), cf * CFrame.new(0, 2.7, 0), Color3.fromRGB(150, 40, 40), M.Fabric)
+	ball(parent, "DummyHead", 1.5, cf * Vector3.new(0, 5.1, 0), straw, M.Fabric)
+end
+
+-- A hanging cloth banner on a wall or pole, facing -Z.
+local function banner(parent: Instance, cf: CFrame, width: number, height: number, color: Color3)
+	deco(parent, "BannerRod", Vector3.new(width + 1, 0.35, 0.35), cf * CFrame.new(0, height / 2, 0), DARK_WOOD, M.Wood)
+	deco(parent, "Banner", Vector3.new(width, height, 0.15), cf, color, M.Fabric)
+	deco(parent, "BannerTrim", Vector3.new(width, 0.5, 0.2), cf * CFrame.new(0, -height / 2 + 0.6, 0), GOLD, M.Fabric)
+	for i = 0, 1 do -- a gold four-pointed throwing star
+		deco(parent, "EmblemStar", Vector3.new(width * 0.34, width * 0.34, 0.35), cf * CFrame.Angles(0, 0, i * math.pi / 4), GOLD, M.Metal)
+	end
+	deco(parent, "EmblemHole", Vector3.new(width * 0.12, width * 0.12, 0.45), cf, color)
+end
+
+local function bonsai(parent: Instance, cf: CFrame, leaves: Color3)
+	deco(parent, "Planter", Vector3.new(4, 1.6, 4), cf * CFrame.new(0, 0.8, 0), Color3.fromRGB(70, 92, 110), M.CeramicTiles)
+	deco(parent, "PlanterRim", Vector3.new(4.4, 0.4, 4.4), cf * CFrame.new(0, 1.6, 0), Color3.fromRGB(54, 72, 88), M.CeramicTiles)
+	beam(parent, "BonsaiTrunk", cf, Vector3.new(0, 1.6, 0), Vector3.new(0.8, 4, 0.2), 0.7, 0.7, DARK_WOOD, M.Wood)
+	beam(parent, "BonsaiTrunk", cf, Vector3.new(0.8, 3.8, 0.2), Vector3.new(-0.9, 5.8, 0), 0.5, 0.5, DARK_WOOD, M.Wood)
+	ball(parent, "BonsaiLeaves", 3, cf * Vector3.new(1.4, 4.9, 0.2), leaves, M.LeafyGrass)
+	ball(parent, "BonsaiLeaves", 3.6, cf * Vector3.new(-1, 6.6, 0), leaves, M.LeafyGrass)
+end
+
+local function tent(parent: Instance, cf: CFrame, color: Color3)
+	for _, side in { -1, 1 } do
+		beam(parent, "TentCloth", cf, Vector3.new(side * 4.2, 0.2, 0), Vector3.new(0, 5.6, 0), 8, 0.25, if side == 1 then color else shade(color, 0.85), M.Fabric)
+		beam(parent, "TentPole", cf, Vector3.new(side * 4.3, 0, -4), Vector3.new(-side * 0.5, 6.3, -4), 0.3, 0.3, DARK_WOOD, M.Wood)
+		beam(parent, "TentPole", cf, Vector3.new(side * 4.3, 0, 4), Vector3.new(-side * 0.5, 6.3, 4), 0.3, 0.3, DARK_WOOD, M.Wood)
+	end
+	deco(parent, "TentRidge", Vector3.new(0.3, 0.3, 9), cf * CFrame.new(0, 5.8, 0), DARK_WOOD, M.Wood)
+	deco(parent, "Bedroll", Vector3.new(2, 0.5, 5), cf * CFrame.new(0, 0.3, 0), Color3.fromRGB(180, 150, 110), M.Fabric)
+end
+
+local function campfire(parent: Instance, x: number, z: number)
+	local at = CFrame.new(x, World.GROUND, z)
+	for i = 1, 7 do
+		ball(parent, "FireStone", 0.9, (at * CFrame.Angles(0, i / 7 * math.pi * 2, 0)) * Vector3.new(0, 0.2, 1.9), DARK_STONE, M.Slate)
+	end
+	for i = 1, 3 do
+		deco(parent, "Log", Vector3.new(0.5, 0.5, 3), at * CFrame.Angles(0, i * math.pi / 3, 0) * CFrame.new(0, 0.4, 0), DARK_WOOD, M.Wood)
+	end
+	ball(parent, "Flame", 1.6, Vector3.new(x, 1.5, z), Color3.fromRGB(255, 120, 40), M.Neon)
+	ball(parent, "Flame", 0.9, Vector3.new(x, 2.6, z), Color3.fromRGB(255, 210, 110), M.Neon)
+end
+
+---------------------------------------------------------------- nature
+
+local PINKS = { Color3.fromRGB(255, 176, 204), Color3.fromRGB(246, 146, 184), Color3.fromRGB(255, 200, 218) }
+local GREENS = { Color3.fromRGB(74, 124, 66), Color3.fromRGB(92, 142, 74), Color3.fromRGB(58, 106, 62) }
+
+local function pick(list: { Color3 }): Color3
+	return list[random:NextInteger(1, #list)]
+end
+
+local function tree(parent: Instance, x: number, z: number, scale: number, blossom: boolean)
+	local frame = CFrame.new(x, 0, z) * CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0)
+	local bark = if blossom then Color3.fromRGB(84, 58, 52) else DARK_WOOD
+	local trunk = beam(parent, "Trunk", frame, Vector3.new(0, -0.5, 0), Vector3.new(1, 5.5, 0) * scale, 1.9 * scale, 1.9 * scale, bark, M.Wood)
+	trunk.CanCollide = true
+	beam(parent, "Trunk", frame, Vector3.new(0.9, 5, 0) * scale, Vector3.new(-0.3, 10, 0.5) * scale, 1.3 * scale, 1.3 * scale, bark, M.Wood)
+	beam(parent, "Branch", frame, Vector3.new(0.9, 5.4, 0) * scale, Vector3.new(4.4, 9, 1) * scale, 0.7 * scale, 0.7 * scale, bark, M.Wood)
+	beam(parent, "Branch", frame, Vector3.new(0.3, 7, 0.2) * scale, Vector3.new(-3.6, 9.6, -1.6) * scale, 0.7 * scale, 0.7 * scale, bark, M.Wood)
+	for i = 1, 2 do
+		beam(parent, "Root", frame * CFrame.Angles(0, i * 2.6, 0), Vector3.new(0, 1, 0), Vector3.new(0, -0.3, 2.3) * scale, 0.7 * scale, 0.7 * scale, bark, M.Wood)
+	end
+	local colors = if blossom then PINKS else GREENS
+	for i, leaf in { Vector3.new(0, 12.5, 0.4), Vector3.new(4.8, 10, 1.2), Vector3.new(-4, 10.6, -1.8), Vector3.new(0.6, 10.4, 4), Vector3.new(1, 10.8, -4) } do
+		local clump = ball(parent, "Leaves", (if i == 1 then 9 else 6.6) * scale, frame * (leaf * scale), pick(colors), M.LeafyGrass)
+		clump.CastShadow = i == 1
+	end
+	if blossom then -- fallen petals
+		for _ = 1, 2 do
+			local spot = frame * Vector3.new(random:NextNumber(-6, 6), 0, random:NextNumber(-6, 6))
+			deco(parent, "Petals", Vector3.new(random:NextNumber(0.8, 1.8), 0.12, random:NextNumber(0.8, 1.8)), CFrame.new(spot + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, random:NextNumber(0, 3), 0), pick(PINKS))
+		end
+	end
+end
+
+local function pine(parent: Instance, x: number, z: number, scale: number)
+	local at = CFrame.new(x, 0, z)
+	column(parent, "Trunk", 1.6 * scale, 7 * scale, at, DARK_WOOD, M.Wood).CanCollide = true
+	local green = pick(GREENS)
+	for i = 0, 4 do
+		local width = (9.5 - i * 1.8) * scale
+		column(parent, "Needles", width, 2.3 * scale, at * CFrame.new(0, (3.6 + i * 2.5) * scale, 0) * CFrame.Angles(0.05, i, 0), shade(green, 0.7 + i * 0.09), M.LeafyGrass).CastShadow = i == 0
+	end
+end
+
+local function rocks(parent: Instance, x: number, z: number, scale: number)
+	for i = 1, random:NextInteger(2, 4) do
+		local size = Vector3.new(random:NextNumber(2, 4.5), random:NextNumber(1.5, 3.4), random:NextNumber(2, 4)) * scale / (0.7 + i * 0.3)
+		local cf = CFrame.new(x + random:NextNumber(-2.6, 2.6) * scale, size.Y * 0.22, z + random:NextNumber(-2.6, 2.6) * scale)
+		deco(parent, "Rock", size, cf * CFrame.Angles(random:NextNumber(-0.4, 0.4), random:NextNumber(0, 3), random:NextNumber(-0.4, 0.4)), shade(STONE, random:NextNumber(0.72, 1)), M.Slate)
+	end
+	deco(parent, "Moss", Vector3.new(2, 0.5, 1.7) * scale, CFrame.new(x, 1.5 * scale, z) * CFrame.Angles(0.15, 1, 0.1), GREENS[2], M.LeafyGrass)
+end
+
+local function bush(parent: Instance, x: number, z: number)
+	local green = pick(GREENS)
+	for _ = 1, 3 do
+		local size = random:NextNumber(2.6, 4.4)
+		ball(parent, "Bush", size, Vector3.new(x + random:NextNumber(-1.8, 1.8), size * 0.28, z + random:NextNumber(-1.8, 1.8)), shade(green, random:NextNumber(0.9, 1.15)), M.LeafyGrass)
+	end
+	local berry = if random:NextNumber(0, 1) < 0.5 then Color3.fromRGB(225, 60, 70) else Color3.fromRGB(255, 240, 245)
+	for _ = 1, 3 do
+		ball(parent, "Berry", 0.5, Vector3.new(x + random:NextNumber(-2, 2), random:NextNumber(1.7, 2.5), z + random:NextNumber(-2, 2)), berry)
+	end
+end
+
+local FLOWERS = { Color3.fromRGB(255, 214, 80), Color3.fromRGB(255, 120, 130), Color3.fromRGB(190, 140, 255), Color3.fromRGB(250, 250, 255) }
+local function flowers(parent: Instance, x: number, z: number)
+	local color = pick(FLOWERS)
+	for _ = 1, 5 do
+		local fx, fz = x + random:NextNumber(-3, 3), z + random:NextNumber(-3, 3)
+		local h = random:NextNumber(0.9, 1.7)
+		deco(parent, "Stem", Vector3.new(0.14, h, 0.14), CFrame.new(fx, h / 2, fz), GREENS[1])
+		ball(parent, "Bloom", 0.75, Vector3.new(fx, h + 0.15, fz), color)
+	end
+end
+
+local function bamboo(parent: Instance, x: number, z: number)
+	for _ = 1, 6 do
+		local h = random:NextNumber(11, 20)
+		local at = CFrame.new(x + random:NextNumber(-3.5, 3.5), 0, z + random:NextNumber(-3.5, 3.5)) * CFrame.Angles(random:NextNumber(-0.08, 0.08), 0, random:NextNumber(-0.08, 0.08))
+		column(parent, "Bamboo", 0.7, h, at, Color3.fromRGB(126, 168, 78))
+		for i = 1, 2 do
+			column(parent, "BambooJoint", 0.9, 0.2, at * CFrame.new(0, h * i / 3, 0), Color3.fromRGB(86, 124, 56))
+		end
+		deco(parent, "BambooLeaves", Vector3.new(3.4, 0.2, 0.9), at * CFrame.new(0, h * 0.95, 0) * CFrame.Angles(0.4, random:NextNumber(0, 3), 0.3), GREENS[2])
+		deco(parent, "BambooLeaves", Vector3.new(3, 0.2, 0.8), at * CFrame.new(0, h * 0.8, 0) * CFrame.Angles(-0.3, random:NextNumber(0, 3), -0.3), GREENS[1])
+	end
+end
+
+local function pond(parent: Instance, x: number, z: number, radius: number)
+	disc(parent, "PondBank", radius + 2, 0.15, x, z, Color3.fromRGB(150, 130, 98), M.Ground)
+	local water = disc(parent, "Water", radius, 0.3, x, z, Color3.fromRGB(70, 150, 178), M.Glass)
+	water.Reflectance = 0.15
+	for i = 1, 16 do
+		local angle = i / 16 * math.pi * 2
+		local size = random:NextNumber(1.8, 3.4)
+		deco(parent, "PondStone", Vector3.new(size, size * 0.7, size), CFrame.new(x + math.cos(angle) * (radius + 0.6), 0.3, z + math.sin(angle) * (radius + 0.6)) * CFrame.Angles(0.2, i, 0.1), shade(STONE, random:NextNumber(0.75, 1)), M.Slate)
+	end
+	for i = 1, 6 do
+		local angle, reach = random:NextNumber(0, 6.28), random:NextNumber(2, radius - 2.5)
+		local lx, lz = x + math.cos(angle) * reach, z + math.sin(angle) * reach
+		column(parent, "LilyPad", random:NextNumber(1.6, 2.6), 0.12, CFrame.new(lx, 0.32, lz), GREENS[2])
+		if i % 2 == 0 then
+			ball(parent, "Lotus", 0.9, Vector3.new(lx, 0.8, lz), PINKS[1])
+		end
+	end
+	for i = 1, 3 do
+		deco(parent, "Koi", Vector3.new(0.6, 0.12, 1.7), CFrame.new(x + random:NextNumber(-4, 4), 0.34, z + random:NextNumber(-4, 4)) * CFrame.Angles(0, i * 2, 0), if i == 2 then Color3.new(1, 1, 1) else Color3.fromRGB(255, 120, 50))
+	end
+end
+
+local function mountain(parent: Instance, x: number, z: number, height: number)
+	local turn = random:NextNumber(0, 3)
+	local stone = shade(Color3.fromRGB(112, 124, 128), random:NextNumber(0.85, 1.1))
+	for i = 0, 5 do
+		local t = i / 6
+		local width = height * 1.5 * (1 - t) ^ 1.15 + 4
+		local snowy = t > 0.6
+		local cf = CFrame.new(x, height * t + height / 12 - 3, z) * CFrame.Angles(0, turn + i * 0.45, 0)
+		local color = if snowy then Color3.fromRGB(238, 244, 250) elseif i == 0 then GREENS[3] else shade(stone, 0.9 + t * 0.25)
+		deco(parent, "Mountain", Vector3.new(width, height / 6 + 2, width * 0.86), cf, color, if snowy then M.Snow elseif i == 0 then M.LeafyGrass else M.Rock)
+	end
+end
+
+---------------------------------------------------------------- roads
+
+-- One stretch of road along -Z of `frame`, with curbs, worn paving stones and cart tracks.
+local function dressRoad(parent: Instance, frame: CFrame, width: number, length: number, top: number)
+	for _, side in { -1, 1 } do
+		deco(parent, "CartTrack", Vector3.new(1, 0.1, length), frame * CFrame.new(side * width * 0.17, top, 0), shade(ROAD, 0.8), M.Ground)
+		local along = -length / 2
+		while along < length / 2 - 1 do
+			local stone = math.min(random:NextNumber(5, 8.5), length / 2 - along)
+			local size = Vector3.new(random:NextNumber(1.1, 1.7), random:NextNumber(0.7, 1.05), stone - 0.3)
+			deco(parent, "Curb", size, frame * CFrame.new(side * width / 2, top, along + stone / 2) * CFrame.Angles(0, random:NextNumber(-0.05, 0.05), 0), shade(STONE, random:NextNumber(0.78, 1.05)), M.Slate)
+			along += stone
+		end
+	end
+	for _ = 1, math.floor(length / 4) do
+		local size = Vector3.new(random:NextNumber(1.8, 3.8), 0.16, random:NextNumber(1.6, 3.2))
+		local spot = CFrame.new(random:NextNumber(-0.4, 0.4) * width, top + random:NextNumber(-0.01, 0.06), random:NextNumber(-0.5, 0.5) * (length - 3))
+		deco(parent, "PavingStone", size, frame * spot * CFrame.Angles(0, random:NextNumber(-0.5, 0.5), 0), shade(Color3.fromRGB(186, 174, 150), random:NextNumber(0.84, 1.1)), M.Slate)
+	end
+end
+
+---------------------------------------------------------------- places
+
+local function wall(parent: Instance, frame: CFrame, length: number, color: Color3)
+	part(parent, "Wall", Vector3.new(2.4, 7, length), frame * CFrame.new(0, 5.5, 0), PAPER, M.Plaster)
+	part(parent, "WallFoot", Vector3.new(3.6, 2.4, length), frame * CFrame.new(0, 1.2, 0), DARK_STONE, M.Brick)
+	deco(parent, "WallBeam", Vector3.new(2.8, 0.5, length), frame * CFrame.new(0, 7.6, 0), DARK_WOOD, M.Wood)
+	part(parent, "WallRoof", Vector3.new(6, 0.8, length + 1), frame * CFrame.new(0, 9.3, 0), color, M.ClayRoofTiles)
+	deco(parent, "WallRoof", Vector3.new(4, 0.8, length + 1), frame * CFrame.new(0, 9.9, 0), shade(color, 0.88), M.ClayRoofTiles)
+	deco(parent, "WallRidge", Vector3.new(1.3, 1, length + 1.6), frame * CFrame.new(0, 10.5, 0), shade(color, 0.62), M.ClayRoofTiles)
+	local posts = math.max(1, math.floor(length / 12))
+	for i = 0, posts do
+		local along = (i / posts - 0.5) * (length - 1)
+		deco(parent, "WallPost", Vector3.new(3, 8.8, 1), frame * CFrame.new(0, 4.5, along), DARK_WOOD, M.Wood)
+	end
+	for i = 0, math.floor(length / 4) do
+		deco(parent, "WallTile", Vector3.new(6.3, 0.4, 0.5), frame * CFrame.new(0, 9.7, (i / math.floor(length / 4) - 0.5) * length), shade(color, 0.7))
 	end
 end
 
@@ -1734,32 +2272,65 @@ local function buildCity(map: Instance, lane: number): any
 	model.Name = "City" .. lane
 	local color = Config.CityColors[lane]
 	local frame = laneFrame(lane, Config.CITY_DISTANCE)
+	local ground = World.GROUND
 
-	part(model, "Plaza", Vector3.new(90, 2, 96), frame * CFrame.new(0, World.GROUND - 1, 4), Color3.fromRGB(172, 166, 154), Enum.Material.Cobblestone)
+	part(model, "Plaza", Vector3.new(90, 2, 96), frame * CFrame.new(0, ground - 1, 4), Color3.fromRGB(168, 160, 148), M.Cobblestone)
+	for _, side in { -1, 1 } do
+		deco(model, "PlazaTrim", Vector3.new(2.4, 0.3, 90), frame * CFrame.new(side * 34, ground, 4), DARK_STONE, M.Slate)
+		deco(model, "PlazaTrim", Vector3.new(70.4, 0.3, 2.4), frame * CFrame.new(0, ground, 4 + side * 44), DARK_STONE, M.Slate)
+	end
+	for i = 0, 15 do -- stepping stones from the spawn to the gate
+		deco(model, "PathStone", Vector3.new(random:NextNumber(6, 7.6), 0.14, 4.6), frame * CFrame.new(random:NextNumber(-0.5, 0.5), ground + 0.02, -38 + i * 5.2) * CFrame.Angles(0, random:NextNumber(-0.06, 0.06), 0), shade(Color3.fromRGB(206, 198, 180), random:NextNumber(0.9, 1.05)), M.Slate)
+	end
 	for pad = 1, Config.PADS do
 		local x, z = Config.padPosition(lane, pad)
-		disc(model, "PadRim", 4.6, World.GROUND + 0.1, x, z, color)
-		disc(model, "Pad", 4, World.GROUND + 0.2, x, z, Color3.fromRGB(58, 54, 64), Enum.Material.Slate)
+		disc(model, "PadRim", 4.6, ground + 0.12, x, z, color, M.Metal)
+		disc(model, "Pad", 4, ground + 0.22, x, z, Color3.fromRGB(58, 54, 64), M.Slate)
+		local mark = CFrame.new(x, ground + 0.24, z) * frame.Rotation
+		deco(model, "PadMark", Vector3.new(4.6, 0.08, 0.4), mark * CFrame.Angles(0, math.pi / 4, 0), shade(color, 0.75))
+		deco(model, "PadMark", Vector3.new(4.6, 0.08, 0.4), mark * CFrame.Angles(0, -math.pi / 4, 0), shade(color, 0.75))
 	end
+
+	local sideways = CFrame.Angles(0, math.pi / 2, 0)
 	for _, side in { -1, 1 } do
-		part(model, "Wall", Vector3.new(3, 9, 96), frame * CFrame.new(side * 46, 4.5, 4), PAPER)
-		part(model, "WallRoof", Vector3.new(6, 1.5, 98), frame * CFrame.new(side * 46, 9.7, 4), color)
-		part(model, "FrontWall", Vector3.new(28, 9, 3), frame * CFrame.new(side * 31, 4.5, -44), PAPER)
-		part(model, "FrontRoof", Vector3.new(29, 1.5, 6), frame * CFrame.new(side * 31, 9.7, -44), color)
+		wall(model, frame * CFrame.new(side * 46, 0, 4), 96, color)
+		wall(model, frame * CFrame.new(side * 31.5, 0, -44) * sideways, 27, color)
+		wall(model, frame * CFrame.new(side * 35, 0, 52) * sideways, 22, color)
+		for i = -1, 1 do
+			banner(model, frame * CFrame.new(side * 44.2, 5.4, 4 + i * 24) * CFrame.Angles(0, side * math.pi / 2, 0), 3.4, 5.4, color)
+		end
+		bonsai(model, frame * CFrame.new(side * 39, ground, -37), if side == 1 then PINKS[2] else GREENS[2])
+		bonsai(model, frame * CFrame.new(side * 39, ground, 46), if side == 1 then GREENS[2] else PINKS[2])
+		local torch = frame * Vector3.new(side * 20, 0, 34)
+		brazier(model, torch.X, torch.Z, 4.5)
 	end
+	weaponRack(model, frame * CFrame.new(-40, ground, 16) * CFrame.Angles(0, -math.pi / 2, 0))
+	weaponRack(model, frame * CFrame.new(-40, ground, -8) * CFrame.Angles(0, -math.pi / 2, 0))
+	for i = -1, 1 do
+		dummy(model, frame * CFrame.new(39, ground, 14 + i * 7) * CFrame.Angles(0, math.pi / 2, 0))
+	end
+	crate(model, frame * CFrame.new(40, ground, -12), 3.4)
+	crate(model, frame * CFrame.new(39.6, ground, -16.4) * CFrame.Angles(0, 0.3, 0), 2.8)
+	crate(model, frame * CFrame.new(40, ground + 3.4, -12.6) * CFrame.Angles(0, 0.5, 0), 2.3)
+	barrel(model, frame * CFrame.new(38.6, ground, -21))
+	barrel(model, frame * CFrame.new(41.2, ground, -22.4))
 	torii(model, frame * CFrame.new(0, 0, -44), 30, color)
-	pagoda(model, frame * CFrame.new(0, 0, 70), color, 3, 30)
+	pagoda(model, frame * CFrame.new(0, 0, 72), color, 3, 30)
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "Spawn"
 	spawn.Anchored = true
 	spawn.Size = Vector3.new(12, 0.4, 12)
-	spawn.CFrame = frame * CFrame.new(0, World.GROUND + 0.1, 36)
+	spawn.CFrame = frame * CFrame.new(0, ground + 0.1, 36)
 	spawn.Color = color
-	spawn.Material = Enum.Material.Neon
+	spawn.Material = M.Slate
 	spawn.Duration = 0
 	spawn.Neutral = true
 	spawn.Parent = model
+	for _, side in { -1, 1 } do
+		deco(model, "SpawnEdge", Vector3.new(0.6, 0.3, 12.6), spawn.CFrame * CFrame.new(side * 6, 0.2, 0), GOLD, M.Metal)
+		deco(model, "SpawnEdge", Vector3.new(12.6, 0.3, 0.6), spawn.CFrame * CFrame.new(0, 0.2, side * 6), GOLD, M.Metal)
+	end
 
 	local top = (frame * CFrame.new(0, 34, -44)).Position
 	local label = sign(model, top.X, top.Y, top.Z, 44, 900)
@@ -1768,52 +2339,99 @@ local function buildCity(map: Instance, lane: number): any
 	return { model = model, label = label, spawn = spawn }
 end
 
+-- Lines and blocks set into the floor of a round base.
+local function floorPattern(model: Instance, base: any, spokes: number)
+	local r = base.radius
+	for i = 1, spokes do
+		local turn = CFrame.new(base.x, World.GROUND, base.z) * CFrame.Angles(0, (i + 0.5) / spokes * math.pi * 2, 0)
+		deco(model, "Spoke", Vector3.new(1.2, 0.1, r * 0.55), turn * CFrame.new(0, 0, -r * 0.65), DARK_STONE, M.Slate)
+	end
+	local around = math.floor(r * 1.1)
+	for i = 1, around do
+		local turn = CFrame.new(base.x, World.GROUND, base.z) * CFrame.Angles(0, i / around * math.pi * 2, 0)
+		deco(model, "EdgeStone", Vector3.new(r * 5.6 / around, 0.35, 2.2), turn * CFrame.new(0, 0, -r + 0.6), shade(STONE, random:NextNumber(0.72, 1)), M.Slate)
+		if i % 2 == 0 then
+			deco(model, "InnerStone", Vector3.new(r * 3.2 / around, 0.12, 1.4), turn * CFrame.new(0, 0, -r * 0.4), shade(STONE, 0.75), M.Slate)
+		end
+	end
+end
+
 local function buildBase(map: Instance, base: any): any
 	local model = Instance.new("Model")
 	model.Name = base.id
 	local main = base.kind == "main"
-	local ring = disc(model, "Ring", base.radius + 2, World.GROUND - 0.1, base.x, base.z, Config.NEUTRAL_COLOR, Enum.Material.Neon)
-	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) else STONE, Enum.Material.Cobblestone)
+	local ring = disc(model, "Ring", base.radius + 2, World.GROUND - 0.1, base.x, base.z, Config.NEUTRAL_COLOR, M.Neon)
+	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) else STONE, M.Cobblestone)
+	floorPattern(model, base, if main then 16 else 8)
 
 	local paint: { BasePart } = { ring }
 	if main then
-		disc(model, "InnerRing", 15, World.GROUND + 0.1, 0, 0, GOLD, Enum.Material.Metal)
-		table.insert(paint, disc(model, "Heart", 13, World.GROUND + 0.2, 0, 0, Config.NEUTRAL_COLOR))
+		disc(model, "InnerRing", 15, World.GROUND + 0.12, 0, 0, GOLD, M.Metal)
+		table.insert(paint, disc(model, "Heart", 13, World.GROUND + 0.22, 0, 0, Config.NEUTRAL_COLOR, M.Slate))
+		for i = 1, 8 do
+			deco(model, "HeartRay", Vector3.new(0.7, 0.12, 9), CFrame.new(0, World.GROUND + 0.24, 0) * CFrame.Angles(0, i / 8 * math.pi * 2, 0) * CFrame.new(0, 0, -7.5), GOLD, M.Metal)
+		end
 		local crown = Instance.new("Model")
 		crown.Name = "Crown"
-		local band = part(crown, "Band", Vector3.new(3, 15, 15), CFrame.new(0, 32, 0) * CFrame.Angles(0, 0, math.pi / 2), GOLD, Enum.Material.Metal)
+		local band = deco(crown, "Band", Vector3.new(3, 15, 15), CFrame.new(0, 32, 0) * CFrame.Angles(0, 0, math.pi / 2), GOLD, M.Metal)
 		band.Shape = Enum.PartType.Cylinder
-		for i = 1, 8 do
-			local turn = CFrame.new(0, 0, 0) * CFrame.Angles(0, i / 8 * math.pi * 2, 0)
-			part(crown, "Point", Vector3.new(2.4, 6, 1.4), turn * CFrame.new(0, 36, 6.8), GOLD, Enum.Material.Metal)
-			local gem = part(crown, "Gem", Vector3.one * 2.2, turn * CFrame.new(0, 39.6, 6.8), Config.CityColors[i], Enum.Material.Neon)
-			gem.Shape = Enum.PartType.Ball
+		for _, y in { 30.6, 33.4 } do
+			column(crown, "Rim", 15.8, 0.6, CFrame.new(0, y - 0.3, 0), shade(GOLD, 0.8), M.Metal)
 		end
-		for _, p in crown:GetChildren() do
-			(p :: BasePart).CanCollide = false
+		for i = 1, 8 do
+			local turn = CFrame.Angles(0, i / 8 * math.pi * 2, 0)
+			deco(crown, "Point", Vector3.new(2.4, 6, 1.4), turn * CFrame.new(0, 36, 6.8), GOLD, M.Metal)
+			ball(crown, "Gem", 2.2, turn * Vector3.new(0, 39.6, 6.8), Config.CityColors[i], M.Neon)
+			ball(crown, "BandGem", 1.5, turn * CFrame.Angles(0, 0.39, 0) * Vector3.new(0, 32, 7.5), Config.CityColors[i], M.Neon)
 		end
 		crown.Parent = model
-		-- Four pagodas on the diagonals between the eight roads.
+		for i = 0, 7 do -- carved pillars with fire, between the eight roads
+			local angle = (i + 0.5) * math.pi / 4
+			brazier(model, math.cos(angle) * 54, math.sin(angle) * 54, 9)
+		end
 		for i = 0, 3 do
 			local angle = (i + 0.25) * math.pi / 2
 			local spot = Vector3.new(math.cos(angle) * 84, 0, math.sin(angle) * 84)
 			pagoda(model, CFrame.lookAt(spot, Vector3.zero), Color3.fromRGB(190, 45, 45), 4, 20)
 		end
 	else
-		part(model, "FlagPole", Vector3.new(0.8, 24, 0.8), CFrame.new(base.x, 12, base.z), DARK_WOOD, Enum.Material.Wood)
-		local flagFrame = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
-		table.insert(paint, part(model, "Flag", Vector3.new(9, 12, 0.4), flagFrame * CFrame.new(5, 17, 0), Config.NEUTRAL_COLOR, Enum.Material.Fabric))
+		local home = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
+		column(model, "FlagStep", 5, 0.9, home * CFrame.new(0, World.GROUND, 0), DARK_STONE, M.Slate)
+		column(model, "FlagPole", 0.8, 24, home, DARK_WOOD, M.Wood)
+		ball(model, "FlagTop", 1.5, home * Vector3.new(0, 24.4, 0), GOLD, M.Metal)
+		deco(model, "FlagArm", Vector3.new(10, 0.4, 0.4), home * CFrame.new(5, 23, 0), DARK_WOOD, M.Wood)
+		table.insert(paint, deco(model, "Flag", Vector3.new(9, 12, 0.3), home * CFrame.new(5, 16.8, 0), Config.NEUTRAL_COLOR, M.Fabric))
+		deco(model, "FlagTrim", Vector3.new(9, 0.8, 0.4), home * CFrame.new(5, 11.2, 0), GOLD, M.Fabric)
+		for i = 0, 1 do -- a gold throwing star
+			deco(model, "FlagStar", Vector3.new(3.4, 3.4, 0.5), home * CFrame.new(5, 17.2, 0) * CFrame.Angles(0, 0, i * math.pi / 4), GOLD, M.Metal)
+		end
+		deco(model, "FlagStarHole", Vector3.new(1.1, 1.1, 0.6), home * CFrame.new(5, 17.2, 0), DARK_WOOD)
 		if base.kind == "bonus" then -- a pillar of light you can see from any city
-			local beacon = part(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, Enum.Material.Neon)
+			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, M.Neon)
 			beacon.Shape = Enum.PartType.Cylinder
 			beacon.Transparency = 0.6
-			beacon.CastShadow = false
 			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), GOLD, 2, 14)
-		end
-		for _, p in model:GetChildren() do
-			if p.Name == "Flag" or p.Name == "FlagPole" or p.Name == "Beacon" then
-				(p :: BasePart).CanCollide = false
+			for i = 0, 5 do
+				ball(model, "Treasure", 1.4, home * Vector3.new(-5 + i * 0.9, 1 + (i % 2) * 0.6, -4 + (i % 3)), GOLD, M.Metal)
 			end
+		else
+			for _, side in { -1, 1 } do -- sharpened stakes guard the sides, clear of the road
+				for i = -5, 5 do
+					local turn = home * CFrame.Angles(0, side * math.pi / 2 + i * 0.115, 0)
+					column(model, "Stake", 1.1, 5 + (i % 2) * 0.8, turn * CFrame.new(0, 0, -base.radius - 1) * CFrame.Angles(0.16, 0, 0), shade(Color3.fromRGB(122, 84, 54), 0.9 + (i % 3) * 0.08), M.Wood)
+				end
+				for i = -5, 3, 2 do
+					local a = home * CFrame.Angles(0, side * math.pi / 2 + i * 0.115, 0) * Vector3.new(0, 3.2, -base.radius + 0.2)
+					local b = home * CFrame.Angles(0, side * math.pi / 2 + (i + 2) * 0.115, 0) * Vector3.new(0, 3.2, -base.radius + 0.2)
+					beam(model, "StakeRope", CFrame.identity, a, b, 0.4, 0.4, Color3.fromRGB(200, 176, 120), M.Fabric)
+				end
+			end
+			tent(model, home * CFrame.new(-23, World.GROUND, 5) * CFrame.Angles(0, math.pi / 2, 0), Color3.fromRGB(196, 170, 128))
+			weaponRack(model, home * CFrame.new(24, World.GROUND, 5) * CFrame.Angles(0, math.pi / 2, 0))
+			crate(model, home * CFrame.new(23, World.GROUND, -4), 2.8)
+			barrel(model, home * CFrame.new(23.4, World.GROUND, -8))
+			local fire = home * Vector3.new(-16, 0, -3)
+			campfire(model, fire.X, fire.Z)
 		end
 	end
 	local label, bar, fill = sign(model, base.x, if main then 54 else 32, base.z, if main then 56 else 34, 900)
@@ -1830,73 +2448,190 @@ function World.tower(parent: Instance, tower: any, color: Color3): any
 	local model = Instance.new("Model")
 	model.Name = "Tower"
 	local at = CFrame.new(tower.x, 0, tower.z)
-	for _, side in { -1, 1 } do
-		for _, face in { -1, 1 } do
-			local leg = at * CFrame.new(side * 2.2, 6.5, face * 2.2)
-			part(model, "Leg", Vector3.new(0.9, 13, 0.9), leg, DARK_WOOD, Enum.Material.Wood)
-			part(model, "Post", Vector3.new(0.6, 5, 0.6), at * CFrame.new(side * 3, 16, face * 3), DARK_WOOD, Enum.Material.Wood)
-		end
+	for face = 0, 3 do
+		local side = at * CFrame.Angles(0, face * math.pi / 2, 0)
+		beam(model, "Leg", side, Vector3.new(3, 0, -3), Vector3.new(2.2, 13, -2.2), 0.9, 0.9, DARK_WOOD, M.Wood)
+		deco(model, "LegStone", Vector3.new(1.8, 1.2, 1.8), side * CFrame.new(3, 0.6, -3), DARK_STONE, M.Slate)
+		beam(model, "Brace", side, Vector3.new(-2.8, 2, -2.8), Vector3.new(2.4, 7.5, -2.5), 0.35, 0.35, shade(DARK_WOOD, 1.3), M.Wood)
+		beam(model, "Brace", side, Vector3.new(2.5, 7.5, -2.6), Vector3.new(-2.2, 12.6, -2.3), 0.35, 0.35, shade(DARK_WOOD, 1.3), M.Wood)
+		deco(model, "Post", Vector3.new(0.5, 5.2, 0.5), side * CFrame.new(3.5, 16.4, -3.5), DARK_WOOD, M.Wood)
+		deco(model, "Railing", Vector3.new(7.4, 1.5, 0.35), side * CFrame.new(0, 14.9, -3.7), shade(DARK_WOOD, 1.5), M.WoodPlanks)
+		deco(model, "RailCap", Vector3.new(7.8, 0.3, 0.6), side * CFrame.new(0, 15.7, -3.7), DARK_WOOD, M.Wood)
 	end
-	part(model, "Platform", Vector3.new(8, 1, 8), at * CFrame.new(0, 13.5, 0), DARK_WOOD, Enum.Material.Wood)
-	part(model, "Roof", Vector3.new(10, 1.2, 10), at * CFrame.new(0, 19, 0), color)
-	part(model, "RoofTop", Vector3.new(6, 1.2, 6), at * CFrame.new(0, 20.2, 0), color)
-	part(model, "Archer", Vector3.new(1.6, 3, 1.2), at * CFrame.new(0, 15.5, 0), Color3.fromRGB(40, 38, 48))
-	for _, p in model:GetChildren() do
-		(p :: BasePart).CanCollide = false
+	deco(model, "Platform", Vector3.new(8.4, 0.8, 8.4), at * CFrame.new(0, 13.5, 0), shade(DARK_WOOD, 1.4), M.WoodPlanks).CastShadow = true
+	roof(model, at * CFrame.new(0, 18.8, 0), 1.6, 4.4, color, false)
+	paperLantern(model, Vector3.new(tower.x + 2.4, 17, tower.z + 2.4), LIGHT)
+	for i = 0, 4 do
+		deco(model, "Rung", Vector3.new(1.8, 0.3, 0.3), at * CFrame.new(0, 1.2 + i * 2.6, 3.9), DARK_WOOD, M.Wood)
 	end
-	local _, bar, fill = sign(model, tower.x, 24, tower.z, 9, 260)
+	for _, side in { -0.9, 0.9 } do
+		deco(model, "Ladder", Vector3.new(0.25, 13.5, 0.3), at * CFrame.new(side, 6.8, 3.9), DARK_WOOD, M.Wood)
+	end
+	-- The archer
+	local dark = Color3.fromRGB(40, 38, 48)
+	deco(model, "Archer", Vector3.new(1.5, 2, 1), at * CFrame.new(0, 15.2, 0), dark, M.Fabric)
+	deco(model, "ArcherHead", Vector3.new(1.2, 1.1, 1.1), at * CFrame.new(0, 16.8, 0), dark, M.Fabric)
+	deco(model, "ArcherBand", Vector3.new(1.3, 0.3, 1.2), at * CFrame.new(0, 17.1, 0), color, M.Fabric)
+	beam(model, "Bow", at, Vector3.new(1.2, 14.4, -0.9), Vector3.new(1.2, 16, -1.5), 0.2, 0.2, Color3.fromRGB(150, 100, 60), M.Wood)
+	beam(model, "Bow", at, Vector3.new(1.2, 16, -1.5), Vector3.new(1.2, 17.6, -0.9), 0.2, 0.2, Color3.fromRGB(150, 100, 60), M.Wood)
+	local _, bar, fill = sign(model, tower.x, 26, tower.z, 9, 260)
 	fill.BackgroundColor3 = Color3.fromRGB(110, 230, 110)
 	model.Parent = parent
 	return { model = model, bar = bar, fill = fill }
 end
 
+-- Real terrain grass, which grows blades that sway, with bare earth under everything paved.
+local function plantGrass(size: number)
+	local terrain = workspace.Terrain
+	terrain:SetMaterialColor(M.Grass, Color3.fromRGB(98, 142, 66))
+	terrain:SetMaterialColor(M.Ground, Color3.fromRGB(128, 106, 78))
+	local tiles = 5
+	local tile = size / tiles
+	for i = 0, tiles - 1 do
+		for j = 0, tiles - 1 do
+			terrain:FillBlock(CFrame.new((i + 0.5) * tile - size / 2, -4, (j + 0.5) * tile - size / 2), Vector3.new(tile, 8, tile), M.Grass)
+		end
+	end
+	for lane = 1, Config.MAX_PLAYERS do
+		local length = Config.CITY_DISTANCE - 40
+		terrain:FillBlock(laneFrame(lane, length / 2) * CFrame.new(0, -4, 0), Vector3.new(22, 8, length), M.Ground)
+		terrain:FillBlock(laneFrame(lane, Config.CITY_DISTANCE) * CFrame.new(0, -4, 20), Vector3.new(96, 8, 136), M.Ground)
+		for _, out in { Config.OUTER_DISTANCE, Config.INNER_DISTANCE } do
+			local x, z = Config.place(lane, out, 0)
+			terrain:FillCylinder(CFrame.new(x, -4, z), 8, Config.BASE_RADIUS + 4, M.Ground)
+		end
+		local x, z = Config.ringPosition(lane * 2)
+		terrain:FillCylinder(CFrame.new(x, -4, z), 8, Config.BASE_RADIUS + 4, M.Ground)
+	end
+	terrain:FillCylinder(CFrame.new(0, -4, 0), 8, Config.MAIN_RADIUS + 6, M.Ground)
+	for i = 1, 96 do
+		local x, z = Config.place(1 + (i - 1) / 96 * Config.MAX_PLAYERS, Config.RING_DISTANCE, 0)
+		terrain:FillCylinder(CFrame.new(x, -4, z), 8, 13, M.Ground)
+	end
+end
+
 function World.build(bases: { [string]: any }): any
 	local map = Instance.new("Folder")
 	map.Name = "Map"
-	local size = (Config.CITY_DISTANCE + 190) * 2
-	part(map, "Grass", Vector3.new(size, 8, size), CFrame.new(0, -4, 0), Color3.fromRGB(104, 150, 78), Enum.Material.Grass)
+	local size = 1280
+	-- Sits just under the terrain, in case any gap shows through.
+	part(map, "Earth", Vector3.new(size, 8, size), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
+	plantGrass(size)
+
+	local roads = Instance.new("Folder")
+	roads.Name = "Roads"
+	roads.Parent = map
+	local nature = Instance.new("Folder")
+	nature.Name = "Nature"
+	nature.Parent = map
 
 	local views = { bases = {}, cities = {} }
 	for lane = 1, Config.MAX_PLAYERS do
 		local length = Config.CITY_DISTANCE - 40
-		part(map, "Road", Vector3.new(18, 2, length), laneFrame(lane, length / 2) * CFrame.new(0, World.GROUND - 1.25, 0), Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
+		part(roads, "Road", Vector3.new(18, 2, length), laneFrame(lane, length / 2) * CFrame.new(0, World.GROUND - 1.25, 0), ROAD, M.Ground)
+		-- The stretches between the Main City, the bases, the ring road and the gate
+		for _, stretch in {
+			{ Config.MAIN_RADIUS + 3, Config.INNER_DISTANCE - Config.BASE_RADIUS - 3 },
+			{ Config.INNER_DISTANCE + Config.BASE_RADIUS + 3, Config.OUTER_DISTANCE - Config.BASE_RADIUS - 3 },
+			{ Config.OUTER_DISTANCE + Config.BASE_RADIUS + 3, Config.RING_DISTANCE - 9 },
+		} do
+			dressRoad(roads, laneFrame(lane, (stretch[1] + stretch[2]) / 2), 18, stretch[2] - stretch[1], World.GROUND - 0.25)
+		end
 		for _, out in { 75, 110, 215, 245, 335 } do
 			for _, side in { -12, 12 } do
 				local x, z = Config.place(lane, out, side)
-				lantern(map, x, z)
+				lantern(roads, x, z)
 			end
 		end
 		views.cities[lane] = buildCity(map, lane)
 	end
+
 	local pieces = 96
 	local pieceLength = math.pi * 2 * (Config.RING_DISTANCE + 7) / pieces
 	for i = 1, pieces do
-		local x, z = Config.place(1 + (i - 1) / pieces * Config.MAX_PLAYERS, Config.RING_DISTANCE, 0)
-		local cf = CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero) * CFrame.new(0, -0.8 + (i % 2) * 0.03, 0)
-		part(map, "RingRoad", Vector3.new(pieceLength, 2, 14), cf, Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
+		local along = (i - 1) / pieces * Config.MAX_PLAYERS
+		local x, z = Config.place(1 + along, Config.RING_DISTANCE, 0)
+		local cf = CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero)
+		part(roads, "RingRoad", Vector3.new(pieceLength, 2, 14), cf * CFrame.new(0, -0.8 + (i % 2) * 0.03, 0), ROAD, M.Ground)
+		if math.abs(along % 1 - 0.5) < 0.42 then -- leave the crossings open
+			dressRoad(roads, cf * CFrame.Angles(0, math.pi / 2, 0), 14, pieceLength - 1, 0.24)
+		end
 	end
 	for id, base in bases do
 		views.bases[id] = buildBase(map, base)
 	end
 
-	-- Cherry blossoms and pines in the wedges between the roads, clear of everything else.
-	local random = Random.new(11)
-	local leaves = { Color3.fromRGB(255, 170, 200), Color3.fromRGB(245, 140, 180), Color3.fromRGB(70, 120, 66), Color3.fromRGB(88, 138, 74) }
-	local planted = 0
-	while planted < 190 do
-		local out, angle = random:NextNumber(120, 590), random:NextNumber(0, math.pi * 2)
-		local toRoad = math.pi
-		for lane = 1, Config.MAX_PLAYERS do
-			local gap = math.abs((angle - Config.angle(lane) + math.pi) % (math.pi * 2) - math.pi)
-			toRoad = math.min(toRoad, gap)
+	---------------------------------------------------------------- scenery, clear of roads and buildings
+	local ponds: { Vector3 } = {}
+	for lane = 1, Config.MAX_PLAYERS do
+		local x, z = Config.place(lane + 0.5, if lane % 2 == 0 then 235 else 285, 0)
+		pond(nature, x, z, 13 + lane % 3 * 2)
+		table.insert(ponds, Vector3.new(x, 0, z))
+	end
+	-- A random clear spot at least `margin` studs from any road.
+	local function spot(margin: number): (number, number)
+		while true do
+			local out, angle = math.sqrt(random:NextNumber(0.03, 1)) * 600, random:NextNumber(0, math.pi * 2)
+			local x, z = math.cos(angle) * out, math.sin(angle) * out
+			local toRoad = math.pi
+			for lane = 1, Config.MAX_PLAYERS do
+				local gap = math.abs((angle - Config.angle(lane) + math.pi) % (math.pi * 2) - math.pi)
+				toRoad = math.min(toRoad, gap)
+			end
+			local side = math.sin(toRoad) * out
+			local clear = side > margin + 12 and math.abs(out - Config.RING_DISTANCE) > margin + 10 and out > 112
+			for _, distance in { Config.INNER_DISTANCE, Config.OUTER_DISTANCE } do
+				if math.sqrt((math.cos(toRoad) * out - distance) ^ 2 + side ^ 2) < Config.BASE_RADIUS + margin + 4 then
+					clear = false
+				end
+			end
+			if out > 380 and side < 54 + margin and out < 535 then
+				clear = false -- a city
+			end
+			if toRoad > math.pi / Config.MAX_PLAYERS * 0.6 and out > 325 and out < 452 then
+				clear = false -- where Bonus Cities appear
+			end
+			for _, water in ponds do
+				if (water - Vector3.new(x, 0, z)).Magnitude < 20 + margin then
+					clear = false
+				end
+			end
+			if clear then
+				return x, z
+			end
 		end
-		-- Keep the ring road and the spots where Bonus Cities appear clear as well.
-		local onRing = math.abs(out - Config.RING_DISTANCE) < 22
-		local onBonus = toRoad > math.pi / Config.MAX_PLAYERS * 0.6 and out > 325 and out < 450
-		if not onRing and not onBonus and math.sin(toRoad) * out > (if out > 360 then 66 else 42) then
-			tree(map, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(0.9, 1.7), leaves[random:NextInteger(1, #leaves)])
-			planted += 1
+	end
+	local function scatter(count: number, margin: number, place: (number, number) -> ())
+		for _ = 1, count do
+			local x, z = spot(margin)
+			place(x, z)
 		end
+	end
+	scatter(110, 9, function(x, z)
+		tree(nature, x, z, random:NextNumber(1, 1.7), true)
+	end)
+	scatter(50, 9, function(x, z)
+		tree(nature, x, z, random:NextNumber(1, 1.6), false)
+	end)
+	scatter(70, 7, function(x, z)
+		pine(nature, x, z, random:NextNumber(1, 1.9))
+	end)
+	scatter(26, 6, function(x, z)
+		bamboo(nature, x, z)
+	end)
+	scatter(110, 3, function(x, z)
+		rocks(nature, x, z, random:NextNumber(0.6, 1.6))
+	end)
+	scatter(100, 2, function(x, z)
+		bush(nature, x, z)
+	end)
+	scatter(130, 2, function(x, z)
+		flowers(nature, x, z)
+	end)
+	for i = 1, 34 do
+		local angle = i / 34 * math.pi * 2
+		local out = random:NextNumber(760, 850)
+		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(90, 190))
 	end
 	map.Parent = workspace
 	return views
@@ -1952,12 +2687,7 @@ local lastPlayed: { [string]: number } = {}
 
 local function source(name: string): string?
 	local entry = Config.Sounds[name]
-	if entry.id ~= 0 then
-		return "rbxassetid://" .. entry.id
-	elseif entry.standIn then
-		return "rbxasset://sounds/" .. entry.standIn
-	end
-	return nil
+	return if entry.id ~= 0 then "rbxassetid://" .. entry.id else nil
 end
 
 local function ready(name: string): boolean
@@ -1986,7 +2716,7 @@ local function start(name: string, parent: Instance, speed: number, volume: numb
 	sound.Parent = parent
 	sound:Play()
 	-- Timed rather than using Ended, which never fires if a sound fails to load.
-	task.delay(6, function()
+	task.delay(9, function()
 		sound:Destroy()
 	end)
 	return true
@@ -2010,7 +2740,7 @@ function Audio.at(name: string, position: Vector3)
 	spot.Position = position -- Terrain sits at the origin, so this is a world position
 	spot.Parent = workspace.Terrain
 	start(name, spot, 0.9 + math.random() * 0.2, 1)
-	task.delay(6, function()
+	task.delay(9, function()
 		spot:Destroy()
 	end)
 end
@@ -2078,6 +2808,19 @@ local GOLD = Color3.fromRGB(255, 208, 80)
 local GREEN = Color3.fromRGB(70, 190, 100)
 local RED = Color3.fromRGB(205, 66, 62)
 local OFF = Color3.fromRGB(88, 80, 102)
+local VIOLET = Color3.fromRGB(205, 150, 255)
+local STALL = Color3.fromRGB(120, 56, 180)
+
+local BOOST_TEXT: { [string]: string } = {
+	money = "x" .. Config.MONEY_BOOST .. " coins",
+	spawn = "Ninjas appear x" .. Config.SPAWN_BOOST .. " as fast",
+	war = "x" .. Config.WAR_BOOST .. " damage",
+}
+local FIGHTER_TEXT: { [string]: string } = {
+	ronin = "x" .. Config.Fighters.ronin.damage .. " damage",
+	oni = "x" .. Config.Fighters.oni.hp .. " health",
+	master = "x" .. Config.Fighters.master.damage .. " damage, x" .. Config.Fighters.master.hp .. " health",
+}
 
 local AMOUNTS = { { "three", "Best 3" }, { "half", "Half" }, { "all", "All" }, { "field", "Field" } }
 
@@ -2170,6 +2913,38 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
+	-- Black Market: a button that is always there, and a shop that opens over the middle
+	local stall = panel("Stall", Vector2.new(0, 0), UDim2.new(0, 10, 0, 10), 236, 116)
+	local tokens = text(stall, "Tokens", UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 17, VIOLET, true)
+	local openMarket = button(stall, "OpenMarket", UDim2.fromOffset(10, 32), UDim2.new(1, -20, 0, 42), OFF, "", 16)
+	local active = text(stall, "Boosts", UDim2.fromOffset(6, 76), UDim2.new(1, -12, 0, 36), 13, WHITE)
+
+	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), 500, 372)
+	market.Visible = false
+	market.ZIndex = 5
+	text(market, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 26), 22, VIOLET, true).Text = "Black Market"
+	local marketHint = text(market, "Hint", UDim2.fromOffset(0, 36), UDim2.new(1, 0, 0, 20), 14, SOFT)
+	local close = button(market, "Close", UDim2.new(1, -46, 0, 10), UDim2.fromOffset(36, 36), RED, "X", 18)
+	close.Activated:Connect(function()
+		market.Visible = false
+	end)
+	openMarket.Activated:Connect(function()
+		market.Visible = not market.Visible
+	end)
+	local goods: { [string]: TextButton } = {}
+	for key, item in Config.Market do
+		local column = (item.order - 1) % 3
+		local row = (item.order - 1) // 3
+		local b = button(market, key, UDim2.fromOffset(14 + column * 160, 64 + row * 150), UDim2.fromOffset(152, 142), OFF, "", 16)
+		text(b, "Name", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 22), 16, WHITE, true).Text = item.name
+		text(b, "Detail", UDim2.fromOffset(6, 32), UDim2.new(1, -12, 0, 70), 14, WHITE)
+		text(b, "Cost", UDim2.fromOffset(0, 110), UDim2.new(1, 0, 0, 22), 17, GOLD, true)
+		b.Activated:Connect(function()
+			onAction("market", key)
+		end)
+		goods[key] = b
+	end
+
 	-- Merge
 	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
 	local merge = button(mergeHolder, "MergeAll", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(150, 84, 220), "MERGE ALL", 24)
@@ -2192,7 +2967,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	switch("Sounds", 98, onEffects)
 	if touch then -- the thumbstick lives in the bottom corner
 		sound.AnchorPoint = Vector2.zero
-		sound.Position = UDim2.new(0, 10, 0, 60)
+		sound.Position = UDim2.new(0, 10, 0, 130)
 	end
 
 	-- War map, turned so your own city is always at the bottom
@@ -2299,7 +3074,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		war.AnchorPoint = Vector2.new(1, 0.5)
 		war.Position = UDim2.new(1, -10, 0.5, 0)
 		shop.Position = UDim2.new(0, 150, 0.5, 0)
-		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.4, 0), 124, 120)
+		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.62, 0), 124, 120)
 		local openShop = button(menu, "OpenUpgrades", UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 48), GREEN, "Upgrades", 18)
 		openShop.Activated:Connect(function()
 			shop.Visible = not shop.Visible
@@ -2373,6 +3148,40 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end
 	end
 
+	local function clockText(seconds: number): string
+		return string.format("%d:%02d", seconds // 60, seconds % 60)
+	end
+
+	-- state: open, seconds, tokens, best, startLevel, boosts, bought
+	function hud.setMarket(state: any)
+		tokens.Text = state.tokens .. (if state.tokens == 1 then " Shadow Token" else " Shadow Tokens")
+		openMarket.Text = if state.open then "Black Market: " .. clockText(state.seconds) else "Market opens " .. clockText(state.seconds)
+		openMarket.BackgroundColor3 = if state.open then STALL else OFF
+		marketHint.Text = if state.open
+			then "Open for " .. clockText(state.seconds) .. ". You have " .. state.tokens .. " tokens."
+			else "Opens in " .. clockText(state.seconds) .. ". You earn 1 token a minute."
+		local running: { string } = {}
+		for key, b in goods do
+			local item = Config.Market[key]
+			local detail = b:FindFirstChild("Detail") :: TextLabel
+			local cost = b:FindFirstChild("Cost") :: TextLabel
+			if item.type == "boost" then
+				local left = state.boosts[key]
+				if left > 0 then
+					table.insert(running, item.name .. " " .. clockText(left))
+				end
+				detail.Text = BOOST_TEXT[key] .. " for " .. item.seconds // 60 .. " minutes"
+			else
+				local level = Config.fighterLevel(key, state.best, state.startLevel)
+				detail.Text = "Level " .. level .. ". " .. FIGHTER_TEXT[key]
+			end
+			cost.Text = if state.bought[key] then "Sold out" else item.cost .. " tokens"
+			b.BackgroundColor3 = if state.open and not state.bought[key] and state.tokens >= item.cost then STALL else OFF
+		end
+		table.sort(running)
+		active.Text = if #running > 0 then table.concat(running, "  ") else "1 token for each minute you play"
+	end
+
 	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest
 	function hud.setEvent(on: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
 		local winning = 0
@@ -2440,6 +3249,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Audio = require(script.Parent.Audio) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
@@ -2456,6 +3266,32 @@ while not player:GetAttribute("Lane") do
 	player:GetAttributeChangedSignal("Lane"):Wait()
 end
 local lane = player:GetAttribute("Lane") :: number
+
+local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+
+-- Phones skip the smallest decorations to keep the game smooth. This only changes this player's view.
+if onPhone then
+	local tiny: { [string]: boolean } = {}
+	for _, name in {
+		"PavingStone", "Lattice", "Bloom", "Stem", "Berry", "Root", "BambooJoint", "Petals", "WallTile", "Bracket",
+		"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
+		"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
+		"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop",
+	} do
+		tiny[name] = true
+	end
+	local function trim(thing: Instance)
+		if tiny[thing.Name] and thing:IsA("BasePart") then
+			thing:Destroy()
+		end
+	end
+	for _, thing in map:GetDescendants() do
+		trim(thing)
+	end
+	map.DescendantAdded:Connect(function(thing)
+		task.defer(trim, thing) -- towers and Bonus Cities are built later
+	end)
+end
 
 local effects = Instance.new("Folder")
 effects.Name = "Effects"
@@ -2505,7 +3341,7 @@ type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, lev
 local views: { [BasePart]: View } = {}
 
 local function draw(root: BasePart): any
-	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"))
+	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"), root:GetAttribute("Kind"))
 	drawn.model.Parent = effects
 	return drawn
 end
@@ -2702,7 +3538,7 @@ end)
 
 ---------------------------------------------------------------- screen
 
-local hud = Hud.build(lane, UserInputService.TouchEnabled and not UserInputService.MouseEnabled, function(...)
+local hud = Hud.build(lane, onPhone, function(...)
 	action:FireServer(...)
 end, Audio.setMusic, Audio.setEffects)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
@@ -2738,6 +3574,20 @@ while true do
 			leaders[model.Name] = model:GetAttribute("Leader")
 		end
 	end
+	local boosts, bought = {}, {}
+	for key, item in Config.Market do
+		boosts[key] = player:GetAttribute("Boost_" .. key) or 0
+		bought[key] = player:GetAttribute("Bought_" .. key) or false
+	end
+	hud.setMarket({
+		open = workspace:GetAttribute("EventOn") or false,
+		seconds = workspace:GetAttribute("EventSeconds") or 0,
+		tokens = player:GetAttribute("Tokens") or 0,
+		best = player:GetAttribute("Best") or 1,
+		startLevel = player:GetAttribute("StartLevel") or 0,
+		boosts = boosts,
+		bought = bought,
+	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
@@ -2771,9 +3621,19 @@ local STEEL = Color3.fromRGB(214, 222, 232)
 local GOLD = Color3.fromRGB(255, 200, 60)
 local DARK = Color3.fromRGB(28, 26, 34)
 
-function NinjaModel.build(level: number, owner: number): any
+function NinjaModel.build(level: number, owner: number, kind: string?): any
 	local scale = 1 + math.min(level, 30) * 0.03
 	local outfit = OUTFITS[math.min((level - 1) // 3 + 1, #OUTFITS)]
+	local fighter = if kind then Config.Fighters[kind] else nil
+	if kind == "oni" then
+		outfit = Color3.fromRGB(150, 34, 38)
+		scale *= 1.25
+	elseif kind == "ronin" then
+		outfit = Color3.fromRGB(112, 82, 58)
+	elseif kind == "master" then
+		outfit = Color3.fromRGB(22, 16, 34)
+		scale *= 1.1
+	end
 	local team = Config.CityColors[owner] or Config.NEUTRAL_COLOR
 
 	local model = Instance.new("Model")
@@ -2856,9 +3716,28 @@ function NinjaModel.build(level: number, owner: number): any
 		halo.Transparency = 0.45
 	end
 
+	if kind == "ronin" or kind == "master" then -- a wide straw hat
+		local straw = if kind == "master" then Color3.fromRGB(70, 40, 110) else Color3.fromRGB(222, 190, 120)
+		for i, width in { 3, 2.1, 1.1 } do
+			local brim = piece(Vector3.new(0.3, width, width), at(0, 0.5 + i * 0.26, 0) * CFrame.Angles(0, 0, math.pi / 2), straw, head)
+			brim.Shape = Enum.PartType.Cylinder
+		end
+	elseif kind == "oni" then -- a demon mask with horns and a club's worth of shoulders
+		piece(Vector3.new(1.2, 0.5, 0.2), at(0, -0.32, -0.64), Color3.fromRGB(245, 235, 220), head)
+		for _, side in { -1, 1 } do
+			piece(Vector3.new(0.32, 1.3, 0.32), at(side * 0.5, 1, -0.2) * CFrame.Angles(0, 0, -side * 0.35), Color3.fromRGB(245, 235, 220), head)
+			piece(Vector3.new(1, 0.9, 1.2), at(side * 1.2, 0.75, 0), outfit, torso)
+		end
+	end
+	if kind == "master" then
+		local aura = piece(Vector3.new(0.2, 4.2, 4.2), at(0, 0.15, 0) * CFrame.Angles(0, 0, math.pi / 2), (fighter :: any).color, nil, Enum.Material.Neon)
+		aura.Shape = Enum.PartType.Cylinder
+		aura.Transparency = 0.4
+	end
+
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Tag"
-	gui.Size = UDim2.fromScale(4, 1.5)
+	gui.Size = UDim2.fromScale(if kind then 7 else 4, 1.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 5.6 * scale, 0)
 	gui.MaxDistance = 160
 	gui.LightInfluence = 0
@@ -2869,8 +3748,8 @@ function NinjaModel.build(level: number, owner: number): any
 	label.Size = UDim2.fromScale(1, 0.72)
 	label.Font = Enum.Font.GothamBlack
 	label.TextScaled = true
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.Text = "Lv " .. level
+	label.TextColor3 = if fighter then fighter.color else Color3.new(1, 1, 1)
+	label.Text = if kind then Config.Market[kind].name .. " " .. level else "Lv " .. level
 	label.Parent = gui
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 1.5
@@ -2935,5 +3814,11 @@ return NinjaModel
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
+    <Item class="Terrain" referent="18">
+      <Properties>
+        <string name="Name">Terrain</string>
+        <bool name="Decoration">true</bool>
+      </Properties>
+    </Item>
   </Item>
 </roblox>

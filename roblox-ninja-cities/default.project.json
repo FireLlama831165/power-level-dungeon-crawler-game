@@ -18,7 +18,10 @@
       "$properties": { "MaxPlayersInternal": 8, "PreferredPlayersInternal": 8, "RespawnTime": 3 }
     },
     "Workspace": {
-      "$properties": { "StreamingEnabled": false }
+      "$properties": { "StreamingEnabled": false },
+      "Terrain": {
+        "$properties": { "Decoration": true }
+      }
     }
   }
 }

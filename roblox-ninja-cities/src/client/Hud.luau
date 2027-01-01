@@ -12,6 +12,19 @@ local GOLD = Color3.fromRGB(255, 208, 80)
 local GREEN = Color3.fromRGB(70, 190, 100)
 local RED = Color3.fromRGB(205, 66, 62)
 local OFF = Color3.fromRGB(88, 80, 102)
+local VIOLET = Color3.fromRGB(205, 150, 255)
+local STALL = Color3.fromRGB(120, 56, 180)
+
+local BOOST_TEXT: { [string]: string } = {
+	money = "x" .. Config.MONEY_BOOST .. " coins",
+	spawn = "Ninjas appear x" .. Config.SPAWN_BOOST .. " as fast",
+	war = "x" .. Config.WAR_BOOST .. " damage",
+}
+local FIGHTER_TEXT: { [string]: string } = {
+	ronin = "x" .. Config.Fighters.ronin.damage .. " damage",
+	oni = "x" .. Config.Fighters.oni.hp .. " health",
+	master = "x" .. Config.Fighters.master.damage .. " damage, x" .. Config.Fighters.master.hp .. " health",
+}
 
 local AMOUNTS = { { "three", "Best 3" }, { "half", "Half" }, { "all", "All" }, { "field", "Field" } }
 
@@ -104,6 +117,38 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
+	-- Black Market: a button that is always there, and a shop that opens over the middle
+	local stall = panel("Stall", Vector2.new(0, 0), UDim2.new(0, 10, 0, 10), 236, 116)
+	local tokens = text(stall, "Tokens", UDim2.fromOffset(0, 6), UDim2.new(1, 0, 0, 22), 17, VIOLET, true)
+	local openMarket = button(stall, "OpenMarket", UDim2.fromOffset(10, 32), UDim2.new(1, -20, 0, 42), OFF, "", 16)
+	local active = text(stall, "Boosts", UDim2.fromOffset(6, 76), UDim2.new(1, -12, 0, 36), 13, WHITE)
+
+	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), 500, 372)
+	market.Visible = false
+	market.ZIndex = 5
+	text(market, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 26), 22, VIOLET, true).Text = "Black Market"
+	local marketHint = text(market, "Hint", UDim2.fromOffset(0, 36), UDim2.new(1, 0, 0, 20), 14, SOFT)
+	local close = button(market, "Close", UDim2.new(1, -46, 0, 10), UDim2.fromOffset(36, 36), RED, "X", 18)
+	close.Activated:Connect(function()
+		market.Visible = false
+	end)
+	openMarket.Activated:Connect(function()
+		market.Visible = not market.Visible
+	end)
+	local goods: { [string]: TextButton } = {}
+	for key, item in Config.Market do
+		local column = (item.order - 1) % 3
+		local row = (item.order - 1) // 3
+		local b = button(market, key, UDim2.fromOffset(14 + column * 160, 64 + row * 150), UDim2.fromOffset(152, 142), OFF, "", 16)
+		text(b, "Name", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 22), 16, WHITE, true).Text = item.name
+		text(b, "Detail", UDim2.fromOffset(6, 32), UDim2.new(1, -12, 0, 70), 14, WHITE)
+		text(b, "Cost", UDim2.fromOffset(0, 110), UDim2.new(1, 0, 0, 22), 17, GOLD, true)
+		b.Activated:Connect(function()
+			onAction("market", key)
+		end)
+		goods[key] = b
+	end
+
 	-- Merge
 	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
 	local merge = button(mergeHolder, "MergeAll", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(150, 84, 220), "MERGE ALL", 24)
@@ -126,7 +171,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	switch("Sounds", 98, onEffects)
 	if touch then -- the thumbstick lives in the bottom corner
 		sound.AnchorPoint = Vector2.zero
-		sound.Position = UDim2.new(0, 10, 0, 60)
+		sound.Position = UDim2.new(0, 10, 0, 130)
 	end
 
 	-- War map, turned so your own city is always at the bottom
@@ -233,7 +278,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		war.AnchorPoint = Vector2.new(1, 0.5)
 		war.Position = UDim2.new(1, -10, 0.5, 0)
 		shop.Position = UDim2.new(0, 150, 0.5, 0)
-		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.4, 0), 124, 120)
+		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.62, 0), 124, 120)
 		local openShop = button(menu, "OpenUpgrades", UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 48), GREEN, "Upgrades", 18)
 		openShop.Activated:Connect(function()
 			shop.Visible = not shop.Visible
@@ -305,6 +350,40 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 				details[key].Text = if cost then current .. " > Lv " .. owned + 2 else current
 			end
 		end
+	end
+
+	local function clockText(seconds: number): string
+		return string.format("%d:%02d", seconds // 60, seconds % 60)
+	end
+
+	-- state: open, seconds, tokens, best, startLevel, boosts, bought
+	function hud.setMarket(state: any)
+		tokens.Text = state.tokens .. (if state.tokens == 1 then " Shadow Token" else " Shadow Tokens")
+		openMarket.Text = if state.open then "Black Market: " .. clockText(state.seconds) else "Market opens " .. clockText(state.seconds)
+		openMarket.BackgroundColor3 = if state.open then STALL else OFF
+		marketHint.Text = if state.open
+			then "Open for " .. clockText(state.seconds) .. ". You have " .. state.tokens .. " tokens."
+			else "Opens in " .. clockText(state.seconds) .. ". You earn 1 token a minute."
+		local running: { string } = {}
+		for key, b in goods do
+			local item = Config.Market[key]
+			local detail = b:FindFirstChild("Detail") :: TextLabel
+			local cost = b:FindFirstChild("Cost") :: TextLabel
+			if item.type == "boost" then
+				local left = state.boosts[key]
+				if left > 0 then
+					table.insert(running, item.name .. " " .. clockText(left))
+				end
+				detail.Text = BOOST_TEXT[key] .. " for " .. item.seconds // 60 .. " minutes"
+			else
+				local level = Config.fighterLevel(key, state.best, state.startLevel)
+				detail.Text = "Level " .. level .. ". " .. FIGHTER_TEXT[key]
+			end
+			cost.Text = if state.bought[key] then "Sold out" else item.cost .. " tokens"
+			b.BackgroundColor3 = if state.open and not state.bought[key] and state.tokens >= item.cost then STALL else OFF
+		end
+		table.sort(running)
+		active.Text = if #running > 0 then table.concat(running, "  ") else "1 token for each minute you play"
 	end
 
 	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest

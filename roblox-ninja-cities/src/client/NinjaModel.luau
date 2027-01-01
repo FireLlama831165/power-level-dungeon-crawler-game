@@ -21,9 +21,19 @@ local STEEL = Color3.fromRGB(214, 222, 232)
 local GOLD = Color3.fromRGB(255, 200, 60)
 local DARK = Color3.fromRGB(28, 26, 34)
 
-function NinjaModel.build(level: number, owner: number): any
+function NinjaModel.build(level: number, owner: number, kind: string?): any
 	local scale = 1 + math.min(level, 30) * 0.03
 	local outfit = OUTFITS[math.min((level - 1) // 3 + 1, #OUTFITS)]
+	local fighter = if kind then Config.Fighters[kind] else nil
+	if kind == "oni" then
+		outfit = Color3.fromRGB(150, 34, 38)
+		scale *= 1.25
+	elseif kind == "ronin" then
+		outfit = Color3.fromRGB(112, 82, 58)
+	elseif kind == "master" then
+		outfit = Color3.fromRGB(22, 16, 34)
+		scale *= 1.1
+	end
 	local team = Config.CityColors[owner] or Config.NEUTRAL_COLOR
 
 	local model = Instance.new("Model")
@@ -106,9 +116,28 @@ function NinjaModel.build(level: number, owner: number): any
 		halo.Transparency = 0.45
 	end
 
+	if kind == "ronin" or kind == "master" then -- a wide straw hat
+		local straw = if kind == "master" then Color3.fromRGB(70, 40, 110) else Color3.fromRGB(222, 190, 120)
+		for i, width in { 3, 2.1, 1.1 } do
+			local brim = piece(Vector3.new(0.3, width, width), at(0, 0.5 + i * 0.26, 0) * CFrame.Angles(0, 0, math.pi / 2), straw, head)
+			brim.Shape = Enum.PartType.Cylinder
+		end
+	elseif kind == "oni" then -- a demon mask with horns and a club's worth of shoulders
+		piece(Vector3.new(1.2, 0.5, 0.2), at(0, -0.32, -0.64), Color3.fromRGB(245, 235, 220), head)
+		for _, side in { -1, 1 } do
+			piece(Vector3.new(0.32, 1.3, 0.32), at(side * 0.5, 1, -0.2) * CFrame.Angles(0, 0, -side * 0.35), Color3.fromRGB(245, 235, 220), head)
+			piece(Vector3.new(1, 0.9, 1.2), at(side * 1.2, 0.75, 0), outfit, torso)
+		end
+	end
+	if kind == "master" then
+		local aura = piece(Vector3.new(0.2, 4.2, 4.2), at(0, 0.15, 0) * CFrame.Angles(0, 0, math.pi / 2), (fighter :: any).color, nil, Enum.Material.Neon)
+		aura.Shape = Enum.PartType.Cylinder
+		aura.Transparency = 0.4
+	end
+
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Tag"
-	gui.Size = UDim2.fromScale(4, 1.5)
+	gui.Size = UDim2.fromScale(if kind then 7 else 4, 1.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, 5.6 * scale, 0)
 	gui.MaxDistance = 160
 	gui.LightInfluence = 0
@@ -119,8 +148,8 @@ function NinjaModel.build(level: number, owner: number): any
 	label.Size = UDim2.fromScale(1, 0.72)
 	label.Font = Enum.Font.GothamBlack
 	label.TextScaled = true
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.Text = "Lv " .. level
+	label.TextColor3 = if fighter then fighter.color else Color3.new(1, 1, 1)
+	label.Text = if kind then Config.Market[kind].name .. " " .. level else "Lv " .. level
 	label.Parent = gui
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 1.5

@@ -113,7 +113,7 @@ function hooks.bonusStart(base: any)
 end
 
 function hooks.eventStart()
-	notice:FireAllClients("Bonus Cities have appeared on the ring road! Hold one the longest to win its prize.", GOOD, "march")
+	notice:FireAllClients("Bonus Cities have appeared on the ring road, and the Black Market is open!", GOOD, "march")
 end
 
 function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: number, level: number)
@@ -166,6 +166,7 @@ local function showNinjas()
 		end
 		-- Setting an attribute to the value it already has sends nothing.
 		root:SetAttribute("Level", unit.level)
+		root:SetAttribute("Kind", unit.kind)
 		root:SetAttribute("InCity", unit.pad ~= nil)
 		root:SetAttribute("Fighting", unit.fighting)
 		root:SetAttribute("Health", math.ceil(unit.hp / unit.maxHp * 50) / 50)
@@ -224,6 +225,15 @@ local function showPlayers()
 			player:SetAttribute("Speed", city.speed)
 			player:SetAttribute("StartLevel", city.startLevel)
 			player:SetAttribute("Field", sim.fieldCount(lane))
+			player:SetAttribute("Best", city.best)
+			player:SetAttribute("Tokens", city.tokens)
+			for key, item in Config.Market do
+				if item.type == "boost" then
+					player:SetAttribute("Boost_" .. key, math.ceil(city.boosts[key] or 0))
+				else
+					player:SetAttribute("Bought_" .. key, city.bought[key] == true)
+				end
+			end
 			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
@@ -367,6 +377,12 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		end
 		return nil, nil
 	end,
+	market = function(lane, key)
+		if type(key) == "string" and Config.Market[key] then
+			return sim.buyMarket(lane, key)
+		end
+		return nil, nil
+	end,
 	send = function(lane, target, amount)
 		if type(target) == "string" and type(amount) == "string" and AMOUNTS[amount] then
 			return sim.send(lane, target, amount)
@@ -378,7 +394,7 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	end,
 }
 
-local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", send = "march", recall = "march" }
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?

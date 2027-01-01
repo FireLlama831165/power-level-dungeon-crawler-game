@@ -23,17 +23,19 @@ two bases on the way and hold the Main City in the middle.
 - Every 10 minutes, four Bonus Cities appear on the ring road for 2.5 minutes. Whoever holds one
   longest wins its prize: coins ($) or three ninjas (+3), scaled to the winner's own level.
   They don't count towards the money multiplier.
-- Leaving gives up your bases. Coins, upgrades and your 20 best ninjas are saved.
+- You earn 1 Shadow Token for each minute you play. The Black Market opens with the Bonus Cities and
+  sells boosts (double money, double spawning, War Drums) and special fighters at about your level.
+  Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
+- Leaving gives up your bases. Coins, tokens, upgrades, boosts and your 20 best ninjas are saved.
 
 ## Sound
 
-`sounds/` has original music and effects made for this game (`make_sounds.py` creates them). Roblox
-only plays audio that has been uploaded, so until you do this there is no music, and effects use
-stand-ins that come with Roblox:
+Music and effects come from Roblox's free library and need no setup. They are listed in
+`Config.Sounds`; swap any of them for another ID from the Creator Store.
 
-1. In Studio, open the **Asset Manager** and import the `.ogg` files from `sounds/`.
-2. Copy each one's asset ID into `Config.Sounds` in `src/shared/Config.luau`. In Studio that is
-   **ReplicatedStorage > Shared > Config**. For example: `merge = { id = 123456789, volume = 0.5, ...`
+`sounds/` holds original music and effects made for this game (by `make_sounds.py`) as
+alternatives. To use one, import the `.ogg` with Studio's **Asset Manager** and put its ID in
+`Config.Sounds`.
 
 ## Change it
 

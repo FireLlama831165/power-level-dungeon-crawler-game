@@ -208,4 +208,70 @@ sim.recall(3)
 run(sim, 60)
 check("and still find their way home", sim.fieldCount(3) == 0)
 
+-- Shadow Tokens and the Black Market
+sim = fresh(1)
+local city = sim.cities[1]
+run(sim, 599)
+check("a token for every minute played", city.tokens == 9)
+city.tokens = 100
+check("the market is closed between events", not sim.buyMarket(1, "money") and city.tokens == 100)
+run(sim, 2)
+local plainIncome = sim.income(1)
+check("the market opens with the Bonus Cities", sim.eventEnds > 0 and sim.buyMarket(1, "money") and city.tokens == 95)
+check("double money", math.abs(sim.income(1) - plainIncome * 2) < 0.01)
+sim.buyMarket(1, "money")
+check("boosts stack in time, not strength", city.boosts.money > 590 and math.abs(sim.income(1) - plainIncome * 2) < 0.01)
+city.best = 9
+check("fighters match the buyer's level", sim.buyMarket(1, "ronin") and city.pads[1].kind == "ronin" and city.pads[1].level == 8)
+check("one of each fighter per market", not sim.buyMarket(1, "ronin") and sim.buyMarket(1, "oni") and sim.buyMarket(1, "master"))
+local oni, master
+for _, unit in city.pads do
+	if unit.kind == "oni" then oni = unit elseif unit.kind == "master" then master = unit end
+end
+check("fighter powers", oni.maxHp == Config.hp(8) * 2.5 and master.level == 9)
+check("merge all keeps fighters apart", sim.mergeAll(1) == 0)
+local helper = sim.spawnOnPad(1, 8)
+check("a fighter keeps its powers when merged", sim.merge(1, oni.id, helper.id) and helper.kind == "oni" and helper.level == 9 and helper.maxHp == Config.hp(9) * 2.5)
+city.tokens = 3
+check("no tokens, no sale", not sim.buyMarket(1, "war") and city.tokens == 3)
+save = sim.save(1)
+sim.leave(1)
+sim.join(1, save)
+local kinds = 0
+for _, unit in sim.cities[1].pads do
+	kinds += if unit.kind then 1 else 0
+end
+check("tokens, boosts and fighters are saved", sim.cities[1].tokens == 3 and sim.cities[1].boosts.money > 500 and kinds == 3)
+run(sim, 620)
+check("boosts run out", sim.cities[1].boosts.money == nil)
+run(sim, 10)
+sim.cities[1].tokens = 50
+check("fighters are back in stock next time", sim.eventEnds > 0 and sim.buyMarket(1, "ronin"))
+sim.cities[1].spawnAt = sim.now
+sim.buyMarket(1, "spawn")
+sim.mergeAll(1)
+local spawned = padCount(sim, 1)
+run(sim, 21)
+check("double spawning", padCount(sim, 1) - spawned >= 8)
+
+-- a Ronin should beat an ordinary ninja of the same level, and War Drums an equal one
+local function duel(kind, boost)
+	local s = fresh(1, 2)
+	s.spawnOnPad(1, 5, kind)
+	s.spawnOnPad(2, 5)
+	if boost then s.cities[1].boosts.war = 1e6 end
+	s.cities[1].shieldUntil, s.cities[2].shieldUntil = 0, 0
+	for _, unit in s.units do
+		if unit.owner > 0 then
+			s.cities[unit.owner].pads[unit.pad] = nil
+			unit.pad = nil
+			unit.x, unit.z = 1000 + unit.owner * 4, 1000
+		end
+	end
+	run(s, 30)
+	return s.fieldCount(1) == 1 and s.fieldCount(2) == 0
+end
+check("fighters win even fights", duel("ronin") and duel("oni") and duel("master"))
+check("War Drums win even fights", duel(nil, true) and not duel(nil, false))
+
 print(passed .. " checks passed")

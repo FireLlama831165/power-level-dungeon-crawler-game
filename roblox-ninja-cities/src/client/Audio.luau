@@ -25,12 +25,7 @@ local lastPlayed: { [string]: number } = {}
 
 local function source(name: string): string?
 	local entry = Config.Sounds[name]
-	if entry.id ~= 0 then
-		return "rbxassetid://" .. entry.id
-	elseif entry.standIn then
-		return "rbxasset://sounds/" .. entry.standIn
-	end
-	return nil
+	return if entry.id ~= 0 then "rbxassetid://" .. entry.id else nil
 end
 
 local function ready(name: string): boolean
@@ -59,7 +54,7 @@ local function start(name: string, parent: Instance, speed: number, volume: numb
 	sound.Parent = parent
 	sound:Play()
 	-- Timed rather than using Ended, which never fires if a sound fails to load.
-	task.delay(6, function()
+	task.delay(9, function()
 		sound:Destroy()
 	end)
 	return true
@@ -83,7 +78,7 @@ function Audio.at(name: string, position: Vector3)
 	spot.Position = position -- Terrain sits at the origin, so this is a world position
 	spot.Parent = workspace.Terrain
 	start(name, spot, 0.9 + math.random() * 0.2, 1)
-	task.delay(6, function()
+	task.delay(9, function()
 		spot:Destroy()
 	end)
 end

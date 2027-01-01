@@ -49,6 +49,10 @@ for second = 1, 45 * 60 do
 			sim.mergeAll(lane)
 			sim.buy(lane, if math.random() < 0.5 then "speed" else "level")
 		end
+		if sim.eventEnds > 0 and second % 10 == lane then
+			local keys = { "money", "spawn", "war", "ronin", "oni", "master" }
+			sim.buyMarket(lane, keys[math.random(6)])
+		end
 		if (second + lane * 9) % 90 == 0 then
 			local goal = "main"
 			if sim.bases["outer" .. lane].owner ~= lane then goal = "outer" .. lane

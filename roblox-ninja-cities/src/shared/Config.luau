@@ -70,6 +70,31 @@ Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's i
 Config.PRIZE_NINJAS = 3
 Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 
+-- Shadow Tokens: earned just by playing, spent at the Black Market
+Config.TOKEN_TIME = 60 -- seconds of play for each token
+
+-- The Black Market opens and closes together with the Bonus Cities.
+-- Boosts last `seconds` (buying again adds more time). Each fighter can be bought once per opening.
+Config.Market = {
+	money = { order = 1, type = "boost", name = "Double Money", cost = 6, seconds = 300 },
+	spawn = { order = 2, type = "boost", name = "Double Spawning", cost = 6, seconds = 300 },
+	war = { order = 3, type = "boost", name = "War Drums", cost = 8, seconds = 180 },
+	ronin = { order = 4, type = "fighter", name = "Ronin", cost = 8 },
+	oni = { order = 5, type = "fighter", name = "Oni", cost = 8 },
+	master = { order = 6, type = "fighter", name = "Shadow Master", cost = 20 },
+}
+Config.MONEY_BOOST = 2
+Config.SPAWN_BOOST = 2
+Config.WAR_BOOST = 1.5 -- damage
+
+-- Black market fighters. `below` is how many levels under the buyer's best ninja they arrive.
+-- They keep their powers when merged with an ordinary ninja.
+Config.Fighters = {
+	ronin = { hp = 1, damage = 2, below = 1, color = Color3.fromRGB(255, 170, 90) },
+	oni = { hp = 2.5, damage = 1, below = 1, color = Color3.fromRGB(255, 95, 85) },
+	master = { hp = 2, damage = 2, below = 0, color = Color3.fromRGB(205, 130, 255) },
+}
+
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
 Config.CityColors = {
 	Color3.fromRGB(235, 74, 62),
@@ -83,19 +108,19 @@ Config.CityColors = {
 }
 Config.NEUTRAL_COLOR = Color3.fromRGB(120, 116, 110)
 
--- Sound. `id` is the number Roblox gives you after uploading the matching file from sounds/.
--- While it is 0 the game plays `standIn`, a sound that comes with Roblox, or nothing if there is none.
+-- Sound. These come from Roblox's free library (the Creator Store). To change one, find another
+-- there and paste in its ID. 0 means silent. The sounds/ folder has alternatives you can upload.
 Config.Sounds = {
-	music_calm = { id = 0, volume = 0.35 },
-	music_battle = { id = 0, volume = 0.4 },
-	merge = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
-	upgrade = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
-	march = { id = 0, volume = 0.7, standIn = "unsheath.wav" },
-	slash = { id = 0, volume = 0.5, standIn = "swordslash.wav" },
-	arrow = { id = 0, volume = 0.4, standIn = "swordlunge.wav" },
-	capture = { id = 0, volume = 0.7, standIn = "victory.wav" },
-	lost = { id = 0, volume = 0.7, standIn = "bass.wav" },
-	king = { id = 0, volume = 0.8, standIn = "victory.wav" },
+	music_calm = { id = 1846503297, volume = 0.35 }, -- Japanese Stone Garden
+	music_battle = { id = 9046674561, volume = 0.4 }, -- Taiko Thunderstorm
+	merge = { id = 9116394876, volume = 0.5 }, -- magic chimes
+	upgrade = { id = 9113728049, volume = 0.5 }, -- cash register
+	march = { id = 9046417006, volume = 0.7 }, -- short taiko hit
+	slash = { id = 9119747138, volume = 0.5 }, -- sword impact
+	arrow = { id = 9113166218, volume = 0.4 }, -- arrow passing by
+	capture = { id = 9046415691, volume = 0.7 }, -- "Shori" (victory) on taiko
+	lost = { id = 1837830656, volume = 0.7 }, -- deep boom
+	king = { id = 9125585534, volume = 0.8 }, -- gong
 }
 
 function Config.hp(level: number): number
@@ -108,6 +133,11 @@ end
 
 function Config.ninjaIncome(level: number): number
 	return Config.NINJA_INCOME * Config.NINJA_INCOME_GROWTH ^ (level - 1)
+end
+
+-- The level a black market fighter arrives at, for a player with this best ninja and upgrade.
+function Config.fighterLevel(kind: string, best: number, startLevel: number): number
+	return math.min(Config.MAX_LEVEL, math.max(best - (Config.Fighters :: any)[kind].below, startLevel + 1))
 end
 
 function Config.spawnTime(upgrade: number): number

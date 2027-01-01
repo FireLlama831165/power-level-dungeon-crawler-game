@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Audio = require(script.Parent.Audio) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
@@ -22,6 +23,32 @@ while not player:GetAttribute("Lane") do
 	player:GetAttributeChangedSignal("Lane"):Wait()
 end
 local lane = player:GetAttribute("Lane") :: number
+
+local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+
+-- Phones skip the smallest decorations to keep the game smooth. This only changes this player's view.
+if onPhone then
+	local tiny: { [string]: boolean } = {}
+	for _, name in {
+		"PavingStone", "Lattice", "Bloom", "Stem", "Berry", "Root", "BambooJoint", "Petals", "WallTile", "Bracket",
+		"StakeRope", "Rung", "LanternCorner", "PadMark", "RailPost", "RackGrip", "InnerStone", "LilyPad", "Koi",
+		"RoofTipGold", "PillarFoot", "LegStone", "RailCap", "Brace", "FireStone", "CartTrack", "MidBeam", "SillBeam",
+		"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop",
+	} do
+		tiny[name] = true
+	end
+	local function trim(thing: Instance)
+		if tiny[thing.Name] and thing:IsA("BasePart") then
+			thing:Destroy()
+		end
+	end
+	for _, thing in map:GetDescendants() do
+		trim(thing)
+	end
+	map.DescendantAdded:Connect(function(thing)
+		task.defer(trim, thing) -- towers and Bonus Cities are built later
+	end)
+end
 
 local effects = Instance.new("Folder")
 effects.Name = "Effects"
@@ -71,7 +98,7 @@ type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, lev
 local views: { [BasePart]: View } = {}
 
 local function draw(root: BasePart): any
-	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"))
+	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"), root:GetAttribute("Kind"))
 	drawn.model.Parent = effects
 	return drawn
 end
@@ -268,7 +295,7 @@ end)
 
 ---------------------------------------------------------------- screen
 
-local hud = Hud.build(lane, UserInputService.TouchEnabled and not UserInputService.MouseEnabled, function(...)
+local hud = Hud.build(lane, onPhone, function(...)
 	action:FireServer(...)
 end, Audio.setMusic, Audio.setEffects)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
@@ -304,6 +331,20 @@ while true do
 			leaders[model.Name] = model:GetAttribute("Leader")
 		end
 	end
+	local boosts, bought = {}, {}
+	for key, item in Config.Market do
+		boosts[key] = player:GetAttribute("Boost_" .. key) or 0
+		bought[key] = player:GetAttribute("Bought_" .. key) or false
+	end
+	hud.setMarket({
+		open = workspace:GetAttribute("EventOn") or false,
+		seconds = workspace:GetAttribute("EventSeconds") or 0,
+		tokens = player:GetAttribute("Tokens") or 0,
+		best = player:GetAttribute("Best") or 1,
+		startLevel = player:GetAttribute("StartLevel") or 0,
+		boosts = boosts,
+		bought = bought,
+	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
