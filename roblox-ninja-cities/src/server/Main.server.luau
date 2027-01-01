@@ -1,0 +1,386 @@
+--!strict
+-- Runs the match: seats players in cities, steps the simulation and shows the result in the world.
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config) :: any
+local newSim = require(script.Parent.Sim) :: any
+local World = require(script.Parent.World) :: any
+local Saves = require(script.Parent.Saves) :: any
+
+local TICK = 0.1
+local AUTOSAVE = 120
+
+Players.CharacterAutoLoads = false
+
+local remotes = Instance.new("Folder")
+remotes.Name = "Remotes"
+local action = Instance.new("RemoteEvent")
+action.Name = "Action"
+action.Parent = remotes
+local notice = Instance.new("RemoteEvent")
+notice.Name = "Notice"
+notice.Parent = remotes
+local shot = Instance.new("UnreliableRemoteEvent")
+shot.Name = "Shot"
+shot.Parent = remotes
+remotes.Parent = ReplicatedStorage
+
+local ninjaFolder = Instance.new("Folder")
+ninjaFolder.Name = "Ninjas"
+ninjaFolder.Parent = workspace
+
+Lighting.ClockTime = 16.6
+Lighting.Brightness = 2.4
+Lighting.OutdoorAmbient = Color3.fromRGB(140, 125, 140)
+local air = Instance.new("Atmosphere")
+air.Density = 0.25
+air.Color = Color3.fromRGB(255, 214, 190)
+air.Haze = 1
+air.Parent = Lighting
+
+local seats: { [number]: Player } = {} -- lane -> player, reserved as soon as they join
+local canSave: { [Player]: boolean } = {}
+local views: any = nil
+local sim: any = nil
+
+local GOOD, BAD = Color3.fromRGB(150, 255, 150), Color3.fromRGB(255, 130, 120)
+
+local function ownerColor(lane: number): Color3
+	return Config.CityColors[lane] or Config.NEUTRAL_COLOR
+end
+
+local function baseName(base: any): string
+	if base.kind == "main" then
+		return "Main City"
+	end
+	return Config.CityNames[base.lane] .. (if base.kind == "outer" then " Outer Base" else " Inner Base")
+end
+
+local function ownerName(lane: number): string
+	local player = seats[lane]
+	return if player then player.DisplayName else "Unclaimed"
+end
+
+---------------------------------------------------------------- things the simulation tells us about
+
+local hooks = {}
+
+function hooks.towers(base: any)
+	if not views then
+		return
+	end
+	local view = views.bases[base.id]
+	for _, old in view.towers do
+		old.model:Destroy()
+	end
+	view.towers = {}
+	for i, tower in base.towers do
+		view.towers[i] = World.tower(view.model, tower, ownerColor(base.owner))
+	end
+end
+
+function hooks.owner(base: any, previous: number)
+	if not views then
+		return
+	end
+	local color = ownerColor(base.owner)
+	for _, p in views.bases[base.id].paint do
+		p.Color = color
+	end
+	if base.owner == 0 then
+		return
+	end
+	if base.kind == "main" then
+		notice:FireAllClients(ownerName(base.owner) .. " is King of the Main City!", Config.CityColors[base.owner])
+		return
+	end
+	local winner, loser = seats[base.owner], seats[previous]
+	if winner then
+		notice:FireClient(winner, "You captured the " .. baseName(base) .. "!", GOOD)
+	end
+	if loser then
+		notice:FireClient(loser, ownerName(base.owner) .. " took the " .. baseName(base) .. " from you!", BAD)
+	end
+end
+
+function hooks.shot(tower: any, unit: any)
+	shot:FireAllClients(Vector3.new(tower.x, 16, tower.z), Vector3.new(unit.x, 3.5, unit.z))
+end
+
+sim = newSim(Config, hooks)
+views = World.build(sim.bases)
+sim.start()
+
+---------------------------------------------------------------- showing the simulation
+
+-- One invisible part per ninja. Each player's own game draws the actual ninja on top of it.
+local roots: { [number]: Part } = {}
+
+local function showNinjas()
+	for id, root in roots do
+		if not sim.units[id] then
+			root:Destroy()
+			roots[id] = nil
+		end
+	end
+	for id, unit in sim.units do
+		local root = roots[id]
+		local isNew = root == nil
+		if isNew then
+			root = Instance.new("Part")
+			root.Name = tostring(id)
+			root.Size = Vector3.new(4, 6, 4)
+			root.Transparency = 1
+			root.Anchored = true
+			root.CanCollide = false
+			root.CanTouch = false
+			root:SetAttribute("Owner", unit.owner)
+			roots[id] = root
+		end
+		local position = Vector3.new(unit.x, World.GROUND + 3, unit.z)
+		if root.Position ~= position then
+			root.Position = position
+		end
+		-- Setting an attribute to the value it already has sends nothing.
+		root:SetAttribute("Level", unit.level)
+		root:SetAttribute("InCity", unit.pad ~= nil)
+		root:SetAttribute("Fighting", unit.fighting)
+		root:SetAttribute("Health", math.ceil(unit.hp / unit.maxHp * 50) / 50)
+		if isNew then
+			root.Parent = ninjaFolder
+		end
+	end
+end
+
+local function showBases()
+	for id, base in sim.bases do
+		local view = views.bases[id]
+		local model: Model = view.model
+		model:SetAttribute("Owner", base.owner)
+		model:SetAttribute("Level", base.level)
+		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
+		if view.label.Text ~= text then
+			view.label.Text = text
+		end
+		view.bar.Visible = base.progress > 0
+		if base.progress > 0 then
+			view.fill.Size = UDim2.fromScale(base.progress, 1)
+			view.fill.BackgroundColor3 = ownerColor(base.capturer)
+		end
+		for i, tower in base.towers do
+			local shown = view.towers[i]
+			local standing = tower.hp > 0
+			local parent = if standing then model else nil
+			if shown.model.Parent ~= parent then
+				shown.model.Parent = parent
+			end
+			shown.bar.Visible = standing and tower.hp < tower.maxHp
+			shown.fill.Size = UDim2.fromScale(math.clamp(tower.hp / tower.maxHp, 0, 1), 1)
+		end
+	end
+end
+
+local function showPlayers()
+	for lane, city in sim.cities do
+		local player = seats[lane]
+		if player then
+			local multiplier, owned = sim.multiplier(lane)
+			player:SetAttribute("Coins", math.floor(city.coins))
+			player:SetAttribute("Income", sim.income(lane))
+			player:SetAttribute("Multiplier", multiplier)
+			player:SetAttribute("Speed", city.speed)
+			player:SetAttribute("StartLevel", city.startLevel)
+			player:SetAttribute("Field", sim.fieldCount(lane))
+			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
+			local stats = player:FindFirstChild("leaderstats") :: any
+			if stats then
+				stats.Coins.Value = Config.short(city.coins)
+				stats.Bases.Value = owned
+				stats["King Time"].Value = math.floor(city.throneTime)
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------- players
+
+local function addStat(parent: Instance, class: string, name: string)
+	local stat = Instance.new(class)
+	stat.Name = name
+	stat.Parent = parent
+end
+
+local function onJoin(player: Player)
+	local lane: number? = nil
+	for i = 1, Config.MAX_PLAYERS do
+		if not seats[i] then
+			lane = i
+			break
+		end
+	end
+	if not lane then
+		player:Kick("All 8 cities are taken. Please join another server!")
+		return
+	end
+	seats[lane] = player
+
+	local loaded, data = Saves.load(player.UserId)
+	if seats[lane] ~= player then
+		return -- left while loading
+	end
+	canSave[player] = loaded
+
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	addStat(stats, "StringValue", "Coins")
+	addStat(stats, "IntValue", "Bases")
+	addStat(stats, "IntValue", "King Time")
+	stats.Parent = player
+
+	sim.join(lane, data)
+	views.cities[lane].label.Text = Config.CityNames[lane] .. " City\n" .. player.DisplayName
+	player.RespawnLocation = views.cities[lane].spawn
+	player:SetAttribute("Lane", lane)
+	showPlayers()
+
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+		if humanoid then
+			humanoid.Died:Once(function()
+				task.wait(Players.RespawnTime)
+				if player.Parent then
+					player:LoadCharacterAsync()
+				end
+			end)
+		end
+	end)
+	player:LoadCharacterAsync()
+	if not loaded then
+		notice:FireClient(player, "Saving is off right now. Progress from this visit won't be kept.", BAD)
+	end
+end
+
+local function onLeave(player: Player)
+	local lane: number? = nil
+	for i, seated in seats do
+		if seated == player then
+			lane = i
+		end
+	end
+	if not lane then
+		return
+	end
+	seats[lane] = nil
+	if sim.cities[lane] then
+		local data = sim.save(lane)
+		sim.leave(lane)
+		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
+		if canSave[player] then
+			Saves.save(player.UserId, data)
+		end
+	end
+	canSave[player] = nil
+end
+
+Players.PlayerAdded:Connect(onJoin)
+Players.PlayerRemoving:Connect(onLeave)
+for _, player in Players:GetPlayers() do
+	task.spawn(onJoin, player)
+end
+
+local function saveEveryone()
+	local waiting = 0
+	for lane, player in seats do
+		if canSave[player] and sim.cities[lane] then
+			waiting += 1
+			task.spawn(function()
+				Saves.save(player.UserId, sim.save(lane))
+				waiting -= 1
+			end)
+		end
+	end
+	while waiting > 0 do
+		task.wait()
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(AUTOSAVE)
+		saveEveryone()
+	end
+end)
+game:BindToClose(saveEveryone)
+
+---------------------------------------------------------------- requests from players
+
+local AMOUNTS = { three = true, half = true, all = true, field = true }
+local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
+	merge = function(lane, from, into)
+		if type(from) == "number" and type(into) == "number" then
+			sim.merge(lane, from, into)
+		end
+		return nil, nil
+	end,
+	mergeAll = function(lane)
+		if sim.mergeAll(lane) == 0 then
+			return false, "No matching ninjas to merge yet."
+		end
+		return nil, nil
+	end,
+	buy = function(lane, key)
+		if type(key) == "string" and Config.Upgrades[key] then
+			return sim.buy(lane, key)
+		end
+		return nil, nil
+	end,
+	send = function(lane, target, amount)
+		if type(target) == "string" and type(amount) == "string" and AMOUNTS[amount] then
+			return sim.send(lane, target, amount)
+		end
+		return nil, nil
+	end,
+	recall = function(lane)
+		return sim.recall(lane)
+	end,
+}
+
+local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
+action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
+	local lane = player:GetAttribute("Lane") :: number?
+	local handler = type(name) == "string" and handlers[name]
+	local used = budget[player] or 0
+	if not lane or not handler or not sim.cities[lane] or seats[lane] ~= player or used >= 20 then
+		return
+	end
+	budget[player] = used + 1
+	local ok, message = handler(lane, a, b)
+	if message then
+		notice:FireClient(player, message, if ok then GOOD else BAD)
+	end
+end)
+
+---------------------------------------------------------------- main loop
+
+local pending, second = 0, 0
+RunService.Heartbeat:Connect(function(dt)
+	pending = math.min(pending + dt, 0.5)
+	if pending < TICK then
+		return
+	end
+	while pending >= TICK do
+		pending -= TICK
+		sim.step(TICK)
+		second += TICK
+	end
+	if second >= 1 then
+		second = 0
+		table.clear(budget)
+	end
+	showNinjas()
+	showBases()
+	showPlayers()
+end)

@@ -1,0 +1,2473 @@
+<roblox version="4">
+  <Item class="Players" referent="0">
+    <Properties>
+      <string name="Name">Players</string>
+      <int name="MaxPlayersInternal">8</int>
+      <int name="PreferredPlayersInternal">8</int>
+      <float name="RespawnTime">3</float>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[--!strict
+-- Every number you are likely to want to tweak lives here.
+local Config = {}
+
+Config.MAX_PLAYERS = 8 -- one city each, evenly spaced around the ring
+
+-- Map (studs, measured from the Main City in the middle)
+Config.CITY_DISTANCE = 430
+Config.OUTER_DISTANCE = 290
+Config.INNER_DISTANCE = 165
+Config.BASE_RADIUS = 30
+Config.MAIN_RADIUS = 52
+
+-- Merging
+Config.PAD_COLUMNS = 5
+Config.PAD_ROWS = 4
+Config.PADS = Config.PAD_COLUMNS * Config.PAD_ROWS
+Config.PAD_SPACING = 11
+Config.MAX_LEVEL = 30
+Config.MAX_FIELD_NINJAS = 40 -- per player, outside their city
+
+-- Ninja strength. Above 2 means one merged ninja beats the two it was made from.
+Config.BASE_HP = 60
+Config.BASE_DAMAGE = 8 -- per second
+Config.POWER_GROWTH = 2.2
+Config.MARCH_SPEED = 24
+
+-- Money
+Config.START_COINS = 50
+Config.CITY_INCOME = 5 -- per second, before multipliers
+Config.NINJA_INCOME = 1 -- per second for a level 1 ninja
+Config.NINJA_INCOME_GROWTH = 2.1
+Config.BASE_MULTIPLIER = 0.5 -- added for each base you own
+Config.MAIN_MULTIPLIER = 2 -- added for holding the Main City
+
+-- Upgrades
+Config.SPAWN_TIME = 5
+Config.SPAWN_TIME_FACTOR = 0.93
+Config.SPAWN_TIME_MIN = 0.8
+Config.Upgrades = {
+	speed = { name = "Spawn Speed", baseCost = 60, growth = 1.9, max = 25 },
+	level = { name = "Starting Level", baseCost = 300, growth = 4, max = 19 },
+}
+
+-- Defenders waiting in unclaimed bases
+Config.Garrison = {
+	outer = { count = 3, level = 2, towers = 2 },
+	inner = { count = 4, level = 5, towers = 2 },
+	main = { count = 6, level = 8, towers = 4 },
+}
+Config.TOWER_HP = 3 -- times a ninja of the same level
+Config.TOWER_DAMAGE = 1
+Config.TOWER_RANGE = 46
+Config.TOWER_REBUILD_TIME = 25 -- seconds without fighting
+Config.REGEN = 0.05 -- of max health per second, after REGEN_DELAY without damage
+Config.REGEN_DELAY = 8
+Config.CAPTURE_TIME = 5
+Config.NEW_PLAYER_SHIELD = 180 -- seconds nobody else can attack a new player's two bases
+
+Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
+Config.CityColors = {
+	Color3.fromRGB(235, 74, 62),
+	Color3.fromRGB(120, 205, 255),
+	Color3.fromRGB(62, 190, 105),
+	Color3.fromRGB(70, 105, 240),
+	Color3.fromRGB(150, 75, 215),
+	Color3.fromRGB(255, 190, 45),
+	Color3.fromRGB(255, 125, 190),
+	Color3.fromRGB(30, 180, 175),
+}
+Config.NEUTRAL_COLOR = Color3.fromRGB(120, 116, 110)
+
+function Config.hp(level: number): number
+	return Config.BASE_HP * Config.POWER_GROWTH ^ (level - 1)
+end
+
+function Config.damage(level: number): number
+	return Config.BASE_DAMAGE * Config.POWER_GROWTH ^ (level - 1)
+end
+
+function Config.ninjaIncome(level: number): number
+	return Config.NINJA_INCOME * Config.NINJA_INCOME_GROWTH ^ (level - 1)
+end
+
+function Config.spawnTime(upgrade: number): number
+	return math.max(Config.SPAWN_TIME_MIN, Config.SPAWN_TIME * Config.SPAWN_TIME_FACTOR ^ upgrade)
+end
+
+-- Price of the next upgrade, or nil when it is maxed out.
+function Config.upgradeCost(key: string, owned: number): number?
+	local upgrade = (Config.Upgrades :: any)[key]
+	if owned >= upgrade.max then
+		return nil
+	end
+	return math.floor(upgrade.baseCost * upgrade.growth ^ owned)
+end
+
+local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
+function Config.short(n: number): string
+	local tier = 1
+	while n >= 1000 and tier < #SUFFIXES do
+		n /= 1000
+		tier += 1
+	end
+	if tier == 1 then
+		return tostring(math.floor(n))
+	end
+	return string.format(if n < 100 then "%.1f%s" else "%.0f%s", n, SUFFIXES[tier])
+end
+
+-- City `lane` sits at this angle around the ring.
+function Config.angle(lane: number): number
+	return (lane - 1) / Config.MAX_PLAYERS * math.pi * 2
+end
+
+-- Turns "out along the lane" and "sideways" into world X and Z.
+function Config.place(lane: number, out: number, side: number): (number, number)
+	local a = Config.angle(lane)
+	local c, s = math.cos(a), math.sin(a)
+	return c * out - s * side, s * out + c * side
+end
+
+function Config.padPosition(lane: number, pad: number): (number, number)
+	local column = (pad - 1) % Config.PAD_COLUMNS
+	local row = (pad - 1) // Config.PAD_COLUMNS
+	local side = (column - (Config.PAD_COLUMNS - 1) / 2) * Config.PAD_SPACING
+	local out = Config.CITY_DISTANCE + (row - (Config.PAD_ROWS - 1) / 2) * Config.PAD_SPACING
+	return Config.place(lane, out, side)
+end
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="4">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="5">
+      <Properties>
+        <string name="Name">Server</string>
+      </Properties>
+      <Item class="Script" referent="6">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!strict
+-- Runs the match: seats players in cities, steps the simulation and shows the result in the world.
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config) :: any
+local newSim = require(script.Parent.Sim) :: any
+local World = require(script.Parent.World) :: any
+local Saves = require(script.Parent.Saves) :: any
+
+local TICK = 0.1
+local AUTOSAVE = 120
+
+Players.CharacterAutoLoads = false
+
+local remotes = Instance.new("Folder")
+remotes.Name = "Remotes"
+local action = Instance.new("RemoteEvent")
+action.Name = "Action"
+action.Parent = remotes
+local notice = Instance.new("RemoteEvent")
+notice.Name = "Notice"
+notice.Parent = remotes
+local shot = Instance.new("UnreliableRemoteEvent")
+shot.Name = "Shot"
+shot.Parent = remotes
+remotes.Parent = ReplicatedStorage
+
+local ninjaFolder = Instance.new("Folder")
+ninjaFolder.Name = "Ninjas"
+ninjaFolder.Parent = workspace
+
+Lighting.ClockTime = 16.6
+Lighting.Brightness = 2.4
+Lighting.OutdoorAmbient = Color3.fromRGB(140, 125, 140)
+local air = Instance.new("Atmosphere")
+air.Density = 0.25
+air.Color = Color3.fromRGB(255, 214, 190)
+air.Haze = 1
+air.Parent = Lighting
+
+local seats: { [number]: Player } = {} -- lane -> player, reserved as soon as they join
+local canSave: { [Player]: boolean } = {}
+local views: any = nil
+local sim: any = nil
+
+local GOOD, BAD = Color3.fromRGB(150, 255, 150), Color3.fromRGB(255, 130, 120)
+
+local function ownerColor(lane: number): Color3
+	return Config.CityColors[lane] or Config.NEUTRAL_COLOR
+end
+
+local function baseName(base: any): string
+	if base.kind == "main" then
+		return "Main City"
+	end
+	return Config.CityNames[base.lane] .. (if base.kind == "outer" then " Outer Base" else " Inner Base")
+end
+
+local function ownerName(lane: number): string
+	local player = seats[lane]
+	return if player then player.DisplayName else "Unclaimed"
+end
+
+---------------------------------------------------------------- things the simulation tells us about
+
+local hooks = {}
+
+function hooks.towers(base: any)
+	if not views then
+		return
+	end
+	local view = views.bases[base.id]
+	for _, old in view.towers do
+		old.model:Destroy()
+	end
+	view.towers = {}
+	for i, tower in base.towers do
+		view.towers[i] = World.tower(view.model, tower, ownerColor(base.owner))
+	end
+end
+
+function hooks.owner(base: any, previous: number)
+	if not views then
+		return
+	end
+	local color = ownerColor(base.owner)
+	for _, p in views.bases[base.id].paint do
+		p.Color = color
+	end
+	if base.owner == 0 then
+		return
+	end
+	if base.kind == "main" then
+		notice:FireAllClients(ownerName(base.owner) .. " is King of the Main City!", Config.CityColors[base.owner])
+		return
+	end
+	local winner, loser = seats[base.owner], seats[previous]
+	if winner then
+		notice:FireClient(winner, "You captured the " .. baseName(base) .. "!", GOOD)
+	end
+	if loser then
+		notice:FireClient(loser, ownerName(base.owner) .. " took the " .. baseName(base) .. " from you!", BAD)
+	end
+end
+
+function hooks.shot(tower: any, unit: any)
+	shot:FireAllClients(Vector3.new(tower.x, 16, tower.z), Vector3.new(unit.x, 3.5, unit.z))
+end
+
+sim = newSim(Config, hooks)
+views = World.build(sim.bases)
+sim.start()
+
+---------------------------------------------------------------- showing the simulation
+
+-- One invisible part per ninja. Each player's own game draws the actual ninja on top of it.
+local roots: { [number]: Part } = {}
+
+local function showNinjas()
+	for id, root in roots do
+		if not sim.units[id] then
+			root:Destroy()
+			roots[id] = nil
+		end
+	end
+	for id, unit in sim.units do
+		local root = roots[id]
+		local isNew = root == nil
+		if isNew then
+			root = Instance.new("Part")
+			root.Name = tostring(id)
+			root.Size = Vector3.new(4, 6, 4)
+			root.Transparency = 1
+			root.Anchored = true
+			root.CanCollide = false
+			root.CanTouch = false
+			root:SetAttribute("Owner", unit.owner)
+			roots[id] = root
+		end
+		local position = Vector3.new(unit.x, World.GROUND + 3, unit.z)
+		if root.Position ~= position then
+			root.Position = position
+		end
+		-- Setting an attribute to the value it already has sends nothing.
+		root:SetAttribute("Level", unit.level)
+		root:SetAttribute("InCity", unit.pad ~= nil)
+		root:SetAttribute("Fighting", unit.fighting)
+		root:SetAttribute("Health", math.ceil(unit.hp / unit.maxHp * 50) / 50)
+		if isNew then
+			root.Parent = ninjaFolder
+		end
+	end
+end
+
+local function showBases()
+	for id, base in sim.bases do
+		local view = views.bases[id]
+		local model: Model = view.model
+		model:SetAttribute("Owner", base.owner)
+		model:SetAttribute("Level", base.level)
+		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
+		if view.label.Text ~= text then
+			view.label.Text = text
+		end
+		view.bar.Visible = base.progress > 0
+		if base.progress > 0 then
+			view.fill.Size = UDim2.fromScale(base.progress, 1)
+			view.fill.BackgroundColor3 = ownerColor(base.capturer)
+		end
+		for i, tower in base.towers do
+			local shown = view.towers[i]
+			local standing = tower.hp > 0
+			local parent = if standing then model else nil
+			if shown.model.Parent ~= parent then
+				shown.model.Parent = parent
+			end
+			shown.bar.Visible = standing and tower.hp < tower.maxHp
+			shown.fill.Size = UDim2.fromScale(math.clamp(tower.hp / tower.maxHp, 0, 1), 1)
+		end
+	end
+end
+
+local function showPlayers()
+	for lane, city in sim.cities do
+		local player = seats[lane]
+		if player then
+			local multiplier, owned = sim.multiplier(lane)
+			player:SetAttribute("Coins", math.floor(city.coins))
+			player:SetAttribute("Income", sim.income(lane))
+			player:SetAttribute("Multiplier", multiplier)
+			player:SetAttribute("Speed", city.speed)
+			player:SetAttribute("StartLevel", city.startLevel)
+			player:SetAttribute("Field", sim.fieldCount(lane))
+			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
+			local stats = player:FindFirstChild("leaderstats") :: any
+			if stats then
+				stats.Coins.Value = Config.short(city.coins)
+				stats.Bases.Value = owned
+				stats["King Time"].Value = math.floor(city.throneTime)
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------- players
+
+local function addStat(parent: Instance, class: string, name: string)
+	local stat = Instance.new(class)
+	stat.Name = name
+	stat.Parent = parent
+end
+
+local function onJoin(player: Player)
+	local lane: number? = nil
+	for i = 1, Config.MAX_PLAYERS do
+		if not seats[i] then
+			lane = i
+			break
+		end
+	end
+	if not lane then
+		player:Kick("All 8 cities are taken. Please join another server!")
+		return
+	end
+	seats[lane] = player
+
+	local loaded, data = Saves.load(player.UserId)
+	if seats[lane] ~= player then
+		return -- left while loading
+	end
+	canSave[player] = loaded
+
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	addStat(stats, "StringValue", "Coins")
+	addStat(stats, "IntValue", "Bases")
+	addStat(stats, "IntValue", "King Time")
+	stats.Parent = player
+
+	sim.join(lane, data)
+	views.cities[lane].label.Text = Config.CityNames[lane] .. " City\n" .. player.DisplayName
+	player.RespawnLocation = views.cities[lane].spawn
+	player:SetAttribute("Lane", lane)
+	showPlayers()
+
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+		if humanoid then
+			humanoid.Died:Once(function()
+				task.wait(Players.RespawnTime)
+				if player.Parent then
+					player:LoadCharacterAsync()
+				end
+			end)
+		end
+	end)
+	player:LoadCharacterAsync()
+	if not loaded then
+		notice:FireClient(player, "Saving is off right now. Progress from this visit won't be kept.", BAD)
+	end
+end
+
+local function onLeave(player: Player)
+	local lane: number? = nil
+	for i, seated in seats do
+		if seated == player then
+			lane = i
+		end
+	end
+	if not lane then
+		return
+	end
+	seats[lane] = nil
+	if sim.cities[lane] then
+		local data = sim.save(lane)
+		sim.leave(lane)
+		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
+		if canSave[player] then
+			Saves.save(player.UserId, data)
+		end
+	end
+	canSave[player] = nil
+end
+
+Players.PlayerAdded:Connect(onJoin)
+Players.PlayerRemoving:Connect(onLeave)
+for _, player in Players:GetPlayers() do
+	task.spawn(onJoin, player)
+end
+
+local function saveEveryone()
+	local waiting = 0
+	for lane, player in seats do
+		if canSave[player] and sim.cities[lane] then
+			waiting += 1
+			task.spawn(function()
+				Saves.save(player.UserId, sim.save(lane))
+				waiting -= 1
+			end)
+		end
+	end
+	while waiting > 0 do
+		task.wait()
+	end
+end
+
+task.spawn(function()
+	while true do
+		task.wait(AUTOSAVE)
+		saveEveryone()
+	end
+end)
+game:BindToClose(saveEveryone)
+
+---------------------------------------------------------------- requests from players
+
+local AMOUNTS = { three = true, half = true, all = true, field = true }
+local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
+	merge = function(lane, from, into)
+		if type(from) == "number" and type(into) == "number" then
+			sim.merge(lane, from, into)
+		end
+		return nil, nil
+	end,
+	mergeAll = function(lane)
+		if sim.mergeAll(lane) == 0 then
+			return false, "No matching ninjas to merge yet."
+		end
+		return nil, nil
+	end,
+	buy = function(lane, key)
+		if type(key) == "string" and Config.Upgrades[key] then
+			return sim.buy(lane, key)
+		end
+		return nil, nil
+	end,
+	send = function(lane, target, amount)
+		if type(target) == "string" and type(amount) == "string" and AMOUNTS[amount] then
+			return sim.send(lane, target, amount)
+		end
+		return nil, nil
+	end,
+	recall = function(lane)
+		return sim.recall(lane)
+	end,
+}
+
+local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
+action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
+	local lane = player:GetAttribute("Lane") :: number?
+	local handler = type(name) == "string" and handlers[name]
+	local used = budget[player] or 0
+	if not lane or not handler or not sim.cities[lane] or seats[lane] ~= player or used >= 20 then
+		return
+	end
+	budget[player] = used + 1
+	local ok, message = handler(lane, a, b)
+	if message then
+		notice:FireClient(player, message, if ok then GOOD else BAD)
+	end
+end)
+
+---------------------------------------------------------------- main loop
+
+local pending, second = 0, 0
+RunService.Heartbeat:Connect(function(dt)
+	pending = math.min(pending + dt, 0.5)
+	if pending < TICK then
+		return
+	end
+	while pending >= TICK do
+		pending -= TICK
+		sim.step(TICK)
+		second += TICK
+	end
+	if second >= 1 then
+		second = 0
+		table.clear(budget)
+	end
+	showNinjas()
+	showBases()
+	showPlayers()
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">Saves</string>
+          <string name="Source"><![CDATA[--!strict
+-- Loads and saves each player. If a load fails, that player is not saved either, so a
+-- Roblox outage can never overwrite good progress with an empty start.
+local DataStoreService = game:GetService("DataStoreService")
+
+local Saves = {}
+
+local store: any = nil
+pcall(function()
+	store = DataStoreService:GetDataStore("NinjaCities_v1")
+end)
+
+function Saves.load(userId: number): (boolean, any?)
+	if not store then
+		return false, nil
+	end
+	for attempt = 1, 3 do
+		local ok, data = pcall(function()
+			return store:GetAsync("player_" .. userId)
+		end)
+		if ok then
+			return true, data
+		end
+		task.wait(attempt)
+	end
+	return false, nil
+end
+
+function Saves.save(userId: number, data: any)
+	for attempt = 1, 3 do
+		local ok, problem = pcall(function()
+			store:SetAsync("player_" .. userId, data)
+		end)
+		if ok then
+			return
+		end
+		warn("Could not save player " .. userId .. ": " .. tostring(problem))
+		task.wait(attempt)
+	end
+end
+
+return Saves
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">Sim</string>
+          <string name="Source"><![CDATA[--!strict
+-- The rules of the game, with no Roblox objects in sight: merging, money, marching, fighting
+-- and capturing. Main.server turns this into things you can see; tests/ runs it on its own.
+export type Unit = {
+	id: number,
+	owner: number, -- lane number, 0 for unclaimed defenders
+	level: number,
+	hp: number,
+	maxHp: number,
+	x: number,
+	z: number,
+	pad: number?, -- set while standing in the city
+	baseId: string?, -- base it is standing at, or the last one it reached
+	route: { string },
+	recalled: boolean,
+	lastHurt: number,
+	fighting: boolean,
+}
+export type Tower = { x: number, z: number, hp: number, maxHp: number, lastHurt: number, nextShot: number }
+export type Base = {
+	id: string,
+	kind: string,
+	lane: number,
+	step: number, -- 0 Main City, 1 inner, 2 outer
+	x: number,
+	z: number,
+	radius: number,
+	owner: number,
+	level: number,
+	towers: { Tower },
+	progress: number,
+	capturer: number,
+	lastFight: number,
+}
+export type City = {
+	lane: number,
+	coins: number,
+	speed: number,
+	startLevel: number, -- upgrades bought, so ninjas spawn at startLevel + 1
+	pads: { [number]: Unit },
+	spawnAt: number,
+	shieldUntil: number,
+	throneTime: number,
+	best: number,
+}
+
+local MELEE = 5
+local AGGRO = 16
+
+return function(Config: any, hooks: { [string]: (...any) -> () }?)
+	local on = hooks or {}
+	local Sim = {
+		now = 0,
+		units = {} :: { [number]: Unit },
+		bases = {} :: { [string]: Base },
+		cities = {} :: { [number]: City },
+	}
+	local nextId = 0
+
+	local function emit(name: string, ...: any)
+		if on[name] then
+			on[name](...)
+		end
+	end
+
+	local function distance(ax: number, az: number, bx: number, bz: number): number
+		return math.sqrt((ax - bx) ^ 2 + (az - bz) ^ 2)
+	end
+
+	local function newUnit(owner: number, level: number, x: number, z: number): Unit
+		nextId += 1
+		local hp = Config.hp(level)
+		local unit: Unit = {
+			id = nextId,
+			owner = owner,
+			level = level,
+			hp = hp,
+			maxHp = hp,
+			x = x,
+			z = z,
+			pad = nil,
+			baseId = nil,
+			route = {},
+			recalled = false,
+			lastHurt = -100,
+			fighting = false,
+		}
+		Sim.units[unit.id] = unit
+		return unit
+	end
+
+	local function removeUnit(unit: Unit)
+		Sim.units[unit.id] = nil
+		if unit.pad then
+			Sim.cities[unit.owner].pads[unit.pad] = nil
+		end
+	end
+
+	-- Where unit stands when it has nothing to do at a base: one of three rings around the middle.
+	local function restSpot(unit: Unit, base: Base): (number, number)
+		local slot = unit.id % 24
+		local angle = slot * 2.39996
+		local reach = base.radius * (0.35 + 0.15 * (slot % 3))
+		return base.x + math.cos(angle) * reach, base.z + math.sin(angle) * reach
+	end
+
+	---------------------------------------------------------------- bases
+
+	local function setTowers(base: Base, level: number)
+		base.level = level
+		local count = Config.Garrison[base.kind].towers
+		base.towers = {}
+		for i = 1, count do
+			local angle = Config.angle(math.max(base.lane, 1)) + math.pi / count + (i - 1) / count * math.pi * 2
+			local hp = Config.hp(level) * Config.TOWER_HP
+			base.towers[i] = {
+				x = base.x + math.cos(angle) * base.radius * 0.8,
+				z = base.z + math.sin(angle) * base.radius * 0.8,
+				hp = hp,
+				maxHp = hp,
+				lastHurt = -100,
+				nextShot = 0,
+			}
+		end
+		emit("towers", base)
+	end
+
+	-- Hands a base back to its original defenders. Any ninjas still there walk home.
+	function Sim.resetBase(base: Base)
+		base.owner = 0
+		base.progress = 0
+		base.capturer = 0
+		for _, unit in Sim.units do
+			if not unit.pad and unit.owner > 0 and (unit.baseId == base.id or table.find(unit.route, base.id)) then
+				Sim.sendHome(unit)
+			elseif unit.owner == 0 and unit.baseId == base.id then
+				Sim.units[unit.id] = nil
+			end
+		end
+		local garrison = Config.Garrison[base.kind]
+		setTowers(base, garrison.level)
+		for _ = 1, garrison.count do
+			local unit = newUnit(0, garrison.level, base.x, base.z)
+			unit.baseId = base.id
+			unit.x, unit.z = restSpot(unit, base)
+		end
+		emit("owner", base, 0)
+	end
+
+	local function addBase(id: string, kind: string, lane: number, step: number, out: number, radius: number)
+		local x, z = 0, 0
+		if lane > 0 then
+			x, z = Config.place(lane, out, 0)
+		end
+		Sim.bases[id] = {
+			id = id,
+			kind = kind,
+			lane = lane,
+			step = step,
+			x = x,
+			z = z,
+			radius = radius,
+			owner = 0,
+			level = 1,
+			towers = {},
+			progress = 0,
+			capturer = 0,
+			lastFight = -100,
+		}
+	end
+
+	addBase("main", "main", 0, 0, 0, Config.MAIN_RADIUS)
+	for lane = 1, Config.MAX_PLAYERS do
+		addBase("outer" .. lane, "outer", lane, 2, Config.OUTER_DISTANCE, Config.BASE_RADIUS)
+		addBase("inner" .. lane, "inner", lane, 1, Config.INNER_DISTANCE, Config.BASE_RADIUS)
+	end
+
+	function Sim.start()
+		for _, base in Sim.bases do
+			Sim.resetBase(base)
+		end
+	end
+
+	---------------------------------------------------------------- routes
+
+	local STEP_KIND = { "inner", "outer", "home" }
+	local function nodeId(lane: number, step: number): string
+		return if step == 0 then "main" else STEP_KIND[step] .. lane
+	end
+
+	-- Every stop after `from` up to and including `to`. All roads between lanes cross the Main City.
+	local function buildRoute(fromLane: number, fromStep: number, toLane: number, toStep: number): { string }
+		local route = {}
+		if fromLane ~= toLane and fromStep > 0 and toStep > 0 then
+			for step = fromStep - 1, 0, -1 do
+				table.insert(route, nodeId(fromLane, step))
+			end
+			fromStep = 0
+		end
+		local lane = if toStep > 0 then toLane else fromLane
+		local direction = if toStep > fromStep then 1 else -1
+		if toStep ~= fromStep then
+			for step = fromStep + direction, toStep, direction do
+				table.insert(route, nodeId(lane, step))
+			end
+		end
+		return route
+	end
+	Sim.buildRoute = buildRoute
+
+	local function nodePosition(id: string): (number, number)
+		local base = Sim.bases[id]
+		if base then
+			return base.x, base.z
+		end
+		return Config.place(tonumber(string.sub(id, 5)) :: number, Config.CITY_DISTANCE, 0)
+	end
+
+	-- The stop a ninja is at, or is walking towards.
+	local function currentNode(unit: Unit): (number, number)
+		local id = unit.route[1] or unit.baseId
+		local base = id and Sim.bases[id]
+		if unit.pad or not base then
+			return unit.owner, 3
+		end
+		return base.lane, base.step
+	end
+
+	function Sim.sendHome(unit: Unit)
+		local lane, step = currentNode(unit)
+		unit.route = buildRoute(lane, step, unit.owner, 3)
+		if #unit.route == 0 then
+			unit.route = { "home" .. unit.owner }
+		end
+		unit.recalled = true
+	end
+
+	---------------------------------------------------------------- cities
+
+	local function freePad(city: City): number?
+		for pad = 1, Config.PADS do
+			if not city.pads[pad] then
+				return pad
+			end
+		end
+		return nil
+	end
+
+	local function setLevel(unit: Unit, level: number)
+		unit.level = level
+		unit.maxHp = Config.hp(level)
+		unit.hp = unit.maxHp
+		local city = Sim.cities[unit.owner]
+		city.best = math.max(city.best, level)
+	end
+
+	local function putOnPad(city: City, unit: Unit, pad: number)
+		unit.pad = pad
+		unit.baseId = nil
+		unit.route = {}
+		unit.recalled = false
+		unit.fighting = false
+		unit.hp = unit.maxHp
+		unit.x, unit.z = Config.padPosition(city.lane, pad)
+		city.pads[pad] = unit
+	end
+
+	function Sim.spawnOnPad(lane: number, level: number): Unit?
+		local city = Sim.cities[lane]
+		local pad = freePad(city)
+		if not pad then
+			return nil
+		end
+		local unit = newUnit(lane, level, 0, 0)
+		putOnPad(city, unit, pad)
+		city.best = math.max(city.best, level)
+		return unit
+	end
+
+	function Sim.join(lane: number, save: any?): City
+		local data = save or {}
+		local city: City = {
+			lane = lane,
+			coins = data.coins or Config.START_COINS,
+			speed = data.speed or 0,
+			startLevel = data.startLevel or 0,
+			pads = {} :: { [number]: Unit },
+			spawnAt = Sim.now + 1,
+			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
+			throneTime = data.throneTime or 0,
+			best = data.best or 1,
+		}
+		Sim.cities[lane] = city
+		for _, level in data.ninjas or {} do
+			Sim.spawnOnPad(lane, level)
+		end
+		-- A fresh start on your own road, even if someone took it while the city was empty.
+		Sim.resetBase(Sim.bases["outer" .. lane])
+		Sim.resetBase(Sim.bases["inner" .. lane])
+		return city
+	end
+
+	function Sim.leave(lane: number)
+		for id, unit in Sim.units do
+			if unit.owner == lane then
+				Sim.units[id] = nil
+			end
+		end
+		Sim.cities[lane] = nil
+		for _, base in Sim.bases do
+			if base.owner == lane then
+				Sim.resetBase(base)
+			end
+		end
+	end
+
+	-- What gets written to the DataStore. The strongest ninjas are kept, wherever they were.
+	function Sim.save(lane: number): any
+		local city = Sim.cities[lane]
+		local ninjas: { number } = {}
+		for _, unit in Sim.units do
+			if unit.owner == lane then
+				table.insert(ninjas, unit.level)
+			end
+		end
+		table.sort(ninjas, function(a: number, b: number)
+			return a > b
+		end)
+		for i = #ninjas, Config.PADS + 1, -1 do
+			ninjas[i] = nil
+		end
+		return {
+			coins = math.floor(city.coins),
+			speed = city.speed,
+			startLevel = city.startLevel,
+			throneTime = math.floor(city.throneTime),
+			best = city.best,
+			ninjas = ninjas,
+		}
+	end
+
+	function Sim.multiplier(lane: number): (number, number)
+		local total, owned = 1, 0
+		for _, base in Sim.bases do
+			if base.owner == lane then
+				owned += 1
+				total += if base.kind == "main" then Config.MAIN_MULTIPLIER else Config.BASE_MULTIPLIER
+			end
+		end
+		return total, owned
+	end
+
+	function Sim.income(lane: number): number
+		local total = Config.CITY_INCOME
+		for _, unit in Sim.units do
+			if unit.owner == lane then
+				total += Config.ninjaIncome(unit.level)
+			end
+		end
+		return total * (Sim.multiplier(lane))
+	end
+
+	function Sim.merge(lane: number, fromId: number, intoId: number): boolean
+		local from, into = Sim.units[fromId], Sim.units[intoId]
+		if not from or not into or from == into or from.owner ~= lane or into.owner ~= lane then
+			return false
+		end
+		if not from.pad or not into.pad or from.level ~= into.level or into.level >= Config.MAX_LEVEL then
+			return false
+		end
+		removeUnit(from)
+		setLevel(into, into.level + 1)
+		emit("merged", into)
+		return true
+	end
+
+	-- Merges pairs, weakest first, until nothing in the city matches.
+	function Sim.mergeAll(lane: number): number
+		local city = Sim.cities[lane]
+		local merges = 0
+		for level = 1, Config.MAX_LEVEL - 1 do
+			local waiting: Unit? = nil
+			for pad = 1, Config.PADS do
+				local unit = city.pads[pad]
+				if unit and unit.level == level then
+					if waiting then
+						Sim.merge(lane, unit.id, waiting.id)
+						merges += 1
+						waiting = nil
+					else
+						waiting = unit
+					end
+				end
+			end
+		end
+		return merges
+	end
+
+	function Sim.buy(lane: number, key: string): (boolean, string)
+		local city = Sim.cities[lane]
+		local owned = if key == "speed" then city.speed else city.startLevel
+		local cost = Config.upgradeCost(key, owned)
+		if not cost then
+			return false, "That upgrade is maxed out!"
+		end
+		if city.coins < cost then
+			return false, "You need " .. Config.short(cost - city.coins) .. " more coins."
+		end
+		city.coins -= cost
+		if key == "speed" then
+			city.speed += 1
+			city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed))
+		else
+			city.startLevel += 1
+			-- Lift weaker ninjas too, so they can still merge with the new ones.
+			for _, unit in city.pads do
+				if unit.level <= city.startLevel then
+					setLevel(unit, city.startLevel + 1)
+				end
+			end
+		end
+		return true, Config.Upgrades[key].name .. " upgraded!"
+	end
+
+	---------------------------------------------------------------- armies
+
+	function Sim.fieldCount(lane: number): number
+		local count = 0
+		for _, unit in Sim.units do
+			if unit.owner == lane and not unit.pad then
+				count += 1
+			end
+		end
+		return count
+	end
+
+	-- amount: "three", "half" or "all" pick from the city, strongest first. "field" moves everyone already out.
+	function Sim.send(lane: number, targetId: string, amount: string): (boolean, string)
+		local target = Sim.bases[targetId]
+		if not target then
+			return false, "You can't attack that."
+		end
+		local laneOwner = Sim.cities[target.lane]
+		if target.lane ~= lane and target.owner ~= lane and laneOwner and Sim.now < laneOwner.shieldUntil then
+			local left = math.ceil(laneOwner.shieldUntil - Sim.now)
+			return false, "New player shield: " .. left .. "s left on that base."
+		end
+
+		local army: { Unit } = {}
+		for _, unit in Sim.units do
+			if unit.owner == lane and (unit.pad ~= nil) ~= (amount == "field") then
+				table.insert(army, unit)
+			end
+		end
+		if #army == 0 then
+			return false, if amount == "field" then "You have no ninjas in the field." else "Your city has no ninjas yet."
+		end
+		table.sort(army, function(a: Unit, b: Unit)
+			return if a.level == b.level then a.id < b.id else a.level > b.level
+		end)
+
+		local count = #army
+		if amount == "three" then
+			count = math.min(3, count)
+		elseif amount == "half" then
+			count = math.ceil(count / 2)
+		end
+		if amount ~= "field" then
+			count = math.min(count, Config.MAX_FIELD_NINJAS - Sim.fieldCount(lane))
+			if count <= 0 then
+				return false, "Your army is full. Recall some ninjas first."
+			end
+		end
+
+		for i = 1, count do
+			local unit = army[i]
+			local fromLane, fromStep = currentNode(unit)
+			local heading = unit.route[1]
+			unit.route = buildRoute(fromLane, fromStep, target.lane, target.step)
+			if heading and Sim.bases[heading] then
+				table.insert(unit.route, 1, heading) -- finish the stretch of road it is on
+			end
+			unit.recalled = false
+			if unit.pad then
+				Sim.cities[lane].pads[unit.pad] = nil
+				unit.pad = nil
+			end
+		end
+		return true, count .. (if count == 1 then " ninja is" else " ninjas are") .. " on the way!"
+	end
+
+	function Sim.recall(lane: number): (boolean, string)
+		local count = 0
+		for _, unit in Sim.units do
+			if unit.owner == lane and not unit.pad then
+				if not unit.recalled then
+					Sim.sendHome(unit)
+				end
+				count += 1
+			end
+		end
+		if count == 0 then
+			return false, "You have no ninjas in the field."
+		end
+		return true, count .. (if count == 1 then " ninja is" else " ninjas are") .. " coming home."
+	end
+
+	---------------------------------------------------------------- each tick
+
+	local function walk(unit: Unit, x: number, z: number, dt: number): boolean
+		local d = distance(unit.x, unit.z, x, z)
+		local step = Config.MARCH_SPEED * dt
+		if d <= step then
+			unit.x, unit.z = x, z
+			return true
+		end
+		unit.x += (x - unit.x) / d * step
+		unit.z += (z - unit.z) / d * step
+		return false
+	end
+
+	local function arriveHome(unit: Unit)
+		local city = Sim.cities[unit.owner]
+		local pad = freePad(city)
+		if pad then
+			putOnPad(city, unit, pad)
+			return
+		end
+		for _, other in city.pads do
+			if other.level == unit.level and other.level < Config.MAX_LEVEL then
+				Sim.units[unit.id] = nil
+				setLevel(other, other.level + 1)
+				emit("merged", other)
+				return
+			end
+		end
+		-- City is full: wait at the gate until a pad opens up.
+	end
+
+	local function stepUnit(unit: Unit, field: { Unit }, dt: number, damage: { [any]: number })
+		local heading = unit.route[1]
+		local base = Sim.bases[heading or unit.baseId or ""]
+		local hostile = base ~= nil and base.owner ~= unit.owner and not unit.recalled and unit.owner > 0
+		local atBase = base ~= nil and distance(unit.x, unit.z, base.x, base.z) <= base.radius
+
+		unit.fighting = false
+		local enemy: Unit? = nil
+		if not unit.recalled then
+			-- Inside a base, both sides can see right across it.
+			local sight = if base and atBase then base.radius * 1.6 else AGGRO
+			for _, other in field do
+				if other.owner ~= unit.owner then
+					local d = distance(unit.x, unit.z, other.x, other.z)
+					-- Unclaimed defenders never chase anyone out of their base.
+					local leash = unit.owner > 0 or (base and distance(other.x, other.z, base.x, base.z) <= base.radius)
+					if d < sight and leash then
+						sight = d
+						enemy = other
+					end
+				end
+			end
+		end
+		if enemy then
+			if distance(unit.x, unit.z, enemy.x, enemy.z) > MELEE then
+				walk(unit, enemy.x, enemy.z, dt)
+			else
+				unit.fighting = true
+				damage[enemy] = (damage[enemy] or 0) + Config.damage(unit.level) * dt
+			end
+			return
+		end
+
+		if hostile and atBase and base then
+			local nearest: Tower? = nil
+			local best = math.huge
+			for _, tower in base.towers do
+				local d = distance(unit.x, unit.z, tower.x, tower.z)
+				if tower.hp > 0 and d < best then
+					best = d
+					nearest = tower
+				end
+			end
+			if nearest then
+				if best > MELEE then
+					walk(unit, nearest.x, nearest.z, dt)
+				else
+					unit.fighting = true
+					damage[nearest] = (damage[nearest] or 0) + Config.damage(unit.level) * dt
+				end
+			else
+				local x, z = restSpot(unit, base)
+				walk(unit, x, z, dt)
+			end
+			return
+		end
+
+		if not heading then
+			if base then
+				local x, z = restSpot(unit, base)
+				walk(unit, x, z, dt)
+			end
+			return
+		end
+
+		local goalX, goalZ = nodePosition(heading)
+		if base then
+			-- March in a loose column instead of one on top of another.
+			local lane = if base.lane > 0 then base.lane else 1
+			local nextLane = Config.angle(lane)
+			local side = (unit.id % 5 - 2) * 3
+			goalX -= math.sin(nextLane) * side
+			goalZ += math.cos(nextLane) * side
+		end
+		if walk(unit, goalX, goalZ, dt) then
+			if base then
+				unit.baseId = heading
+				table.remove(unit.route, 1)
+			else
+				arriveHome(unit)
+			end
+		end
+	end
+
+	local function stepTowers(base: Base, field: { Unit }, damage: { [any]: number })
+		for _, tower in base.towers do
+			if tower.hp > 0 and Sim.now >= tower.nextShot then
+				local target: Unit? = nil
+				local range = Config.TOWER_RANGE
+				for _, unit in field do
+					local d = distance(unit.x, unit.z, tower.x, tower.z)
+					if unit.owner ~= base.owner and d < range then
+						range = d
+						target = unit
+					end
+				end
+				if target then
+					tower.nextShot = Sim.now + 1
+					damage[target] = (damage[target] or 0) + Config.damage(base.level) * Config.TOWER_DAMAGE
+					emit("shot", tower, target)
+				end
+			end
+		end
+	end
+
+	local function stepCapture(base: Base, field: { Unit }, dt: number)
+		local capturer, contested, defended, strongest = 0, false, false, 1
+		for _, unit in field do
+			if not unit.recalled and distance(unit.x, unit.z, base.x, base.z) <= base.radius then
+				if unit.owner == base.owner then
+					defended = true
+				elseif unit.owner > 0 and (unit.route[1] == base.id or unit.baseId == base.id) then
+					if capturer ~= 0 and capturer ~= unit.owner then
+						contested = true
+					end
+					capturer = unit.owner
+					strongest = math.max(strongest, unit.level)
+				end
+			end
+		end
+		for _, tower in base.towers do
+			if tower.hp > 0 then
+				defended = true
+			end
+		end
+		if capturer == 0 or contested or defended then
+			base.progress = math.max(0, base.progress - dt / Config.CAPTURE_TIME)
+			return
+		end
+		if base.capturer ~= capturer then
+			base.capturer = capturer
+			base.progress = 0
+		end
+		base.progress += dt / Config.CAPTURE_TIME
+		if base.progress >= 1 then
+			local previous = base.owner
+			base.owner = capturer
+			base.progress = 0
+			base.capturer = 0
+			-- Smaller bases get towers as strong as their new owner. The Main City's never grow, and
+		-- nobody heals there, so a king can always be worn down.
+		local level = Config.Garrison[base.kind].level
+		setTowers(base, if base.kind == "main" then level else math.max(strongest, level))
+			emit("owner", base, previous)
+		end
+	end
+
+	local function regen(thing: any, dt: number)
+		if thing.hp > 0 and thing.hp < thing.maxHp and Sim.now - thing.lastHurt > Config.REGEN_DELAY then
+			thing.hp = math.min(thing.maxHp, thing.hp + thing.maxHp * Config.REGEN * dt)
+		end
+	end
+
+	function Sim.step(dt: number)
+		Sim.now += dt
+
+		for lane, city in Sim.cities do
+			city.coins += Sim.income(lane) * dt
+			if Sim.bases.main.owner == lane then
+				city.throneTime += dt
+			end
+			if Sim.now >= city.spawnAt then
+				Sim.spawnOnPad(lane, city.startLevel + 1)
+				city.spawnAt = Sim.now + Config.spawnTime(city.speed)
+			end
+		end
+
+		local field: { Unit } = {}
+		for _, unit in Sim.units do
+			if not unit.pad then
+				table.insert(field, unit)
+			end
+		end
+		-- Damage is added up first and dealt together, so moving first is no advantage.
+		local damage: { [any]: number } = {}
+		for _, unit in field do
+			stepUnit(unit, field, dt, damage)
+		end
+		for _, base in Sim.bases do
+			stepTowers(base, field, damage)
+		end
+		for thing, amount in damage do
+			thing.hp -= amount
+			thing.lastHurt = Sim.now
+		end
+
+		local alive: { Unit } = {}
+		for _, unit in field do
+			if unit.hp <= 0 then
+				Sim.units[unit.id] = nil
+				emit("died", unit)
+			elseif Sim.units[unit.id] and not unit.pad then
+				if unit.owner == 0 or unit.baseId ~= "main" or #unit.route > 0 then
+					regen(unit, dt)
+				end
+				table.insert(alive, unit)
+			end
+		end
+		for _, base in Sim.bases do
+			for _, tower in base.towers do
+				if tower.lastHurt == Sim.now then
+					base.lastFight = Sim.now
+				end
+			end
+			stepCapture(base, alive, dt)
+			for _, tower in base.towers do
+				regen(tower, dt)
+				if tower.hp <= 0 and base.progress == 0 and Sim.now - base.lastFight > Config.TOWER_REBUILD_TIME then
+					tower.hp = tower.maxHp
+				end
+			end
+		end
+	end
+
+	return Sim
+end
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="9">
+        <Properties>
+          <string name="Name">World</string>
+          <string name="Source"><![CDATA[--!strict
+-- Builds the whole map out of parts when the server starts.
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+
+local World = {}
+
+local STONE = Color3.fromRGB(150, 146, 138)
+local DARK_WOOD = Color3.fromRGB(74, 48, 36)
+local PAPER = Color3.fromRGB(240, 228, 200)
+local GOLD = Color3.fromRGB(255, 200, 60)
+World.GROUND = 0.5 -- height of the paved areas everything stands on
+
+local function part(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function disc(parent: Instance, name: string, radius: number, top: number, x: number, z: number, color: Color3, material: Enum.Material?): Part
+	local cf = CFrame.new(x, top - 1, z) * CFrame.Angles(0, 0, math.pi / 2)
+	local p = part(parent, name, Vector3.new(2, radius * 2, radius * 2), cf, color, material)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- A frame of reference out along a lane: -Z points at the Main City, +X is to the right.
+local function laneFrame(lane: number, out: number): CFrame
+	local x, z = Config.place(lane, out, 0)
+	return CFrame.lookAt(Vector3.new(x, 0, z), Vector3.new(0, 0, 0))
+end
+
+local function sign(parent: Instance, x: number, y: number, z: number, width: number, maxDistance: number): (TextLabel, Frame, Frame)
+	local anchor = part(parent, "Sign", Vector3.new(1, 1, 1), CFrame.new(x, y, z), STONE)
+	anchor.Transparency = 1
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(width, width * 0.32)
+	gui.MaxDistance = maxDistance
+	gui.LightInfluence = 0
+	gui.Parent = anchor
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 0.78)
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.Text = ""
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.Color = Color3.fromRGB(25, 20, 30)
+	stroke.Parent = label
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.Position = UDim2.fromScale(0.1, 0.84)
+	bar.Size = UDim2.fromScale(0.8, 0.14)
+	bar.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
+	bar.BorderSizePixel = 0
+	bar.Visible = false
+	bar.Parent = gui
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+	return label, bar, fill
+end
+
+local function torii(parent: Instance, frame: CFrame, width: number, color: Color3)
+	for _, side in { -1, 1 } do
+		part(parent, "GatePost", Vector3.new(3, 22, 3), frame * CFrame.new(side * width / 2, 11, 0), color, Enum.Material.Wood)
+		part(parent, "GateFoot", Vector3.new(4.5, 3, 4.5), frame * CFrame.new(side * width / 2, 1.5, 0), STONE, Enum.Material.Slate)
+	end
+	part(parent, "GateBeam", Vector3.new(width + 4, 2, 2), frame * CFrame.new(0, 17, 0), color, Enum.Material.Wood)
+	part(parent, "GateTop", Vector3.new(width + 14, 2.4, 4), frame * CFrame.new(0, 22.5, 0), DARK_WOOD, Enum.Material.Wood)
+	for _, side in { -1, 1 } do
+		local tip = frame * CFrame.new(side * (width / 2 + 9), 23.6, 0) * CFrame.Angles(0, 0, side * 0.35)
+		part(parent, "GateTip", Vector3.new(7, 2.2, 4), tip, DARK_WOOD, Enum.Material.Wood)
+	end
+end
+
+local function pagoda(parent: Instance, frame: CFrame, color: Color3, tiers: number, width: number)
+	local y = 0
+	part(parent, "PagodaBase", Vector3.new(width + 8, 3, width + 8), frame * CFrame.new(0, 1.5, 0), STONE, Enum.Material.Slate)
+	y = 3
+	for tier = 1, tiers do
+		local w = width * (1 - (tier - 1) * 0.2)
+		part(parent, "Wall", Vector3.new(w, 9, w), frame * CFrame.new(0, y + 4.5, 0), PAPER)
+		for _, side in { -1, 1 } do
+			for _, face in { -1, 1 } do
+				part(parent, "Pillar", Vector3.new(1.4, 9, 1.4), frame * CFrame.new(side * w / 2, y + 4.5, face * w / 2), DARK_WOOD, Enum.Material.Wood)
+			end
+			part(parent, "Window", Vector3.new(w * 0.22, 4, 0.4), frame * CFrame.new(side * w * 0.25, y + 5, -w / 2 - 0.1), GOLD, Enum.Material.Neon)
+		end
+		y += 9
+		part(parent, "Roof", Vector3.new(w + 10, 1.4, w + 10), frame * CFrame.new(0, y + 0.7, 0), color)
+		part(parent, "RoofMid", Vector3.new(w + 5, 1.4, w + 5), frame * CFrame.new(0, y + 2.1, 0), color)
+		part(parent, "RoofTop", Vector3.new(w, 1.4, w), frame * CFrame.new(0, y + 3.5, 0), color)
+		y += 4.2
+	end
+	part(parent, "Spire", Vector3.new(1, 9, 1), frame * CFrame.new(0, y + 4.5, 0), GOLD, Enum.Material.Metal)
+end
+
+local function lantern(parent: Instance, x: number, z: number)
+	part(parent, "LanternPost", Vector3.new(0.8, 7, 0.8), CFrame.new(x, 3.5, z), DARK_WOOD, Enum.Material.Wood)
+	part(parent, "LanternLight", Vector3.new(2, 2.4, 2), CFrame.new(x, 8, z), Color3.fromRGB(255, 170, 80), Enum.Material.Neon)
+	part(parent, "LanternRoof", Vector3.new(3, 0.6, 3), CFrame.new(x, 9.5, z), DARK_WOOD, Enum.Material.Wood)
+end
+
+local function tree(parent: Instance, x: number, z: number, scale: number, color: Color3)
+	part(parent, "Trunk", Vector3.new(1.8, 9, 1.8) * scale, CFrame.new(x, 4.5 * scale, z), DARK_WOOD, Enum.Material.Wood)
+	for i, offset in { Vector3.new(0, 12, 0), Vector3.new(3.6, 9.5, 1.5), Vector3.new(-3, 10, -2) } do
+		local size = (if i == 1 then 10 else 7.5) * scale
+		local leaf = part(parent, "Leaves", Vector3.one * size, CFrame.new(Vector3.new(x, 0, z) + offset * scale), color, Enum.Material.Grass)
+		leaf.Shape = Enum.PartType.Ball
+		leaf.CanCollide = false
+	end
+end
+
+local function buildCity(map: Instance, lane: number): any
+	local model = Instance.new("Model")
+	model.Name = "City" .. lane
+	local color = Config.CityColors[lane]
+	local frame = laneFrame(lane, Config.CITY_DISTANCE)
+
+	part(model, "Plaza", Vector3.new(90, 2, 96), frame * CFrame.new(0, World.GROUND - 1, 4), Color3.fromRGB(172, 166, 154), Enum.Material.Cobblestone)
+	for pad = 1, Config.PADS do
+		local x, z = Config.padPosition(lane, pad)
+		disc(model, "PadRim", 4.6, World.GROUND + 0.1, x, z, color)
+		disc(model, "Pad", 4, World.GROUND + 0.2, x, z, Color3.fromRGB(58, 54, 64), Enum.Material.Slate)
+	end
+	for _, side in { -1, 1 } do
+		part(model, "Wall", Vector3.new(3, 9, 96), frame * CFrame.new(side * 46, 4.5, 4), PAPER)
+		part(model, "WallRoof", Vector3.new(6, 1.5, 98), frame * CFrame.new(side * 46, 9.7, 4), color)
+		part(model, "FrontWall", Vector3.new(28, 9, 3), frame * CFrame.new(side * 31, 4.5, -44), PAPER)
+		part(model, "FrontRoof", Vector3.new(29, 1.5, 6), frame * CFrame.new(side * 31, 9.7, -44), color)
+	end
+	torii(model, frame * CFrame.new(0, 0, -44), 30, color)
+	pagoda(model, frame * CFrame.new(0, 0, 70), color, 3, 30)
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "Spawn"
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(12, 0.4, 12)
+	spawn.CFrame = frame * CFrame.new(0, World.GROUND + 0.1, 36)
+	spawn.Color = color
+	spawn.Material = Enum.Material.Neon
+	spawn.Duration = 0
+	spawn.Neutral = true
+	spawn.Parent = model
+
+	local top = (frame * CFrame.new(0, 34, -44)).Position
+	local label = sign(model, top.X, top.Y, top.Z, 44, 900)
+	label.Text = Config.CityNames[lane] .. " City"
+	model.Parent = map
+	return { model = model, label = label, spawn = spawn }
+end
+
+local function buildBase(map: Instance, base: any): any
+	local model = Instance.new("Model")
+	model.Name = base.id
+	local main = base.kind == "main"
+	local ring = disc(model, "Ring", base.radius + 2, World.GROUND - 0.1, base.x, base.z, Config.NEUTRAL_COLOR, Enum.Material.Neon)
+	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) else STONE, Enum.Material.Cobblestone)
+
+	local paint: { BasePart } = { ring }
+	if main then
+		disc(model, "InnerRing", 15, World.GROUND + 0.1, 0, 0, GOLD, Enum.Material.Metal)
+		table.insert(paint, disc(model, "Heart", 13, World.GROUND + 0.2, 0, 0, Config.NEUTRAL_COLOR))
+		local crown = Instance.new("Model")
+		crown.Name = "Crown"
+		local band = part(crown, "Band", Vector3.new(3, 15, 15), CFrame.new(0, 32, 0) * CFrame.Angles(0, 0, math.pi / 2), GOLD, Enum.Material.Metal)
+		band.Shape = Enum.PartType.Cylinder
+		for i = 1, 8 do
+			local turn = CFrame.new(0, 0, 0) * CFrame.Angles(0, i / 8 * math.pi * 2, 0)
+			part(crown, "Point", Vector3.new(2.4, 6, 1.4), turn * CFrame.new(0, 36, 6.8), GOLD, Enum.Material.Metal)
+			local gem = part(crown, "Gem", Vector3.one * 2.2, turn * CFrame.new(0, 39.6, 6.8), Config.CityColors[i], Enum.Material.Neon)
+			gem.Shape = Enum.PartType.Ball
+		end
+		for _, p in crown:GetChildren() do
+			(p :: BasePart).CanCollide = false
+		end
+		crown.Parent = model
+		-- Four pagodas on the diagonals between the eight roads.
+		for i = 0, 3 do
+			local angle = (i + 0.25) * math.pi / 2
+			local spot = Vector3.new(math.cos(angle) * 84, 0, math.sin(angle) * 84)
+			pagoda(model, CFrame.lookAt(spot, Vector3.zero), Color3.fromRGB(190, 45, 45), 4, 20)
+		end
+	else
+		part(model, "FlagPole", Vector3.new(0.8, 24, 0.8), CFrame.new(base.x, 12, base.z), DARK_WOOD, Enum.Material.Wood)
+		local flagFrame = laneFrame(base.lane, if base.kind == "outer" then Config.OUTER_DISTANCE else Config.INNER_DISTANCE)
+		table.insert(paint, part(model, "Flag", Vector3.new(9, 12, 0.4), flagFrame * CFrame.new(5, 17, 0), Config.NEUTRAL_COLOR, Enum.Material.Fabric))
+		for _, p in model:GetChildren() do
+			if p.Name == "Flag" or p.Name == "FlagPole" then
+				(p :: BasePart).CanCollide = false
+			end
+		end
+	end
+	local label, bar, fill = sign(model, base.x, if main then 54 else 32, base.z, if main then 56 else 34, 900)
+	model.Parent = map
+	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {} }
+end
+
+-- One watchtower. Returns the model and its health bar.
+function World.tower(parent: Instance, tower: any, color: Color3): any
+	local model = Instance.new("Model")
+	model.Name = "Tower"
+	local at = CFrame.new(tower.x, 0, tower.z)
+	for _, side in { -1, 1 } do
+		for _, face in { -1, 1 } do
+			local leg = at * CFrame.new(side * 2.2, 6.5, face * 2.2)
+			part(model, "Leg", Vector3.new(0.9, 13, 0.9), leg, DARK_WOOD, Enum.Material.Wood)
+			part(model, "Post", Vector3.new(0.6, 5, 0.6), at * CFrame.new(side * 3, 16, face * 3), DARK_WOOD, Enum.Material.Wood)
+		end
+	end
+	part(model, "Platform", Vector3.new(8, 1, 8), at * CFrame.new(0, 13.5, 0), DARK_WOOD, Enum.Material.Wood)
+	part(model, "Roof", Vector3.new(10, 1.2, 10), at * CFrame.new(0, 19, 0), color)
+	part(model, "RoofTop", Vector3.new(6, 1.2, 6), at * CFrame.new(0, 20.2, 0), color)
+	part(model, "Archer", Vector3.new(1.6, 3, 1.2), at * CFrame.new(0, 15.5, 0), Color3.fromRGB(40, 38, 48))
+	for _, p in model:GetChildren() do
+		(p :: BasePart).CanCollide = false
+	end
+	local _, bar, fill = sign(model, tower.x, 24, tower.z, 9, 260)
+	fill.BackgroundColor3 = Color3.fromRGB(110, 230, 110)
+	model.Parent = parent
+	return { model = model, bar = bar, fill = fill }
+end
+
+function World.build(bases: { [string]: any }): any
+	local map = Instance.new("Folder")
+	map.Name = "Map"
+	local size = (Config.CITY_DISTANCE + 190) * 2
+	part(map, "Grass", Vector3.new(size, 8, size), CFrame.new(0, -4, 0), Color3.fromRGB(104, 150, 78), Enum.Material.Grass)
+
+	local views = { bases = {}, cities = {} }
+	for lane = 1, Config.MAX_PLAYERS do
+		local length = Config.CITY_DISTANCE - 40
+		part(map, "Road", Vector3.new(18, 2, length), laneFrame(lane, length / 2) * CFrame.new(0, World.GROUND - 1.25, 0), Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
+		for _, out in { 75, 110, 215, 245, 335, 365 } do
+			for _, side in { -12, 12 } do
+				local x, z = Config.place(lane, out, side)
+				lantern(map, x, z)
+			end
+		end
+		views.cities[lane] = buildCity(map, lane)
+	end
+	for id, base in bases do
+		views.bases[id] = buildBase(map, base)
+	end
+
+	-- Cherry blossoms and pines in the wedges between the roads, clear of everything else.
+	local random = Random.new(11)
+	local leaves = { Color3.fromRGB(255, 170, 200), Color3.fromRGB(245, 140, 180), Color3.fromRGB(70, 120, 66), Color3.fromRGB(88, 138, 74) }
+	local planted = 0
+	while planted < 190 do
+		local out, angle = random:NextNumber(120, 590), random:NextNumber(0, math.pi * 2)
+		local toRoad = math.pi
+		for lane = 1, Config.MAX_PLAYERS do
+			local gap = math.abs((angle - Config.angle(lane) + math.pi) % (math.pi * 2) - math.pi)
+			toRoad = math.min(toRoad, gap)
+		end
+		if math.sin(toRoad) * out > (if out > 360 then 66 else 42) then
+			tree(map, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(0.9, 1.7), leaves[random:NextInteger(1, #leaves)])
+			planted += 1
+		end
+	end
+	map.Parent = workspace
+	return views
+end
+
+return World
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="10">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <float name="CameraMaxZoomDistance">220</float>
+      <float name="CharacterWalkSpeed">32</float>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="11">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="12">
+        <Properties>
+          <string name="Name">Client</string>
+        </Properties>
+        <Item class="ModuleScript" referent="13">
+          <Properties>
+            <string name="Name">Hud</string>
+            <string name="Source"><![CDATA[--!strict
+-- Everything on the screen: money, upgrades, the merge button and the war map.
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+
+local Hud = {}
+
+local INK = Color3.fromRGB(30, 26, 38)
+local PANEL = Color3.fromRGB(46, 40, 58)
+local WHITE = Color3.new(1, 1, 1)
+local SOFT = Color3.fromRGB(200, 192, 214)
+local GOLD = Color3.fromRGB(255, 208, 80)
+local GREEN = Color3.fromRGB(70, 190, 100)
+local RED = Color3.fromRGB(205, 66, 62)
+local OFF = Color3.fromRGB(88, 80, 102)
+
+local AMOUNTS = { { "three", "Best 3" }, { "half", "Half" }, { "all", "All" }, { "field", "Field" } }
+
+local function make(class: string, parent: Instance?, props: { [string]: any }): any
+	local thing = Instance.new(class) :: any
+	for key, value in props do
+		thing[key] = value
+	end
+	thing.Parent = parent
+	return thing
+end
+
+local function round(thing: Instance, radius: number)
+	make("UICorner", thing, { CornerRadius = if radius < 0 then UDim.new(0.5, 0) else UDim.new(0, radius) })
+end
+
+local function text(parent: Instance, name: string, position: UDim2, size: UDim2, fontSize: number, color: Color3, bold: boolean?): TextLabel
+	return make("TextLabel", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		Position = position,
+		Size = size,
+		Font = if bold then Enum.Font.GothamBlack else Enum.Font.GothamBold,
+		TextSize = fontSize,
+		TextColor3 = color,
+		TextWrapped = true,
+		Text = "",
+	})
+end
+
+local function button(parent: Instance, name: string, position: UDim2, size: UDim2, color: Color3, label: string, fontSize: number): TextButton
+	local b = make("TextButton", parent, {
+		Name = name,
+		Position = position,
+		Size = size,
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBlack,
+		TextSize = fontSize,
+		TextColor3 = WHITE,
+		Text = label,
+	})
+	round(b, 10)
+	return b
+end
+
+-- onAction(name, ...) is called whenever the player presses something.
+function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
+	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
+	local scales: { UIScale } = {}
+	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
+		local frame = make("Frame", gui, {
+			Name = name,
+			AnchorPoint = anchor,
+			Position = position,
+			Size = UDim2.fromOffset(width, height),
+			BackgroundColor3 = PANEL,
+			BackgroundTransparency = 0.08,
+			BorderSizePixel = 0,
+		})
+		round(frame, 14)
+		make("UIStroke", frame, { Color = INK, Thickness = 3 })
+		table.insert(scales, make("UIScale", frame, {}))
+		return frame
+	end
+
+	-- Money and the current goal
+	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 92)
+	local coins = text(top, "Coins", UDim2.fromOffset(0, 6), UDim2.new(0.5, 0, 0, 38), 30, GOLD, true)
+	local income = text(top, "Income", UDim2.new(0.5, 0, 0, 6), UDim2.new(0.5, 0, 0, 38), 19, WHITE)
+	local goal = text(top, "Goal", UDim2.fromOffset(10, 46), UDim2.new(1, -20, 0, 40), 16, SOFT)
+
+	-- Upgrades
+	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
+	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
+	local buys: { [string]: TextButton } = {}
+	local details: { [string]: TextLabel } = {}
+	for i, key in { "speed", "level" } do
+		local y = 40 + (i - 1) * 76
+		local b = button(shop, key, UDim2.fromOffset(10, y), UDim2.new(1, -20, 0, 68), GREEN, "", 18)
+		local title = text(b, "Name", UDim2.fromOffset(0, 5), UDim2.new(1, 0, 0, 20), 17, WHITE, true)
+		title.Text = Config.Upgrades[key].name
+		details[key] = text(b, "Detail", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 18), 14, WHITE)
+		buys[key] = b
+		text(b, "Cost", UDim2.fromOffset(0, 43), UDim2.new(1, 0, 0, 20), 17, GOLD, true)
+		b.Activated:Connect(function()
+			onAction("buy", key)
+		end)
+	end
+
+	-- Merge
+	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
+	local merge = button(mergeHolder, "MergeAll", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(150, 84, 220), "MERGE ALL", 24)
+	merge.Activated:Connect(function()
+		onAction("mergeAll")
+	end)
+
+	-- War map, turned so your own city is always at the bottom
+	local war = panel("WarMap", Vector2.new(1, 1), UDim2.new(1, -10, 1, -12), 312, 436)
+	text(war, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 22), 19, WHITE, true).Text = "War Map"
+	text(war, "Hint", UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 18), 13, SOFT).Text = "Tap a base to send ninjas there"
+	local map = make("Frame", war, {
+		Name = "Map",
+		Position = UDim2.fromOffset(16, 52),
+		Size = UDim2.fromOffset(280, 280),
+		BackgroundColor3 = Color3.fromRGB(84, 124, 72),
+		BorderSizePixel = 0,
+	})
+	round(map, -1)
+	local function spot(onLane: number, out: number): (number, number)
+		local angle = Config.angle(onLane) - Config.angle(lane) + math.pi / 2
+		local reach = out / Config.CITY_DISTANCE * 120
+		return 140 + math.cos(angle) * reach, 140 + math.sin(angle) * reach
+	end
+	for i = 1, Config.MAX_PLAYERS do
+		local x, y = spot(i, Config.CITY_DISTANCE / 2)
+		make("Frame", map, {
+			Name = "Road",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(120, 5),
+			Rotation = math.deg(Config.angle(i) - Config.angle(lane)) + 90,
+			BackgroundColor3 = Color3.fromRGB(206, 188, 150),
+			BorderSizePixel = 0,
+		})
+	end
+	local dots: { [string]: TextButton } = {}
+	local amount = "half"
+	local function dot(id: string, x: number, y: number, size: number, fontSize: number)
+		local b = button(map, id, UDim2.fromOffset(x, y), UDim2.fromOffset(size, size), Config.NEUTRAL_COLOR, "", fontSize)
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.ZIndex = 2
+		local corner = b:FindFirstChildOfClass("UICorner") :: UICorner
+		corner.CornerRadius = UDim.new(0.5, 0)
+		make("UIStroke", b, { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+		dots[id] = b
+		return b
+	end
+	for i = 1, Config.MAX_PLAYERS do
+		for kind, out in { outer = Config.OUTER_DISTANCE, inner = Config.INNER_DISTANCE } :: { [string]: number } do
+			local x, y = spot(i, out)
+			dot(kind .. i, x, y, 27, 13)
+		end
+		local x, y = spot(i, Config.CITY_DISTANCE)
+		local city = dot("city" .. i, x, y, 26, 14)
+		city.BackgroundColor3 = Config.CityColors[i]
+		local corner = city:FindFirstChildOfClass("UICorner") :: UICorner
+		corner.CornerRadius = UDim.new(0, 5)
+		if i == lane then
+			city.Text = "You"
+			city.TextSize = 12
+			city.Size = UDim2.fromOffset(34, 26)
+		end
+		city.Active = false
+		city.AutoButtonColor = false
+	end
+	dot("main", 140, 140, 46, 18)
+	for id, b in dots do
+		if string.sub(id, 1, 4) ~= "city" then
+			b.Activated:Connect(function()
+				onAction("send", id, amount)
+			end)
+		end
+	end
+
+	local amountButtons: { [string]: TextButton } = {}
+	local function pick(key: string)
+		amount = key
+		for other, b in amountButtons do
+			b.BackgroundColor3 = if other == key then GREEN else OFF
+		end
+	end
+	for i, option in ipairs(AMOUNTS) do
+		local key = option[1]
+		local b = button(war, key, UDim2.fromOffset(12 + (i - 1) * 73, 342), UDim2.fromOffset(69, 36), OFF, option[2], 15)
+		amountButtons[key] = b
+		b.Activated:Connect(function()
+			pick(key)
+		end)
+	end
+	pick("half")
+	local recall = button(war, "Recall", UDim2.fromOffset(12, 386), UDim2.new(1, -24, 0, 40), RED, "Call everyone home", 17)
+	recall.Activated:Connect(function()
+		onAction("recall")
+	end)
+
+	-- On phones the two big panels start closed and open from buttons on the left.
+	if touch then
+		shop.Visible = false
+		war.Visible = false
+		war.AnchorPoint = Vector2.new(1, 0.5)
+		war.Position = UDim2.new(1, -10, 0.5, 0)
+		shop.Position = UDim2.new(0, 150, 0.5, 0)
+		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.4, 0), 124, 120)
+		local openShop = button(menu, "OpenUpgrades", UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 48), GREEN, "Upgrades", 18)
+		openShop.Activated:Connect(function()
+			shop.Visible = not shop.Visible
+		end)
+		local openMap = button(menu, "OpenMap", UDim2.fromOffset(8, 64), UDim2.new(1, -16, 0, 48), RED, "War Map", 18)
+		openMap.Activated:Connect(function()
+			war.Visible = not war.Visible
+		end)
+	end
+
+	local toast = make("TextLabel", gui, {
+		Name = "Toast",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 108),
+		Size = UDim2.fromOffset(460, 40),
+		BackgroundColor3 = INK,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextWrapped = true,
+		TextColor3 = WHITE,
+		Visible = false,
+		Text = "",
+	})
+	round(toast, 10)
+	table.insert(scales, make("UIScale", toast, {}))
+
+	local hud = { gui = gui }
+
+	function hud.resize(viewport: Vector2)
+		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
+		for _, item in scales do
+			item.Scale = scale
+		end
+		toast.Position = UDim2.new(0.5, 0, 0, 16 + 92 * scale)
+	end
+
+	local toastCount = 0
+	function hud.notice(message: string, color: Color3)
+		toastCount += 1
+		local mine = toastCount
+		toast.Text = message
+		toast.TextColor3 = color
+		toast.Visible = true
+		task.delay(3.5, function()
+			if toastCount == mine then
+				toast.Visible = false
+			end
+		end)
+	end
+
+	-- state: coins, income, multiplier, speed, startLevel
+	function hud.setMoney(state: any)
+		coins.Text = Config.short(state.coins) .. " coins"
+		income.Text = string.format("+%s/s  (x%.1f)", Config.short(state.income), state.multiplier)
+		local now: { [string]: number } = { speed = state.speed, level = state.startLevel }
+		for key, b in buys do
+			local owned = now[key]
+			local cost = Config.upgradeCost(key, owned)
+			local costLabel = b:FindFirstChild("Cost") :: TextLabel
+			costLabel.Text = if cost then Config.short(cost) .. " coins" else "MAX"
+			b.BackgroundColor3 = if cost and state.coins >= cost then GREEN else OFF
+			if key == "speed" then
+				local current = string.format("%.1fs", Config.spawnTime(owned))
+				details[key].Text = if cost then string.format("%s > %.1fs per ninja", current, Config.spawnTime(owned + 1)) else current .. " per ninja"
+			else
+				local current = "Lv " .. owned + 1
+				details[key].Text = if cost then current .. " > Lv " .. owned + 2 else current
+			end
+		end
+	end
+
+	-- owners and levels: base id -> value
+	function hud.setBases(owners: { [string]: number }, levels: { [string]: number }, shield: number)
+		for id, owner in owners do
+			local b = dots[id]
+			if b then
+				b.BackgroundColor3 = Config.CityColors[owner] or Config.NEUTRAL_COLOR
+				b.Text = if id == "main" then "KING" else tostring(levels[id])
+				if id == "main" then
+					b.TextSize = 13
+				end
+			end
+		end
+		if owners["outer" .. lane] ~= lane then
+			goal.Text = "Merge matching ninjas, then send them to the base nearest your city on the War Map."
+		elseif owners["inner" .. lane] ~= lane then
+			goal.Text = "Next: take your Inner Base. Every base you own adds x0.5 money."
+		elseif owners.main ~= lane then
+			goal.Text = "Take the Main City and become King for x2 more money!"
+		else
+			goal.Text = "You are King! Defend the Main City and raid the other roads."
+		end
+		if shield > 0 then
+			goal.Text ..= " (Shield " .. shield .. "s)"
+		end
+	end
+
+	return hud
+end
+
+return Hud
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="LocalScript" referent="14">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[--!strict
+-- Draws the ninjas smoothly, handles picking and merging them, and keeps the screen up to date.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Hud = require(script.Parent.Hud) :: any
+local NinjaModel = require(script.Parent.NinjaModel) :: any
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local action = remotes:WaitForChild("Action") :: RemoteEvent
+local notice = remotes:WaitForChild("Notice") :: RemoteEvent
+local shot = remotes:WaitForChild("Shot") :: UnreliableRemoteEvent
+local ninjas = workspace:WaitForChild("Ninjas")
+local map = workspace:WaitForChild("Map")
+
+while not player:GetAttribute("Lane") do
+	player:GetAttributeChangedSignal("Lane"):Wait()
+end
+local lane = player:GetAttribute("Lane") :: number
+
+local effects = Instance.new("Folder")
+effects.Name = "Effects"
+effects.Parent = workspace
+
+---------------------------------------------------------------- effects
+
+local function effectPart(size: Vector3, cf: CFrame, color: Color3): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Size = size
+	p.CFrame = cf
+	p.Parent = effects
+	return p
+end
+
+local function fade(p: Part, seconds: number, goal: { [string]: any })
+	local tween = TweenService:Create(p, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goal)
+	tween.Completed:Once(function()
+		p:Destroy()
+	end)
+	tween:Play()
+end
+
+local function burst(position: Vector3, color: Color3, size: number)
+	local p = effectPart(Vector3.one, CFrame.new(position), color)
+	p.Shape = Enum.PartType.Ball
+	p.Transparency = 0.2
+	fade(p, 0.4, { Size = Vector3.one * size, Transparency = 1 })
+end
+
+shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
+	local p = effectPart(Vector3.new(0.25, 0.25, 3), CFrame.lookAt(from, to), Color3.fromRGB(255, 230, 150))
+	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
+end)
+
+---------------------------------------------------------------- drawing ninjas
+
+type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string }
+local views: { [BasePart]: View } = {}
+
+local function draw(root: BasePart): any
+	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"))
+	drawn.model.Parent = effects
+	return drawn
+end
+
+local function onAdded(child: Instance)
+	local root = child :: BasePart
+	local position = root.Position - Vector3.new(0, 3, 0)
+	local home = Vector3.new(0, position.Y, 0)
+	local facing = if position.Magnitude > 5 then CFrame.lookAt(position, home).Rotation else CFrame.identity
+	views[root] = {
+		root = root,
+		drawn = draw(root),
+		position = position,
+		facing = facing,
+		level = root:GetAttribute("Level") :: number,
+		state = "",
+	}
+end
+
+ninjas.ChildAdded:Connect(onAdded)
+for _, child in ninjas:GetChildren() do
+	onAdded(child)
+end
+
+---------------------------------------------------------------- merging
+
+local selected: BasePart? = nil
+local highlights: { Highlight } = {}
+for i = 1, 8 do
+	local h = Instance.new("Highlight")
+	h.FillTransparency = 0.6
+	h.OutlineColor = Color3.new(1, 1, 1)
+	h.FillColor = if i == 1 then Color3.fromRGB(255, 220, 90) else Color3.fromRGB(110, 255, 140)
+	h.Enabled = false
+	h.Parent = effects
+	highlights[i] = h
+end
+
+-- Lights up the chosen ninja in gold and the ones it can merge with in green.
+local function showSelection()
+	local used = 0
+	local function light(root: BasePart)
+		local view = views[root]
+		if view and used < #highlights then
+			used += 1
+			highlights[used].Adornee = view.drawn.model
+			highlights[used].Enabled = true
+		end
+	end
+	local chosen = selected
+	if chosen then
+		light(chosen)
+		for root, view in views do
+			if root ~= chosen and view.level == chosen:GetAttribute("Level") and root:GetAttribute("Owner") == lane and root:GetAttribute("InCity") then
+				light(root)
+			end
+		end
+	end
+	for i = used + 1, #highlights do
+		highlights[i].Enabled = false
+		highlights[i].Adornee = nil
+	end
+end
+
+local picking = RaycastParams.new()
+picking.FilterType = Enum.RaycastFilterType.Include
+picking.FilterDescendantsInstances = { ninjas }
+
+local function ninjaAt(x: number, y: number): BasePart?
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local ray = camera:ScreenPointToRay(x, y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, picking)
+	local root = hit and hit.Instance
+	if root and root:GetAttribute("Owner") == lane and root:GetAttribute("InCity") then
+		return root
+	end
+	return nil
+end
+
+local function tryMerge(from: BasePart, into: BasePart): boolean
+	if from == into or from:GetAttribute("Level") ~= into:GetAttribute("Level") then
+		return false
+	end
+	action:FireServer("merge", tonumber(from.Name), tonumber(into.Name))
+	selected = nil
+	showSelection()
+	return true
+end
+
+local function isPress(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Tap one ninja then another, or drag one onto the other.
+UserInputService.InputBegan:Connect(function(input, used)
+	if used or not isPress(input) then
+		return
+	end
+	local root = ninjaAt(input.Position.X, input.Position.Y)
+	if root and selected and selected.Parent and tryMerge(selected, root) then
+		return
+	end
+	selected = if root == selected then nil else root
+	showSelection()
+end)
+UserInputService.InputEnded:Connect(function(input)
+	local chosen = selected
+	if not isPress(input) or not chosen then
+		return
+	end
+	local root = ninjaAt(input.Position.X, input.Position.Y)
+	if root and chosen.Parent then
+		tryMerge(chosen, root)
+	end
+end)
+
+ninjas.ChildRemoved:Connect(function(child)
+	local root = child :: BasePart
+	local view = views[root]
+	if not view then
+		return
+	end
+	if not root:GetAttribute("InCity") then
+		burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(210, 210, 220), 6)
+	end
+	view.drawn.model:Destroy()
+	views[root] = nil
+	if selected == root then
+		selected = nil
+	end
+	showSelection()
+end)
+
+---------------------------------------------------------------- every frame
+
+local crown = map:WaitForChild("main"):WaitForChild("Crown") :: Model
+local clock = 0
+RunService.RenderStepped:Connect(function(dt)
+	clock += dt
+	crown:PivotTo(crown:GetPivot() * CFrame.Angles(0, dt * 0.6, 0))
+
+	local camera = workspace.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else Vector3.zero
+	local parts: { BasePart } = {}
+	local frames: { CFrame } = {}
+	for root, view in views do
+		local level = root:GetAttribute("Level") :: number
+		if level ~= view.level then
+			view.level = level
+			view.drawn.model:Destroy()
+			view.drawn = draw(root)
+			view.state = ""
+			burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(255, 220, 90), 11)
+			showSelection()
+		end
+
+		-- The server moves ninjas ten times a second; glide between those positions.
+		local goal = root.Position - Vector3.new(0, 3, 0)
+		local gap = goal - view.position
+		if gap.Magnitude > 20 then
+			view.position = goal
+		else
+			view.position += gap * math.min(1, dt * 9)
+		end
+		if gap.Magnitude > 0.4 then
+			view.facing = view.facing:Lerp(CFrame.lookAt(Vector3.zero, Vector3.new(gap.X, 0, gap.Z)).Rotation, math.min(1, dt * 10))
+		end
+		table.insert(parts, view.drawn.root)
+		table.insert(frames, CFrame.new(view.position) * view.facing)
+
+		local state = if root:GetAttribute("Fighting") then "fight" elseif gap.Magnitude > 0.4 then "walk" else "idle"
+		if (eye - view.position).Magnitude < 220 and (state ~= "idle" or view.state ~= "idle") then
+			view.drawn.pose(state, clock + level)
+			view.state = state
+		end
+		local health = (root:GetAttribute("Health") or 1) :: number
+		view.drawn.bar.Visible = health < 1
+		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
+	end
+	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+end)
+
+---------------------------------------------------------------- screen
+
+local hud = Hud.build(lane, UserInputService.TouchEnabled and not UserInputService.MouseEnabled, function(...)
+	action:FireServer(...)
+end)
+hud.gui.Parent = player:WaitForChild("PlayerGui")
+notice.OnClientEvent:Connect(hud.notice)
+
+while true do
+	local camera = workspace.CurrentCamera
+	if camera then
+		hud.resize(camera.ViewportSize)
+	end
+	hud.setMoney({
+		coins = player:GetAttribute("Coins") or 0,
+		income = player:GetAttribute("Income") or 0,
+		multiplier = player:GetAttribute("Multiplier") or 1,
+		speed = player:GetAttribute("Speed") or 0,
+		startLevel = player:GetAttribute("StartLevel") or 0,
+	})
+	local owners, levels = {}, {}
+	for _, model in map:GetChildren() do
+		local owner = model:GetAttribute("Owner")
+		if owner then
+			owners[model.Name] = owner
+			levels[model.Name] = model:GetAttribute("Level")
+		end
+	end
+	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
+	task.wait(0.2)
+end
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
+            <string name="Name">NinjaModel</string>
+            <string name="Source"><![CDATA[--!strict
+-- Draws one ninja. Higher levels are bigger, change outfit and pick up more gear.
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+
+local NinjaModel = {}
+
+local OUTFITS = { -- a new one every 3 levels
+	Color3.fromRGB(62, 64, 78),
+	Color3.fromRGB(44, 78, 128),
+	Color3.fromRGB(44, 112, 82),
+	Color3.fromRGB(112, 54, 134),
+	Color3.fromRGB(150, 44, 50),
+	Color3.fromRGB(196, 110, 34),
+	Color3.fromRGB(26, 26, 34),
+	Color3.fromRGB(226, 228, 240),
+	Color3.fromRGB(40, 190, 200),
+	Color3.fromRGB(250, 196, 60),
+}
+local SKIN = Color3.fromRGB(240, 198, 160)
+local STEEL = Color3.fromRGB(214, 222, 232)
+local GOLD = Color3.fromRGB(255, 200, 60)
+local DARK = Color3.fromRGB(28, 26, 34)
+
+function NinjaModel.build(level: number, owner: number): any
+	local scale = 1 + math.min(level, 30) * 0.03
+	local outfit = OUTFITS[math.min((level - 1) // 3 + 1, #OUTFITS)]
+	local team = Config.CityColors[owner] or Config.NEUTRAL_COLOR
+
+	local model = Instance.new("Model")
+	model.Name = "Ninja"
+	local root = Instance.new("Part")
+	root.Name = "Root"
+	root.Size = Vector3.one * 0.2
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide = false
+	root.CanQuery = false
+	root.CanTouch = false
+	root.Parent = model
+	model.PrimaryPart = root
+
+	-- Feet are at the root; forward is -Z.
+	local function piece(size: Vector3, offset: CFrame, color: Color3, parent: BasePart?, material: Enum.Material?): (Part, Weld)
+		local p = Instance.new("Part")
+		p.Size = size * scale
+		p.Color = color
+		p.Material = material or Enum.Material.SmoothPlastic
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		local weld = Instance.new("Weld")
+		weld.Part0 = parent or root
+		weld.Part1 = p
+		weld.C0 = CFrame.new(offset.Position * scale) * offset.Rotation
+		weld.Parent = p
+		p.Parent = model
+		return p, weld
+	end
+	local at = CFrame.new
+
+	local torso = piece(Vector3.new(1.7, 1.7, 0.9), at(0, 2.35, 0), outfit)
+	torso.CastShadow = true
+	piece(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso)
+	piece(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * CFrame.Angles(0, 0, 0.7), team, torso)
+	local head = piece(Vector3.new(1.35, 1.25, 1.25), at(0, 1.5, 0), outfit, torso)
+	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), SKIN, head)
+	for _, side in { -1, 1 } do
+		piece(Vector3.new(0.18, 0.24, 0.08), at(side * 0.27, 0.08, -0.67), DARK, head)
+	end
+	piece(Vector3.new(1.42, 0.28, 1.32), at(0, 0.4, 0), team, head)
+	piece(Vector3.new(0.3, 1, 0.1), at(0.2, 0.1, 0.85) * CFrame.Angles(0.5, 0, 0.2), team, head)
+
+	local _, leftLeg = piece(Vector3.new(0.72, 1.5, 0.8), at(-0.45, 0.75, 0), outfit)
+	local _, rightLeg = piece(Vector3.new(0.72, 1.5, 0.8), at(0.45, 0.75, 0), outfit)
+	local leftArm, leftWeld = piece(Vector3.new(0.6, 1.5, 0.7), at(-1.17, 0, 0), outfit, torso)
+	local rightArm, rightWeld = piece(Vector3.new(0.6, 1.5, 0.7), at(1.17, 0, 0), outfit, torso)
+
+	local glowing = level >= 16
+	local function sword(arm: BasePart)
+		piece(Vector3.new(0.2, 0.25, 0.9), at(0, -0.8, -0.2), DARK, arm)
+		piece(Vector3.new(0.5, 0.5, 0.12), at(0, -0.8, -0.65), GOLD, arm)
+		piece(Vector3.new(0.12, 0.3, 2.6), at(0, -0.8, -1.95), if glowing then team else STEEL, arm, if glowing then Enum.Material.Neon else Enum.Material.Metal)
+	end
+	sword(rightArm)
+	if level >= 4 then
+		for _, arm in { leftArm, rightArm } do
+			piece(Vector3.new(0.85, 0.4, 0.95), at(0, 0.75, 0), if level >= 10 then GOLD else STEEL, arm, Enum.Material.Metal)
+		end
+	end
+	if level >= 7 then
+		sword(leftArm)
+	end
+	if level >= 10 then
+		for _, side in { -1, 1 } do
+			piece(Vector3.new(0.22, 1, 0.22), at(side * 0.5, 0.95, -0.4) * CFrame.Angles(0, 0, -side * 0.5), GOLD, head, Enum.Material.Metal)
+		end
+	end
+	if level >= 13 then
+		piece(Vector3.new(1.8, 2.5, 0.12), at(0, -0.4, 0.68) * CFrame.Angles(-0.18, 0, 0), team, torso, Enum.Material.Fabric)
+	end
+	if level >= 19 then
+		local halo = piece(Vector3.new(0.15, 3.4, 3.4), at(0, 0.6, 0.9) * CFrame.Angles(0, math.pi / 2, 0), team, torso, Enum.Material.Neon)
+		halo.Shape = Enum.PartType.Cylinder
+		halo.Transparency = 0.45
+	end
+
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Tag"
+	gui.Size = UDim2.fromScale(4, 1.5)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 5.6 * scale, 0)
+	gui.MaxDistance = 160
+	gui.LightInfluence = 0
+	gui.Adornee = root
+	gui.Parent = root
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 0.72)
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.Text = "Lv " .. level
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1.5
+	stroke.Color = DARK
+	stroke.Parent = label
+	local bar = Instance.new("Frame")
+	bar.Position = UDim2.fromScale(0.1, 0.78)
+	bar.Size = UDim2.fromScale(0.8, 0.2)
+	bar.BackgroundColor3 = DARK
+	bar.BorderSizePixel = 0
+	bar.Visible = false
+	bar.Parent = gui
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = Color3.fromRGB(110, 230, 110)
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+
+	local joints = { leftLeg, rightLeg, leftWeld, rightWeld }
+	local rest = {}
+	for i, weld in joints do
+		rest[i] = weld.C0
+	end
+	-- Swings a limb from its top end, like a hip or a shoulder.
+	local hinge = at(0, 0.7 * scale, 0)
+	local function swing(i: number, angle: number)
+		joints[i].C0 = rest[i] * hinge * CFrame.Angles(angle, 0, 0) * hinge:Inverse()
+	end
+	local function pose(state: string, clock: number)
+		if state == "walk" then
+			local s = math.sin(clock * 11) * 0.75
+			swing(1, s)
+			swing(2, -s)
+			swing(3, -s * 0.6)
+			swing(4, s * 0.6)
+		elseif state == "fight" then
+			local s = math.abs(math.sin(clock * 7))
+			swing(1, 0.3)
+			swing(2, -0.3)
+			swing(3, 0.3 + (1 - s) * 1.6)
+			swing(4, 0.3 + s * 1.6)
+		else
+			for i = 1, 4 do
+				swing(i, 0)
+			end
+		end
+	end
+
+	return { model = model, root = root, pose = pose, bar = bar, fill = fill, scale = scale }
+end
+
+return NinjaModel
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="16">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">false</bool>
+    </Properties>
+  </Item>
+</roblox>

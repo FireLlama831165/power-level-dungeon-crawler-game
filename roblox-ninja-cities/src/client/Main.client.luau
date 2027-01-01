@@ -1,0 +1,288 @@
+--!strict
+-- Draws the ninjas smoothly, handles picking and merging them, and keeps the screen up to date.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Hud = require(script.Parent.Hud) :: any
+local NinjaModel = require(script.Parent.NinjaModel) :: any
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local action = remotes:WaitForChild("Action") :: RemoteEvent
+local notice = remotes:WaitForChild("Notice") :: RemoteEvent
+local shot = remotes:WaitForChild("Shot") :: UnreliableRemoteEvent
+local ninjas = workspace:WaitForChild("Ninjas")
+local map = workspace:WaitForChild("Map")
+
+while not player:GetAttribute("Lane") do
+	player:GetAttributeChangedSignal("Lane"):Wait()
+end
+local lane = player:GetAttribute("Lane") :: number
+
+local effects = Instance.new("Folder")
+effects.Name = "Effects"
+effects.Parent = workspace
+
+---------------------------------------------------------------- effects
+
+local function effectPart(size: Vector3, cf: CFrame, color: Color3): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Size = size
+	p.CFrame = cf
+	p.Parent = effects
+	return p
+end
+
+local function fade(p: Part, seconds: number, goal: { [string]: any })
+	local tween = TweenService:Create(p, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goal)
+	tween.Completed:Once(function()
+		p:Destroy()
+	end)
+	tween:Play()
+end
+
+local function burst(position: Vector3, color: Color3, size: number)
+	local p = effectPart(Vector3.one, CFrame.new(position), color)
+	p.Shape = Enum.PartType.Ball
+	p.Transparency = 0.2
+	fade(p, 0.4, { Size = Vector3.one * size, Transparency = 1 })
+end
+
+shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
+	local p = effectPart(Vector3.new(0.25, 0.25, 3), CFrame.lookAt(from, to), Color3.fromRGB(255, 230, 150))
+	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
+end)
+
+---------------------------------------------------------------- drawing ninjas
+
+type View = { root: BasePart, drawn: any, position: Vector3, facing: CFrame, level: number, state: string }
+local views: { [BasePart]: View } = {}
+
+local function draw(root: BasePart): any
+	local drawn = NinjaModel.build(root:GetAttribute("Level"), root:GetAttribute("Owner"))
+	drawn.model.Parent = effects
+	return drawn
+end
+
+local function onAdded(child: Instance)
+	local root = child :: BasePart
+	local position = root.Position - Vector3.new(0, 3, 0)
+	local home = Vector3.new(0, position.Y, 0)
+	local facing = if position.Magnitude > 5 then CFrame.lookAt(position, home).Rotation else CFrame.identity
+	views[root] = {
+		root = root,
+		drawn = draw(root),
+		position = position,
+		facing = facing,
+		level = root:GetAttribute("Level") :: number,
+		state = "",
+	}
+end
+
+ninjas.ChildAdded:Connect(onAdded)
+for _, child in ninjas:GetChildren() do
+	onAdded(child)
+end
+
+---------------------------------------------------------------- merging
+
+local selected: BasePart? = nil
+local highlights: { Highlight } = {}
+for i = 1, 8 do
+	local h = Instance.new("Highlight")
+	h.FillTransparency = 0.6
+	h.OutlineColor = Color3.new(1, 1, 1)
+	h.FillColor = if i == 1 then Color3.fromRGB(255, 220, 90) else Color3.fromRGB(110, 255, 140)
+	h.Enabled = false
+	h.Parent = effects
+	highlights[i] = h
+end
+
+-- Lights up the chosen ninja in gold and the ones it can merge with in green.
+local function showSelection()
+	local used = 0
+	local function light(root: BasePart)
+		local view = views[root]
+		if view and used < #highlights then
+			used += 1
+			highlights[used].Adornee = view.drawn.model
+			highlights[used].Enabled = true
+		end
+	end
+	local chosen = selected
+	if chosen then
+		light(chosen)
+		for root, view in views do
+			if root ~= chosen and view.level == chosen:GetAttribute("Level") and root:GetAttribute("Owner") == lane and root:GetAttribute("InCity") then
+				light(root)
+			end
+		end
+	end
+	for i = used + 1, #highlights do
+		highlights[i].Enabled = false
+		highlights[i].Adornee = nil
+	end
+end
+
+local picking = RaycastParams.new()
+picking.FilterType = Enum.RaycastFilterType.Include
+picking.FilterDescendantsInstances = { ninjas }
+
+local function ninjaAt(x: number, y: number): BasePart?
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local ray = camera:ScreenPointToRay(x, y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 600, picking)
+	local root = hit and hit.Instance
+	if root and root:GetAttribute("Owner") == lane and root:GetAttribute("InCity") then
+		return root
+	end
+	return nil
+end
+
+local function tryMerge(from: BasePart, into: BasePart): boolean
+	if from == into or from:GetAttribute("Level") ~= into:GetAttribute("Level") then
+		return false
+	end
+	action:FireServer("merge", tonumber(from.Name), tonumber(into.Name))
+	selected = nil
+	showSelection()
+	return true
+end
+
+local function isPress(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Tap one ninja then another, or drag one onto the other.
+UserInputService.InputBegan:Connect(function(input, used)
+	if used or not isPress(input) then
+		return
+	end
+	local root = ninjaAt(input.Position.X, input.Position.Y)
+	if root and selected and selected.Parent and tryMerge(selected, root) then
+		return
+	end
+	selected = if root == selected then nil else root
+	showSelection()
+end)
+UserInputService.InputEnded:Connect(function(input)
+	local chosen = selected
+	if not isPress(input) or not chosen then
+		return
+	end
+	local root = ninjaAt(input.Position.X, input.Position.Y)
+	if root and chosen.Parent then
+		tryMerge(chosen, root)
+	end
+end)
+
+ninjas.ChildRemoved:Connect(function(child)
+	local root = child :: BasePart
+	local view = views[root]
+	if not view then
+		return
+	end
+	if not root:GetAttribute("InCity") then
+		burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(210, 210, 220), 6)
+	end
+	view.drawn.model:Destroy()
+	views[root] = nil
+	if selected == root then
+		selected = nil
+	end
+	showSelection()
+end)
+
+---------------------------------------------------------------- every frame
+
+local crown = map:WaitForChild("main"):WaitForChild("Crown") :: Model
+local clock = 0
+RunService.RenderStepped:Connect(function(dt)
+	clock += dt
+	crown:PivotTo(crown:GetPivot() * CFrame.Angles(0, dt * 0.6, 0))
+
+	local camera = workspace.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else Vector3.zero
+	local parts: { BasePart } = {}
+	local frames: { CFrame } = {}
+	for root, view in views do
+		local level = root:GetAttribute("Level") :: number
+		if level ~= view.level then
+			view.level = level
+			view.drawn.model:Destroy()
+			view.drawn = draw(root)
+			view.state = ""
+			burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(255, 220, 90), 11)
+			showSelection()
+		end
+
+		-- The server moves ninjas ten times a second; glide between those positions.
+		local goal = root.Position - Vector3.new(0, 3, 0)
+		local gap = goal - view.position
+		if gap.Magnitude > 20 then
+			view.position = goal
+		else
+			view.position += gap * math.min(1, dt * 9)
+		end
+		if gap.Magnitude > 0.4 then
+			view.facing = view.facing:Lerp(CFrame.lookAt(Vector3.zero, Vector3.new(gap.X, 0, gap.Z)).Rotation, math.min(1, dt * 10))
+		end
+		table.insert(parts, view.drawn.root)
+		table.insert(frames, CFrame.new(view.position) * view.facing)
+
+		local state = if root:GetAttribute("Fighting") then "fight" elseif gap.Magnitude > 0.4 then "walk" else "idle"
+		if (eye - view.position).Magnitude < 220 and (state ~= "idle" or view.state ~= "idle") then
+			view.drawn.pose(state, clock + level)
+			view.state = state
+		end
+		local health = (root:GetAttribute("Health") or 1) :: number
+		view.drawn.bar.Visible = health < 1
+		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
+	end
+	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
+end)
+
+---------------------------------------------------------------- screen
+
+local hud = Hud.build(lane, UserInputService.TouchEnabled and not UserInputService.MouseEnabled, function(...)
+	action:FireServer(...)
+end)
+hud.gui.Parent = player:WaitForChild("PlayerGui")
+notice.OnClientEvent:Connect(hud.notice)
+
+while true do
+	local camera = workspace.CurrentCamera
+	if camera then
+		hud.resize(camera.ViewportSize)
+	end
+	hud.setMoney({
+		coins = player:GetAttribute("Coins") or 0,
+		income = player:GetAttribute("Income") or 0,
+		multiplier = player:GetAttribute("Multiplier") or 1,
+		speed = player:GetAttribute("Speed") or 0,
+		startLevel = player:GetAttribute("StartLevel") or 0,
+	})
+	local owners, levels = {}, {}
+	for _, model in map:GetChildren() do
+		local owner = model:GetAttribute("Owner")
+		if owner then
+			owners[model.Name] = owner
+			levels[model.Name] = model:GetAttribute("Level")
+		end
+	end
+	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
+	task.wait(0.2)
+end

@@ -1,0 +1,311 @@
+--!strict
+-- Everything on the screen: money, upgrades, the merge button and the war map.
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+
+local Hud = {}
+
+local INK = Color3.fromRGB(30, 26, 38)
+local PANEL = Color3.fromRGB(46, 40, 58)
+local WHITE = Color3.new(1, 1, 1)
+local SOFT = Color3.fromRGB(200, 192, 214)
+local GOLD = Color3.fromRGB(255, 208, 80)
+local GREEN = Color3.fromRGB(70, 190, 100)
+local RED = Color3.fromRGB(205, 66, 62)
+local OFF = Color3.fromRGB(88, 80, 102)
+
+local AMOUNTS = { { "three", "Best 3" }, { "half", "Half" }, { "all", "All" }, { "field", "Field" } }
+
+local function make(class: string, parent: Instance?, props: { [string]: any }): any
+	local thing = Instance.new(class) :: any
+	for key, value in props do
+		thing[key] = value
+	end
+	thing.Parent = parent
+	return thing
+end
+
+local function round(thing: Instance, radius: number)
+	make("UICorner", thing, { CornerRadius = if radius < 0 then UDim.new(0.5, 0) else UDim.new(0, radius) })
+end
+
+local function text(parent: Instance, name: string, position: UDim2, size: UDim2, fontSize: number, color: Color3, bold: boolean?): TextLabel
+	return make("TextLabel", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		Position = position,
+		Size = size,
+		Font = if bold then Enum.Font.GothamBlack else Enum.Font.GothamBold,
+		TextSize = fontSize,
+		TextColor3 = color,
+		TextWrapped = true,
+		Text = "",
+	})
+end
+
+local function button(parent: Instance, name: string, position: UDim2, size: UDim2, color: Color3, label: string, fontSize: number): TextButton
+	local b = make("TextButton", parent, {
+		Name = name,
+		Position = position,
+		Size = size,
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBlack,
+		TextSize = fontSize,
+		TextColor3 = WHITE,
+		Text = label,
+	})
+	round(b, 10)
+	return b
+end
+
+-- onAction(name, ...) is called whenever the player presses something.
+function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
+	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
+	local scales: { UIScale } = {}
+	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
+		local frame = make("Frame", gui, {
+			Name = name,
+			AnchorPoint = anchor,
+			Position = position,
+			Size = UDim2.fromOffset(width, height),
+			BackgroundColor3 = PANEL,
+			BackgroundTransparency = 0.08,
+			BorderSizePixel = 0,
+		})
+		round(frame, 14)
+		make("UIStroke", frame, { Color = INK, Thickness = 3 })
+		table.insert(scales, make("UIScale", frame, {}))
+		return frame
+	end
+
+	-- Money and the current goal
+	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 92)
+	local coins = text(top, "Coins", UDim2.fromOffset(0, 6), UDim2.new(0.5, 0, 0, 38), 30, GOLD, true)
+	local income = text(top, "Income", UDim2.new(0.5, 0, 0, 6), UDim2.new(0.5, 0, 0, 38), 19, WHITE)
+	local goal = text(top, "Goal", UDim2.fromOffset(10, 46), UDim2.new(1, -20, 0, 40), 16, SOFT)
+
+	-- Upgrades
+	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
+	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
+	local buys: { [string]: TextButton } = {}
+	local details: { [string]: TextLabel } = {}
+	for i, key in { "speed", "level" } do
+		local y = 40 + (i - 1) * 76
+		local b = button(shop, key, UDim2.fromOffset(10, y), UDim2.new(1, -20, 0, 68), GREEN, "", 18)
+		local title = text(b, "Name", UDim2.fromOffset(0, 5), UDim2.new(1, 0, 0, 20), 17, WHITE, true)
+		title.Text = Config.Upgrades[key].name
+		details[key] = text(b, "Detail", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 18), 14, WHITE)
+		buys[key] = b
+		text(b, "Cost", UDim2.fromOffset(0, 43), UDim2.new(1, 0, 0, 20), 17, GOLD, true)
+		b.Activated:Connect(function()
+			onAction("buy", key)
+		end)
+	end
+
+	-- Merge
+	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
+	local merge = button(mergeHolder, "MergeAll", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(150, 84, 220), "MERGE ALL", 24)
+	merge.Activated:Connect(function()
+		onAction("mergeAll")
+	end)
+
+	-- War map, turned so your own city is always at the bottom
+	local war = panel("WarMap", Vector2.new(1, 1), UDim2.new(1, -10, 1, -12), 312, 436)
+	text(war, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 22), 19, WHITE, true).Text = "War Map"
+	text(war, "Hint", UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 18), 13, SOFT).Text = "Tap a base to send ninjas there"
+	local map = make("Frame", war, {
+		Name = "Map",
+		Position = UDim2.fromOffset(16, 52),
+		Size = UDim2.fromOffset(280, 280),
+		BackgroundColor3 = Color3.fromRGB(84, 124, 72),
+		BorderSizePixel = 0,
+	})
+	round(map, -1)
+	local function spot(onLane: number, out: number): (number, number)
+		local angle = Config.angle(onLane) - Config.angle(lane) + math.pi / 2
+		local reach = out / Config.CITY_DISTANCE * 120
+		return 140 + math.cos(angle) * reach, 140 + math.sin(angle) * reach
+	end
+	for i = 1, Config.MAX_PLAYERS do
+		local x, y = spot(i, Config.CITY_DISTANCE / 2)
+		make("Frame", map, {
+			Name = "Road",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(120, 5),
+			Rotation = math.deg(Config.angle(i) - Config.angle(lane)) + 90,
+			BackgroundColor3 = Color3.fromRGB(206, 188, 150),
+			BorderSizePixel = 0,
+		})
+	end
+	local dots: { [string]: TextButton } = {}
+	local amount = "half"
+	local function dot(id: string, x: number, y: number, size: number, fontSize: number)
+		local b = button(map, id, UDim2.fromOffset(x, y), UDim2.fromOffset(size, size), Config.NEUTRAL_COLOR, "", fontSize)
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.ZIndex = 2
+		local corner = b:FindFirstChildOfClass("UICorner") :: UICorner
+		corner.CornerRadius = UDim.new(0.5, 0)
+		make("UIStroke", b, { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+		dots[id] = b
+		return b
+	end
+	for i = 1, Config.MAX_PLAYERS do
+		for kind, out in { outer = Config.OUTER_DISTANCE, inner = Config.INNER_DISTANCE } :: { [string]: number } do
+			local x, y = spot(i, out)
+			dot(kind .. i, x, y, 27, 13)
+		end
+		local x, y = spot(i, Config.CITY_DISTANCE)
+		local city = dot("city" .. i, x, y, 26, 14)
+		city.BackgroundColor3 = Config.CityColors[i]
+		local corner = city:FindFirstChildOfClass("UICorner") :: UICorner
+		corner.CornerRadius = UDim.new(0, 5)
+		if i == lane then
+			city.Text = "You"
+			city.TextSize = 12
+			city.Size = UDim2.fromOffset(34, 26)
+		end
+		city.Active = false
+		city.AutoButtonColor = false
+	end
+	dot("main", 140, 140, 46, 18)
+	for id, b in dots do
+		if string.sub(id, 1, 4) ~= "city" then
+			b.Activated:Connect(function()
+				onAction("send", id, amount)
+			end)
+		end
+	end
+
+	local amountButtons: { [string]: TextButton } = {}
+	local function pick(key: string)
+		amount = key
+		for other, b in amountButtons do
+			b.BackgroundColor3 = if other == key then GREEN else OFF
+		end
+	end
+	for i, option in ipairs(AMOUNTS) do
+		local key = option[1]
+		local b = button(war, key, UDim2.fromOffset(12 + (i - 1) * 73, 342), UDim2.fromOffset(69, 36), OFF, option[2], 15)
+		amountButtons[key] = b
+		b.Activated:Connect(function()
+			pick(key)
+		end)
+	end
+	pick("half")
+	local recall = button(war, "Recall", UDim2.fromOffset(12, 386), UDim2.new(1, -24, 0, 40), RED, "Call everyone home", 17)
+	recall.Activated:Connect(function()
+		onAction("recall")
+	end)
+
+	-- On phones the two big panels start closed and open from buttons on the left.
+	if touch then
+		shop.Visible = false
+		war.Visible = false
+		war.AnchorPoint = Vector2.new(1, 0.5)
+		war.Position = UDim2.new(1, -10, 0.5, 0)
+		shop.Position = UDim2.new(0, 150, 0.5, 0)
+		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.4, 0), 124, 120)
+		local openShop = button(menu, "OpenUpgrades", UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 48), GREEN, "Upgrades", 18)
+		openShop.Activated:Connect(function()
+			shop.Visible = not shop.Visible
+		end)
+		local openMap = button(menu, "OpenMap", UDim2.fromOffset(8, 64), UDim2.new(1, -16, 0, 48), RED, "War Map", 18)
+		openMap.Activated:Connect(function()
+			war.Visible = not war.Visible
+		end)
+	end
+
+	local toast = make("TextLabel", gui, {
+		Name = "Toast",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 108),
+		Size = UDim2.fromOffset(460, 40),
+		BackgroundColor3 = INK,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextWrapped = true,
+		TextColor3 = WHITE,
+		Visible = false,
+		Text = "",
+	})
+	round(toast, 10)
+	table.insert(scales, make("UIScale", toast, {}))
+
+	local hud = { gui = gui }
+
+	function hud.resize(viewport: Vector2)
+		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
+		for _, item in scales do
+			item.Scale = scale
+		end
+		toast.Position = UDim2.new(0.5, 0, 0, 16 + 92 * scale)
+	end
+
+	local toastCount = 0
+	function hud.notice(message: string, color: Color3)
+		toastCount += 1
+		local mine = toastCount
+		toast.Text = message
+		toast.TextColor3 = color
+		toast.Visible = true
+		task.delay(3.5, function()
+			if toastCount == mine then
+				toast.Visible = false
+			end
+		end)
+	end
+
+	-- state: coins, income, multiplier, speed, startLevel
+	function hud.setMoney(state: any)
+		coins.Text = Config.short(state.coins) .. " coins"
+		income.Text = string.format("+%s/s  (x%.1f)", Config.short(state.income), state.multiplier)
+		local now: { [string]: number } = { speed = state.speed, level = state.startLevel }
+		for key, b in buys do
+			local owned = now[key]
+			local cost = Config.upgradeCost(key, owned)
+			local costLabel = b:FindFirstChild("Cost") :: TextLabel
+			costLabel.Text = if cost then Config.short(cost) .. " coins" else "MAX"
+			b.BackgroundColor3 = if cost and state.coins >= cost then GREEN else OFF
+			if key == "speed" then
+				local current = string.format("%.1fs", Config.spawnTime(owned))
+				details[key].Text = if cost then string.format("%s > %.1fs per ninja", current, Config.spawnTime(owned + 1)) else current .. " per ninja"
+			else
+				local current = "Lv " .. owned + 1
+				details[key].Text = if cost then current .. " > Lv " .. owned + 2 else current
+			end
+		end
+	end
+
+	-- owners and levels: base id -> value
+	function hud.setBases(owners: { [string]: number }, levels: { [string]: number }, shield: number)
+		for id, owner in owners do
+			local b = dots[id]
+			if b then
+				b.BackgroundColor3 = Config.CityColors[owner] or Config.NEUTRAL_COLOR
+				b.Text = if id == "main" then "KING" else tostring(levels[id])
+				if id == "main" then
+					b.TextSize = 13
+				end
+			end
+		end
+		if owners["outer" .. lane] ~= lane then
+			goal.Text = "Merge matching ninjas, then send them to the base nearest your city on the War Map."
+		elseif owners["inner" .. lane] ~= lane then
+			goal.Text = "Next: take your Inner Base. Every base you own adds x0.5 money."
+		elseif owners.main ~= lane then
+			goal.Text = "Take the Main City and become King for x2 more money!"
+		else
+			goal.Text = "You are King! Defend the Main City and raid the other roads."
+		end
+		if shield > 0 then
+			goal.Text ..= " (Shield " .. shield .. "s)"
+		end
+	end
+
+	return hud
+end
+
+return Hud
