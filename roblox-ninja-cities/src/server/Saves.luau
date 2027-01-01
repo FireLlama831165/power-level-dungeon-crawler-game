@@ -26,16 +26,49 @@ function Saves.load(userId: number): (boolean, any?)
 	return false, nil
 end
 
-function Saves.save(userId: number, data: any)
+-- Saves of one player are written strictly in turn, so an older one can never land on top of a newer one.
+local lines: { [number]: { last: number, turn: number } } = {}
+local writing = 0
+
+-- `getData` is called when it is this save's turn; if it returns nil there is nothing to save any more.
+-- Returns whether the save was written.
+function Saves.save(userId: number, getData: () -> any?): boolean
+	local line = lines[userId] or { last = 0, turn = 1 }
+	lines[userId] = line
+	line.last += 1
+	local ticket = line.last
+	writing += 1
+	while line.turn ~= ticket do
+		task.wait()
+	end
+	local done = false
 	for attempt = 1, 3 do
+		local data = getData()
+		if data == nil then
+			break
+		end
 		local ok, problem = pcall(function()
 			store:SetAsync("player_" .. userId, data)
 		end)
 		if ok then
-			return
+			done = true
+			break
 		end
 		warn("Could not save player " .. userId .. ": " .. tostring(problem))
 		task.wait(attempt)
+	end
+	line.turn += 1
+	writing -= 1
+	if line.turn > line.last then
+		lines[userId] = nil
+	end
+	return done
+end
+
+-- Waits until every save has been written.
+function Saves.finish()
+	while writing > 0 do
+		task.wait()
 	end
 end
 

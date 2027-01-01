@@ -112,10 +112,19 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		onAction("home")
 	end)
 
+	-- The windows that open in the middle of the screen, one at a time
+	local windows: { Frame } = {}
+	local function openOnly(window: Frame, open: boolean)
+		for _, other in windows do
+			other.Visible = open and other == window
+		end
+	end
+
 	-- The leaderboards, opened from a button just right of the money
 	local ranksHolder = panel("Ranks", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 8), 116, 62)
 	local openRanks = button(ranksHolder, "OpenRanks", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(214, 150, 40), "RANKS", 21)
 	local board = panel("Leaderboard", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	table.insert(windows, board)
 	board.Visible = false
 	board.ZIndex = 6
 	text(board, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Most Powerful Ninjas"
@@ -263,6 +272,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local active = text(stall, "Boosts", UDim2.fromOffset(6, 76), UDim2.new(1, -12, 0, 36), 13, WHITE)
 
 	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), 500, 372)
+	table.insert(windows, market)
 	market.Visible = false
 	market.ZIndex = 5
 	text(market, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 26), 22, VIOLET, true).Text = "Black Market"
@@ -285,9 +295,81 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		goods[key] = b
 	end
 
+	-- The Robux store, opened from a button under Ranks. It stays hidden while nothing is on sale.
+	local storeHolder = panel("StoreButton", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 76), 116, 50)
+	local openStore = button(storeHolder, "OpenStore", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(40, 170, 110), "STORE", 20)
+	storeHolder.Visible = false
+	local store = panel("Store", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 440)
+	table.insert(windows, store)
+	store.Visible = false
+	store.ZIndex = 6
+	text(store, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Robux Store"
+	local closeStore = button(store, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeStore.Activated:Connect(function()
+		store.Visible = false
+	end)
+	text(store, "KeepTitle", UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Yours for good"
+	text(store, "PackTitle", UDim2.fromOffset(0, 238), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Buy as often as you like"
+	local wares: { [string]: TextButton } = {}
+	for key, item in Config.Store do
+		local isPass = item.type == "pass"
+		local b = button(
+			store,
+			key,
+			if isPass then UDim2.fromOffset(14 + (item.order - 1) * 160, 72) else UDim2.fromOffset(14 + (item.order - 4) * 119, 264),
+			UDim2.fromOffset(if isPass then 152 else 113, if isPass then 156 else 158),
+			OFF,
+			"",
+			16
+		)
+		text(b, "Name", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 24), if isPass then 17 else 16, WHITE, true).Text = item.name
+		text(b, "Detail", UDim2.fromOffset(6, 36), UDim2.new(1, -12, 0, 78), 14, WHITE)
+		text(b, "Cost", UDim2.new(0, 2, 1, -36), UDim2.new(1, -4, 0, 26), 16, GOLD, true)
+		b.Activated:Connect(function()
+			onAction("store", key)
+		end)
+		wares[key] = b
+	end
+	openStore.Activated:Connect(function()
+		openOnly(store, not store.Visible)
+	end)
+	-- state: testing, prices (from Roblox, by item), owned (by item), best (their level), mergerOff
+	local setStore = function(state: any)
+		local anything = false
+		for key, b in wares do
+			local item = Config.Store[key]
+			local owned = state.owned[key]
+			local detail = b:FindFirstChild("Detail") :: TextLabel
+			local cost = b:FindFirstChild("Cost") :: TextLabel
+			b.Visible = item.storeId > 0 or state.testing
+			anything = anything or b.Visible
+			if key == "riches" then
+				detail.Text = "x" .. Config.PASS_MONEY .. " coins from everything, always"
+			elseif key == "swift" then
+				detail.Text = "Ninjas appear x" .. Config.PASS_SPAWN .. " as fast, always"
+			elseif key == "merger" then
+				detail.Text = "Merges matching ninjas for you every " .. Config.PASS_MERGE_EVERY .. " seconds"
+			elseif item.seconds then
+				detail.Text = Config.short(Config.packCoins(state.best, item.seconds)) .. " coins at level " .. state.best .. ". More as you level up"
+			else
+				detail.Text = item.tokens .. " Shadow Tokens for the Black Market"
+			end
+			if owned then
+				cost.Text = if key ~= "merger" then "Owned" elseif state.mergerOff then "Off. Tap: on" else "On. Tap: off"
+			elseif item.storeId <= 0 then
+				cost.Text = "No ID yet"
+			else
+				cost.Text = if state.prices[key] then state.prices[key] .. " Robux" else "..."
+			end
+			b.BackgroundColor3 = if owned then STALL elseif item.storeId > 0 then GREEN else OFF
+		end
+		storeHolder.Visible = anything
+	end
+
 	-- Defenses for the bases you own
 	local openForts = button(shop, "OpenDefenses", UDim2.fromOffset(10, 196), UDim2.new(1, -20, 0, 46), Color3.fromRGB(64, 132, 220), "Base Defenses", 18)
 	local forts = panel("Defenses", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	table.insert(windows, forts)
 	forts.Visible = false
 	forts.ZIndex = 6
 	text(forts, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Base Defenses"
@@ -393,9 +475,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		turnFort(1)
 	end)
 	openForts.Activated:Connect(function()
-		forts.Visible = not forts.Visible
-		board.Visible = false
-		market.Visible = false
+		openOnly(forts, not forts.Visible)
 		drawForts()
 	end)
 	-- state: bases you own (id, level, built: steps of each defense), coins, best
@@ -407,9 +487,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	openRanks.Activated:Connect(function()
-		forts.Visible = false
-		board.Visible = not board.Visible
-		market.Visible = false
+		openOnly(board, not board.Visible)
 		drawBoard()
 	end)
 
@@ -571,7 +649,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses }
+	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -581,6 +659,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
 		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
+		storeHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8 + 68 * scale)
 	end
 
 	function hud.setHome(wait: number)
@@ -628,9 +707,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	function hud.openMarket()
-		board.Visible = false
-		forts.Visible = false
-		market.Visible = true
+		openOnly(market, true)
 	end
 
 	-- state: open, near, seconds, tokens, best, startLevel, boosts, bought

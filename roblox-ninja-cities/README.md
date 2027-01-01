@@ -44,6 +44,20 @@ two bases on the way and hold the Main City in the middle.
   strongest ninja each has ever had, and updates every minute. It works once the game is published, like saving.
 - Leaving gives up your bases. Coins, tokens, upgrades, boosts and your 20 best ninjas are saved.
 
+## Robux store
+
+The **Store** button sells three passes that are kept for good (Double Coins, Swift Spawning, Auto Merge) and four
+packs that can be bought again (two sizes of coins, and 15 or 60 Shadow Tokens).
+Coin packs grow with the level of the buyer's best ninja. Nothing is random. To put them on sale:
+
+1. Publish the game, then open it on the [Creator Dashboard](https://create.roblox.com/dashboard/creations).
+2. Make each item there: the passes under **Passes**, the packs under **Developer Products**. You set the prices.
+3. Paste each ID into `Config.Store` in `src/shared/Config.luau` (in Studio: ReplicatedStorage > Shared > Config)
+   as `storeId`, then publish again.
+
+Items with no ID are hidden from players; in Studio they show as "No ID yet". Purchases made while testing in
+Studio are free. A purchase is confirmed to Roblox only after it is saved, and is never given twice.
+
 ## Sound
 
 Music and effects come from Roblox's free library and need no setup. They are listed in
@@ -63,6 +77,7 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/server/World.luau` | Builds the map |
 | `src/server/Flags.luau` | The eight city flags and emblems |
 | `src/server/Ranks.luau` | The leaderboard of all players |
+| `src/server/Store.luau` | Robux purchases |
 | `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
 | `src/client/` | Ninja models, merging controls and the screen |
 

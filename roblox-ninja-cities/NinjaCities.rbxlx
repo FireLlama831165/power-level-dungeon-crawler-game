@@ -141,6 +141,23 @@ Config.MONEY_BOOST = 2
 Config.SPAWN_BOOST = 2
 Config.WAR_BOOST = 1.5 -- damage
 
+-- The Robux store. Make each item on the Creator Dashboard (create.roblox.com), set its price there, and paste
+-- its ID here as storeId. An item whose ID is 0 is not on sale, and players don't see it.
+-- A "pass" is kept for good. A "product" can be bought again and again.
+Config.Store = {
+	riches = { order = 1, type = "pass", name = "Double Coins", storeId = 0 },
+	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 0 },
+	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 0 },
+	coins_small = { order = 4, type = "product", name = "Coin Pouch", storeId = 0, seconds = 900 }, -- see packCoins
+	coins_large = { order = 5, type = "product", name = "Coin Chest", storeId = 0, seconds = 7200 },
+	tokens_small = { order = 6, type = "product", name = "Token Pouch", storeId = 0, tokens = 15 },
+	tokens_large = { order = 7, type = "product", name = "Token Chest", storeId = 0, tokens = 60 },
+}
+Config.PACK_NINJAS = 4 -- coin packs are worth `seconds` of what this many of the buyer's best ninja would make
+Config.PASS_MONEY = 2
+Config.PASS_SPAWN = 1.5
+Config.PASS_MERGE_EVERY = 3 -- seconds
+
 -- Black market fighters. `below` is how many levels under the buyer's best ninja they arrive.
 -- They keep their powers when merged with an ordinary ninja.
 Config.Fighters = {
@@ -229,6 +246,11 @@ function Config.baseName(id: string): string
 		return "Bonus City"
 	end
 	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
+end
+
+-- Coins in a store pack for a player whose best ninja ever is this level. That level never falls, so neither does this.
+function Config.packCoins(level: number, seconds: number): number
+	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end
 
 -- The level Strengthen brings a base to.
@@ -601,6 +623,7 @@ local newSim = require(script.Parent.Sim) :: any
 local World = require(script.Parent.World) :: any
 local Saves = require(script.Parent.Saves) :: any
 local Ranks = require(script.Parent.Ranks) :: any
+local Store = require(script.Parent.Store) :: any
 
 local TICK = 0.1
 local AUTOSAVE = 120
@@ -894,6 +917,12 @@ local function showPlayers()
 					player:SetAttribute("Bought_" .. key, city.bought[key] == true)
 				end
 			end
+			for key, item in Config.Store do
+				if item.type == "pass" then
+					player:SetAttribute("Pass_" .. key, city.passes[key] == true)
+				end
+			end
+			player:SetAttribute("MergerOff", city.mergerOff)
 			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
@@ -946,6 +975,7 @@ local function onJoin(player: Player)
 	views.cities[lane].label.Text = Config.CityNames[lane] .. " City\n" .. player.DisplayName
 	player.RespawnLocation = views.cities[lane].spawn
 	player:SetAttribute("Lane", lane)
+	Store.join(player)
 	showPlayers()
 
 	player.CharacterAdded:Connect(function(character)
@@ -982,12 +1012,53 @@ local function onLeave(player: Player)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
 			task.spawn(Ranks.submit, player.UserId, data.record)
-			Saves.save(player.UserId, data)
+			Saves.save(player.UserId, function()
+				return data
+			end)
 		end
 	end
 	canSave[player] = nil
 	homeReady[player] = nil
 end
+
+-- Saves a player who is still here. Returns whether it worked.
+local function saveNow(lane: number, player: Player): boolean
+	return Saves.save(player.UserId, function()
+		return if seats[lane] == player and sim.cities[lane] then sim.save(lane) else nil
+	end)
+end
+
+local function laneOf(player: Player): number?
+	for lane, seated in seats do
+		if seated == player and sim.cities[lane] and player:GetAttribute("Lane") == lane then
+			return lane
+		end
+	end
+	return nil
+end
+
+Store.start({
+	sim = sim,
+	laneOf = laneOf,
+	find = function(userId: number): Player?
+		for _, player in seats do
+			if player.UserId == userId then
+				return player
+			end
+		end
+		return nil
+	end,
+	canSave = function(player: Player): boolean
+		return canSave[player] == true
+	end,
+	save = function(player: Player): boolean
+		local lane = laneOf(player)
+		return lane ~= nil and saveNow(lane, player)
+	end,
+	thank = function(player: Player, message: string)
+		notice:FireClient(player, message, GOOD, "upgrade")
+	end,
+})
 
 Players.PlayerAdded:Connect(onJoin)
 Players.PlayerRemoving:Connect(onLeave)
@@ -1001,7 +1072,7 @@ local function saveEveryone()
 		if canSave[player] and sim.cities[lane] then
 			waiting += 1
 			task.spawn(function()
-				Saves.save(player.UserId, sim.save(lane))
+				saveNow(lane, player)
 				waiting -= 1
 			end)
 			waiting += 1
@@ -1022,7 +1093,10 @@ task.spawn(function()
 		saveEveryone()
 	end
 end)
-game:BindToClose(saveEveryone)
+game:BindToClose(function()
+	saveEveryone()
+	Saves.finish() -- players who are leaving right now
+end)
 
 -- The leaderboard of all players: send in new records, then fetch the top again.
 task.spawn(function()
@@ -1099,6 +1173,12 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	defend = function(lane, id, key)
 		if type(id) == "string" and type(key) == "string" then
 			return sim.buyDefense(lane, id, key)
+		end
+		return nil, nil
+	end,
+	store = function(lane, key)
+		if type(key) == "string" and Config.Store[key] then
+			return Store.prompt(seats[lane], lane, key)
 		end
 		return nil, nil
 	end,
@@ -1268,16 +1348,49 @@ function Saves.load(userId: number): (boolean, any?)
 	return false, nil
 end
 
-function Saves.save(userId: number, data: any)
+-- Saves of one player are written strictly in turn, so an older one can never land on top of a newer one.
+local lines: { [number]: { last: number, turn: number } } = {}
+local writing = 0
+
+-- `getData` is called when it is this save's turn; if it returns nil there is nothing to save any more.
+-- Returns whether the save was written.
+function Saves.save(userId: number, getData: () -> any?): boolean
+	local line = lines[userId] or { last = 0, turn = 1 }
+	lines[userId] = line
+	line.last += 1
+	local ticket = line.last
+	writing += 1
+	while line.turn ~= ticket do
+		task.wait()
+	end
+	local done = false
 	for attempt = 1, 3 do
+		local data = getData()
+		if data == nil then
+			break
+		end
 		local ok, problem = pcall(function()
 			store:SetAsync("player_" .. userId, data)
 		end)
 		if ok then
-			return
+			done = true
+			break
 		end
 		warn("Could not save player " .. userId .. ": " .. tostring(problem))
 		task.wait(attempt)
+	end
+	line.turn += 1
+	writing -= 1
+	if line.turn > line.last then
+		lines[userId] = nil
+	end
+	return done
+end
+
+-- Waits until every save has been written.
+function Saves.finish()
+	while writing > 0 do
+		task.wait()
 	end
 end
 
@@ -1342,6 +1455,9 @@ export type City = {
 	tokens: number,
 	played: number, -- seconds towards the next token
 	boosts: { [string]: number }, -- seconds left
+	passes: { [string]: boolean }, -- owned from the Robux store
+	mergerOff: boolean, -- Auto Merge switched off by its owner
+	receipts: { string }, -- the latest Robux purchases handed over, so none is given twice
 	bought: { [string]: boolean }, -- fighters already bought at this market
 }
 
@@ -1730,6 +1846,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			tokens = data.tokens or 0,
 			played = data.played or 0,
 			boosts = data.boosts or {},
+			passes = {},
+			mergerOff = data.mergerOff == true,
+			receipts = data.receipts or {},
 			bought = {},
 		}
 		Sim.cities[lane] = city
@@ -1794,6 +1913,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			tokens = city.tokens,
 			played = math.floor(city.played),
 			boosts = table.clone(city.boosts),
+			mergerOff = city.mergerOff,
+			receipts = table.clone(city.receipts),
 			ninjas = ninjas,
 		}
 	end
@@ -1817,7 +1938,29 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		total *= (Sim.multiplier(lane))
+		if Sim.cities[lane].passes.riches then
+			total *= Config.PASS_MONEY
+		end
 		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
+	end
+
+	-- Hands over something bought with Robux. Returns what to tell the player, or nil if they already have it.
+	function Sim.grant(lane: number, key: string, receipt: string): string?
+		local city, item = Sim.cities[lane], Config.Store[key]
+		if table.find(city.receipts, receipt) then
+			return nil
+		end
+		table.insert(city.receipts, receipt)
+		if #city.receipts > 100 then
+			table.remove(city.receipts, 1)
+		end
+		if item.seconds then
+			local amount = Config.packCoins(city.best, item.seconds)
+			city.coins += amount
+			return "You got " .. Config.short(amount) .. " coins. Thank you!"
+		end
+		city.tokens += item.tokens
+		return "You got " .. item.tokens .. " Shadow Tokens. Thank you!"
 	end
 
 	-- The strength of a player's single strongest ninja, at home or in the field.
@@ -2384,9 +2527,18 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	local nextMerge = 0
 	function Sim.step(dt: number)
 		Sim.now += dt
 		stepEvent(dt)
+		if Sim.now >= nextMerge then
+			nextMerge = Sim.now + Config.PASS_MERGE_EVERY
+			for lane, city in Sim.cities do
+				if city.passes.merger and not city.mergerOff then
+					Sim.mergeAll(lane)
+				end
+			end
+		end
 
 		for lane, city in Sim.cities do
 			city.coins += Sim.income(lane) * dt
@@ -2400,7 +2552,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
-				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1)
+				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
 			end
 		end
 
@@ -2464,6 +2616,129 @@ end
         </Properties>
       </Item>
       <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">Store</string>
+          <string name="Source"><![CDATA[--!strict
+-- The Robux store. Roblox takes the payment; this hands over what was bought.
+-- A purchase is only confirmed to Roblox once it is safely in the player's save. Until then Roblox keeps asking,
+-- and each receipt's ID is saved with the player, so nobody can lose a purchase or be given it twice.
+local MarketplaceService = game:GetService("MarketplaceService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config) :: any
+
+local Store = {}
+
+type Hooks = {
+	sim: any,
+	laneOf: (Player) -> number?, -- their city, once they are loaded in
+	find: (number) -> Player?, -- by user ID
+	save: (Player) -> boolean, -- writes their save now, and says whether it worked
+	canSave: (Player) -> boolean,
+	thank: (Player, string) -> (),
+}
+local hooks: Hooks
+
+local products: { [number]: string } = {}
+local passes: { [number]: string } = {}
+for key, item in Config.Store do
+	if item.storeId > 0 then
+		(if item.type == "pass" then passes else products)[item.storeId] = key
+	end
+end
+
+local function onReceipt(receipt: { [string]: any }): Enum.ProductPurchaseDecision
+	local later = Enum.ProductPurchaseDecision.NotProcessedYet
+	local key = products[receipt.ProductId]
+	local player = hooks.find(receipt.PlayerId)
+	if not key or not player then
+		return later
+	end
+	-- An unfinished purchase can arrive as soon as they join, before their save has loaded.
+	local deadline = os.clock() + 30
+	while not hooks.laneOf(player) and player.Parent and os.clock() < deadline do
+		task.wait(0.2)
+	end
+	local lane = hooks.laneOf(player)
+	if not lane or not hooks.canSave(player) then
+		return later
+	end
+	local text = hooks.sim.grant(lane, key, tostring(receipt.PurchaseId))
+	if text then
+		hooks.thank(player, text)
+	end
+	return if hooks.save(player) then Enum.ProductPurchaseDecision.PurchaseGranted else later
+end
+
+local function givePass(player: Player, id: number)
+	local lane = hooks.laneOf(player)
+	local key = passes[id]
+	if lane and key then
+		hooks.sim.cities[lane].passes[key] = true
+	end
+end
+
+function Store.start(given: Hooks)
+	hooks = given
+	MarketplaceService.ProcessReceipt = onReceipt
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, id: number, bought: boolean)
+		if bought and passes[id] then
+			givePass(player, id)
+			hooks.thank(player, Config.Store[passes[id]].name .. " is yours for good. Thank you!")
+		end
+	end)
+end
+
+-- Gives a player who just joined the passes they own.
+function Store.join(player: Player)
+	for id in passes do
+		task.spawn(function()
+			for attempt = 1, 4 do
+				local ok, owns = pcall(function()
+					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
+				end)
+				if ok then
+					if owns then
+						givePass(player, id)
+					end
+					return
+				end
+				task.wait(attempt * 2)
+			end
+		end)
+	end
+end
+
+-- Opens Roblox's own purchase window.
+function Store.prompt(player: Player, lane: number, key: string): (boolean?, string?)
+	local item = Config.Store[key]
+	local city = hooks.sim.cities[lane]
+	if item.type == "pass" and city.passes[key] then
+		if key == "merger" then
+			city.mergerOff = not city.mergerOff
+			return true, if city.mergerOff then "Auto Merge is off." else "Auto Merge is on."
+		end
+		return nil, nil
+	end
+	if item.storeId <= 0 then
+		return false, item.name .. " isn't on sale yet."
+	end
+	if item.type == "pass" then
+		MarketplaceService:PromptGamePassPurchase(player, item.storeId)
+		return nil, nil
+	end
+	if not hooks.canSave(player) then
+		return false, "Saving is off right now, so this can't be bought. Please try again later."
+	end
+	MarketplaceService:PromptProductPurchase(player, item.storeId)
+	return nil, nil
+end
+
+return Store
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">World</string>
           <string name="Source"><![CDATA[--!strict
@@ -3767,21 +4042,21 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="12">
+  <Item class="StarterPlayer" referent="13">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">220</float>
       <float name="CharacterWalkSpeed">32</float>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="13">
+    <Item class="StarterPlayerScripts" referent="14">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="14">
+      <Item class="Folder" referent="15">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!strict
@@ -3929,7 +4204,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Detail</string>
             <string name="Source"><![CDATA[--!strict
@@ -4024,7 +4299,7 @@ return Detail
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
@@ -4141,10 +4416,19 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		onAction("home")
 	end)
 
+	-- The windows that open in the middle of the screen, one at a time
+	local windows: { Frame } = {}
+	local function openOnly(window: Frame, open: boolean)
+		for _, other in windows do
+			other.Visible = open and other == window
+		end
+	end
+
 	-- The leaderboards, opened from a button just right of the money
 	local ranksHolder = panel("Ranks", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 8), 116, 62)
 	local openRanks = button(ranksHolder, "OpenRanks", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(214, 150, 40), "RANKS", 21)
 	local board = panel("Leaderboard", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	table.insert(windows, board)
 	board.Visible = false
 	board.ZIndex = 6
 	text(board, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Most Powerful Ninjas"
@@ -4292,6 +4576,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local active = text(stall, "Boosts", UDim2.fromOffset(6, 76), UDim2.new(1, -12, 0, 36), 13, WHITE)
 
 	local market = panel("Market", Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), 500, 372)
+	table.insert(windows, market)
 	market.Visible = false
 	market.ZIndex = 5
 	text(market, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 26), 22, VIOLET, true).Text = "Black Market"
@@ -4314,9 +4599,81 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		goods[key] = b
 	end
 
+	-- The Robux store, opened from a button under Ranks. It stays hidden while nothing is on sale.
+	local storeHolder = panel("StoreButton", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 76), 116, 50)
+	local openStore = button(storeHolder, "OpenStore", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(40, 170, 110), "STORE", 20)
+	storeHolder.Visible = false
+	local store = panel("Store", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 440)
+	table.insert(windows, store)
+	store.Visible = false
+	store.ZIndex = 6
+	text(store, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Robux Store"
+	local closeStore = button(store, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeStore.Activated:Connect(function()
+		store.Visible = false
+	end)
+	text(store, "KeepTitle", UDim2.fromOffset(0, 46), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Yours for good"
+	text(store, "PackTitle", UDim2.fromOffset(0, 238), UDim2.new(1, 0, 0, 20), 15, SOFT).Text = "Buy as often as you like"
+	local wares: { [string]: TextButton } = {}
+	for key, item in Config.Store do
+		local isPass = item.type == "pass"
+		local b = button(
+			store,
+			key,
+			if isPass then UDim2.fromOffset(14 + (item.order - 1) * 160, 72) else UDim2.fromOffset(14 + (item.order - 4) * 119, 264),
+			UDim2.fromOffset(if isPass then 152 else 113, if isPass then 156 else 158),
+			OFF,
+			"",
+			16
+		)
+		text(b, "Name", UDim2.fromOffset(4, 8), UDim2.new(1, -8, 0, 24), if isPass then 17 else 16, WHITE, true).Text = item.name
+		text(b, "Detail", UDim2.fromOffset(6, 36), UDim2.new(1, -12, 0, 78), 14, WHITE)
+		text(b, "Cost", UDim2.new(0, 2, 1, -36), UDim2.new(1, -4, 0, 26), 16, GOLD, true)
+		b.Activated:Connect(function()
+			onAction("store", key)
+		end)
+		wares[key] = b
+	end
+	openStore.Activated:Connect(function()
+		openOnly(store, not store.Visible)
+	end)
+	-- state: testing, prices (from Roblox, by item), owned (by item), best (their level), mergerOff
+	local setStore = function(state: any)
+		local anything = false
+		for key, b in wares do
+			local item = Config.Store[key]
+			local owned = state.owned[key]
+			local detail = b:FindFirstChild("Detail") :: TextLabel
+			local cost = b:FindFirstChild("Cost") :: TextLabel
+			b.Visible = item.storeId > 0 or state.testing
+			anything = anything or b.Visible
+			if key == "riches" then
+				detail.Text = "x" .. Config.PASS_MONEY .. " coins from everything, always"
+			elseif key == "swift" then
+				detail.Text = "Ninjas appear x" .. Config.PASS_SPAWN .. " as fast, always"
+			elseif key == "merger" then
+				detail.Text = "Merges matching ninjas for you every " .. Config.PASS_MERGE_EVERY .. " seconds"
+			elseif item.seconds then
+				detail.Text = Config.short(Config.packCoins(state.best, item.seconds)) .. " coins at level " .. state.best .. ". More as you level up"
+			else
+				detail.Text = item.tokens .. " Shadow Tokens for the Black Market"
+			end
+			if owned then
+				cost.Text = if key ~= "merger" then "Owned" elseif state.mergerOff then "Off. Tap: on" else "On. Tap: off"
+			elseif item.storeId <= 0 then
+				cost.Text = "No ID yet"
+			else
+				cost.Text = if state.prices[key] then state.prices[key] .. " Robux" else "..."
+			end
+			b.BackgroundColor3 = if owned then STALL elseif item.storeId > 0 then GREEN else OFF
+		end
+		storeHolder.Visible = anything
+	end
+
 	-- Defenses for the bases you own
 	local openForts = button(shop, "OpenDefenses", UDim2.fromOffset(10, 196), UDim2.new(1, -20, 0, 46), Color3.fromRGB(64, 132, 220), "Base Defenses", 18)
 	local forts = panel("Defenses", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	table.insert(windows, forts)
 	forts.Visible = false
 	forts.ZIndex = 6
 	text(forts, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Base Defenses"
@@ -4422,9 +4779,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		turnFort(1)
 	end)
 	openForts.Activated:Connect(function()
-		forts.Visible = not forts.Visible
-		board.Visible = false
-		market.Visible = false
+		openOnly(forts, not forts.Visible)
 		drawForts()
 	end)
 	-- state: bases you own (id, level, built: steps of each defense), coins, best
@@ -4436,9 +4791,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	openRanks.Activated:Connect(function()
-		forts.Visible = false
-		board.Visible = not board.Visible
-		market.Visible = false
+		openOnly(board, not board.Visible)
 		drawBoard()
 	end)
 
@@ -4600,7 +4953,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses }
+	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -4610,6 +4963,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
 		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
 		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
+		storeHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8 + 68 * scale)
 	end
 
 	function hud.setHome(wait: number)
@@ -4657,9 +5011,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	function hud.openMarket()
-		board.Visible = false
-		forts.Visible = false
-		market.Visible = true
+		openOnly(market, true)
 	end
 
 	-- state: open, near, seconds, tokens, best, startLevel, boosts, bought
@@ -4749,12 +5101,13 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="18">
+        <Item class="LocalScript" referent="19">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
 -- Draws the ninjas smoothly, handles picking and merging them, and keeps the screen up to date.
 local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -5308,6 +5661,27 @@ local function serverRanks(): { any }
 	return list
 end
 
+-- Prices come from Roblox, so the store always shows what will really be charged.
+local prices: { [string]: number } = {}
+for key, item in Config.Store do
+	if item.storeId > 0 then
+		task.spawn(function()
+			local kind = if item.type == "pass" then Enum.InfoType.GamePass else Enum.InfoType.Product
+			for attempt = 1, 5 do
+				local ok, info: any = pcall(function()
+					return MarketplaceService:GetProductInfoAsync(item.storeId, kind)
+				end)
+				local price: number? = if ok then info.PriceInRobux else nil
+				if price then
+					prices[key] = price
+					return
+				end
+				task.wait(attempt * 3)
+			end
+		end)
+	end
+end
+
 local ranking = remotes:WaitForChild("Ranking") :: StringValue
 local globalRanks: { any }? = nil
 local globalText = ""
@@ -5377,13 +5751,24 @@ while true do
 		return a.id < b.id
 	end)
 	hud.setDefenses({ bases = mine, coins = player:GetAttribute("Coins") or 0, best = player:GetAttribute("Best") or 1 })
+	local owned = {}
+	for key in Config.Store do
+		owned[key] = player:GetAttribute("Pass_" .. key) or false
+	end
+	hud.setStore({
+		testing = RunService:IsStudio(),
+		prices = prices,
+		owned = owned,
+		best = player:GetAttribute("Best") or 1,
+		mergerOff = player:GetAttribute("MergerOff") or false,
+	})
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
 end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
@@ -6112,7 +6497,7 @@ return NinjaModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">Strikes</string>
             <string name="Source"><![CDATA[--!strict
@@ -6586,13 +6971,13 @@ return Strikes
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="21">
+  <Item class="Workspace" referent="22">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="22">
+    <Item class="Terrain" referent="23">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

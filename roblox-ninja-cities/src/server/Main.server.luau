@@ -11,6 +11,7 @@ local newSim = require(script.Parent.Sim) :: any
 local World = require(script.Parent.World) :: any
 local Saves = require(script.Parent.Saves) :: any
 local Ranks = require(script.Parent.Ranks) :: any
+local Store = require(script.Parent.Store) :: any
 
 local TICK = 0.1
 local AUTOSAVE = 120
@@ -304,6 +305,12 @@ local function showPlayers()
 					player:SetAttribute("Bought_" .. key, city.bought[key] == true)
 				end
 			end
+			for key, item in Config.Store do
+				if item.type == "pass" then
+					player:SetAttribute("Pass_" .. key, city.passes[key] == true)
+				end
+			end
+			player:SetAttribute("MergerOff", city.mergerOff)
 			player:SetAttribute("Shield", math.max(0, math.ceil(city.shieldUntil - sim.now)))
 			local stats = player:FindFirstChild("leaderstats") :: any
 			if stats then
@@ -356,6 +363,7 @@ local function onJoin(player: Player)
 	views.cities[lane].label.Text = Config.CityNames[lane] .. " City\n" .. player.DisplayName
 	player.RespawnLocation = views.cities[lane].spawn
 	player:SetAttribute("Lane", lane)
+	Store.join(player)
 	showPlayers()
 
 	player.CharacterAdded:Connect(function(character)
@@ -392,12 +400,53 @@ local function onLeave(player: Player)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
 			task.spawn(Ranks.submit, player.UserId, data.record)
-			Saves.save(player.UserId, data)
+			Saves.save(player.UserId, function()
+				return data
+			end)
 		end
 	end
 	canSave[player] = nil
 	homeReady[player] = nil
 end
+
+-- Saves a player who is still here. Returns whether it worked.
+local function saveNow(lane: number, player: Player): boolean
+	return Saves.save(player.UserId, function()
+		return if seats[lane] == player and sim.cities[lane] then sim.save(lane) else nil
+	end)
+end
+
+local function laneOf(player: Player): number?
+	for lane, seated in seats do
+		if seated == player and sim.cities[lane] and player:GetAttribute("Lane") == lane then
+			return lane
+		end
+	end
+	return nil
+end
+
+Store.start({
+	sim = sim,
+	laneOf = laneOf,
+	find = function(userId: number): Player?
+		for _, player in seats do
+			if player.UserId == userId then
+				return player
+			end
+		end
+		return nil
+	end,
+	canSave = function(player: Player): boolean
+		return canSave[player] == true
+	end,
+	save = function(player: Player): boolean
+		local lane = laneOf(player)
+		return lane ~= nil and saveNow(lane, player)
+	end,
+	thank = function(player: Player, message: string)
+		notice:FireClient(player, message, GOOD, "upgrade")
+	end,
+})
 
 Players.PlayerAdded:Connect(onJoin)
 Players.PlayerRemoving:Connect(onLeave)
@@ -411,7 +460,7 @@ local function saveEveryone()
 		if canSave[player] and sim.cities[lane] then
 			waiting += 1
 			task.spawn(function()
-				Saves.save(player.UserId, sim.save(lane))
+				saveNow(lane, player)
 				waiting -= 1
 			end)
 			waiting += 1
@@ -432,7 +481,10 @@ task.spawn(function()
 		saveEveryone()
 	end
 end)
-game:BindToClose(saveEveryone)
+game:BindToClose(function()
+	saveEveryone()
+	Saves.finish() -- players who are leaving right now
+end)
 
 -- The leaderboard of all players: send in new records, then fetch the top again.
 task.spawn(function()
@@ -509,6 +561,12 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	defend = function(lane, id, key)
 		if type(id) == "string" and type(key) == "string" then
 			return sim.buyDefense(lane, id, key)
+		end
+		return nil, nil
+	end,
+	store = function(lane, key)
+		if type(key) == "string" and Config.Store[key] then
+			return Store.prompt(seats[lane], lane, key)
 		end
 		return nil, nil
 	end,

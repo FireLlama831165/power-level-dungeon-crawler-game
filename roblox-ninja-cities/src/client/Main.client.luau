@@ -1,6 +1,7 @@
 --!strict
 -- Draws the ninjas smoothly, handles picking and merging them, and keeps the screen up to date.
 local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -554,6 +555,27 @@ local function serverRanks(): { any }
 	return list
 end
 
+-- Prices come from Roblox, so the store always shows what will really be charged.
+local prices: { [string]: number } = {}
+for key, item in Config.Store do
+	if item.storeId > 0 then
+		task.spawn(function()
+			local kind = if item.type == "pass" then Enum.InfoType.GamePass else Enum.InfoType.Product
+			for attempt = 1, 5 do
+				local ok, info: any = pcall(function()
+					return MarketplaceService:GetProductInfoAsync(item.storeId, kind)
+				end)
+				local price: number? = if ok then info.PriceInRobux else nil
+				if price then
+					prices[key] = price
+					return
+				end
+				task.wait(attempt * 3)
+			end
+		end)
+	end
+end
+
 local ranking = remotes:WaitForChild("Ranking") :: StringValue
 local globalRanks: { any }? = nil
 local globalText = ""
@@ -623,6 +645,17 @@ while true do
 		return a.id < b.id
 	end)
 	hud.setDefenses({ bases = mine, coins = player:GetAttribute("Coins") or 0, best = player:GetAttribute("Best") or 1 })
+	local owned = {}
+	for key in Config.Store do
+		owned[key] = player:GetAttribute("Pass_" .. key) or false
+	end
+	hud.setStore({
+		testing = RunService:IsStudio(),
+		prices = prices,
+		owned = owned,
+		best = player:GetAttribute("Best") or 1,
+		mergerOff = player:GetAttribute("MergerOff") or false,
+	})
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
 end

@@ -417,4 +417,54 @@ check("a plain base falls to a small raid", siege(3, false) ~= nil)
 check("a fortified base holds against it", siege(3, true) == nil)
 check("a dozen stronger ninjas can still take a fortified base", siege(12, true) ~= nil)
 
+-- The Robux store
+sim = fresh(1)
+give(sim, 1, 1, 5)
+local plain = sim.income(1)
+sim.cities[1].passes.riches = true
+check("the Double Coins pass doubles income", sim.income(1) == plain * 2)
+sim.cities[1].passes.riches = nil
+local purse = sim.cities[1].coins
+local seconds = Config.Store.coins_small.seconds
+local pouch = Config.packCoins(5, seconds)
+check("a coin pack pays by the player's level", sim.grant(1, "coins_small", "r1") ~= nil and sim.cities[1].coins == purse + pouch)
+check("the same receipt never pays twice", sim.grant(1, "coins_small", "r1") == nil and sim.cities[1].coins == purse + pouch)
+for id in sim.units do
+	sim.units[id] = nil
+end
+sim.cities[1].pads = {}
+sim.grant(1, "coins_small", "r2")
+check("losing ninjas doesn't shrink a pack", sim.cities[1].coins == purse + pouch * 2)
+local grows = true
+for level = 2, Config.MAX_LEVEL do
+	grows = grows and Config.packCoins(level, seconds) > Config.packCoins(level - 1, seconds) * 1.3
+end
+check("packs grow with every level", grows)
+local tokens = sim.cities[1].tokens
+sim.grant(1, "tokens_small", "r3")
+check("token packs", sim.cities[1].tokens == tokens + Config.Store.tokens_small.tokens)
+local paid = sim.save(1)
+sim.leave(1)
+sim.join(1, paid)
+check("receipts are kept with the save", sim.grant(1, "tokens_small", "r3") == nil and sim.grant(1, "coins_small", "r1") == nil)
+for i = 1, 150 do
+	sim.grant(1, "tokens_small", "many" .. i)
+end
+check("only recent receipts are kept", #sim.cities[1].receipts == 100)
+sim = fresh(1, 2)
+give(sim, 1, 4, 1)
+give(sim, 2, 4, 1)
+sim.cities[1].passes.merger = true
+run(sim, 4)
+check("Auto Merge merges for its owner only", padCount(sim, 1) == 1 and padCount(sim, 2) == 4)
+sim.cities[1].mergerOff = true
+give(sim, 1, 2, 1)
+run(sim, 4)
+check("Auto Merge can be switched off", padCount(sim, 1) == 3)
+sim = fresh(1, 2)
+sim.cities[1].passes.swift = true
+sim.cities[1].spawnAt, sim.cities[2].spawnAt = 0, 0
+run(sim, 31)
+check("Swift Spawning is faster", padCount(sim, 1) > padCount(sim, 2) * 1.3)
+
 print(passed .. " checks passed")

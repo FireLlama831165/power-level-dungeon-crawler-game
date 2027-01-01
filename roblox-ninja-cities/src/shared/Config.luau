@@ -121,6 +121,23 @@ Config.MONEY_BOOST = 2
 Config.SPAWN_BOOST = 2
 Config.WAR_BOOST = 1.5 -- damage
 
+-- The Robux store. Make each item on the Creator Dashboard (create.roblox.com), set its price there, and paste
+-- its ID here as storeId. An item whose ID is 0 is not on sale, and players don't see it.
+-- A "pass" is kept for good. A "product" can be bought again and again.
+Config.Store = {
+	riches = { order = 1, type = "pass", name = "Double Coins", storeId = 0 },
+	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 0 },
+	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 0 },
+	coins_small = { order = 4, type = "product", name = "Coin Pouch", storeId = 0, seconds = 900 }, -- see packCoins
+	coins_large = { order = 5, type = "product", name = "Coin Chest", storeId = 0, seconds = 7200 },
+	tokens_small = { order = 6, type = "product", name = "Token Pouch", storeId = 0, tokens = 15 },
+	tokens_large = { order = 7, type = "product", name = "Token Chest", storeId = 0, tokens = 60 },
+}
+Config.PACK_NINJAS = 4 -- coin packs are worth `seconds` of what this many of the buyer's best ninja would make
+Config.PASS_MONEY = 2
+Config.PASS_SPAWN = 1.5
+Config.PASS_MERGE_EVERY = 3 -- seconds
+
 -- Black market fighters. `below` is how many levels under the buyer's best ninja they arrive.
 -- They keep their powers when merged with an ordinary ninja.
 Config.Fighters = {
@@ -209,6 +226,11 @@ function Config.baseName(id: string): string
 		return "Bonus City"
 	end
 	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
+end
+
+-- Coins in a store pack for a player whose best ninja ever is this level. That level never falls, so neither does this.
+function Config.packCoins(level: number, seconds: number): number
+	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end
 
 -- The level Strengthen brings a base to.

@@ -52,6 +52,9 @@ export type City = {
 	tokens: number,
 	played: number, -- seconds towards the next token
 	boosts: { [string]: number }, -- seconds left
+	passes: { [string]: boolean }, -- owned from the Robux store
+	mergerOff: boolean, -- Auto Merge switched off by its owner
+	receipts: { string }, -- the latest Robux purchases handed over, so none is given twice
 	bought: { [string]: boolean }, -- fighters already bought at this market
 }
 
@@ -440,6 +443,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			tokens = data.tokens or 0,
 			played = data.played or 0,
 			boosts = data.boosts or {},
+			passes = {},
+			mergerOff = data.mergerOff == true,
+			receipts = data.receipts or {},
 			bought = {},
 		}
 		Sim.cities[lane] = city
@@ -504,6 +510,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			tokens = city.tokens,
 			played = math.floor(city.played),
 			boosts = table.clone(city.boosts),
+			mergerOff = city.mergerOff,
+			receipts = table.clone(city.receipts),
 			ninjas = ninjas,
 		}
 	end
@@ -527,7 +535,29 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		total *= (Sim.multiplier(lane))
+		if Sim.cities[lane].passes.riches then
+			total *= Config.PASS_MONEY
+		end
 		return if boosted(lane, "money") then total * Config.MONEY_BOOST else total
+	end
+
+	-- Hands over something bought with Robux. Returns what to tell the player, or nil if they already have it.
+	function Sim.grant(lane: number, key: string, receipt: string): string?
+		local city, item = Sim.cities[lane], Config.Store[key]
+		if table.find(city.receipts, receipt) then
+			return nil
+		end
+		table.insert(city.receipts, receipt)
+		if #city.receipts > 100 then
+			table.remove(city.receipts, 1)
+		end
+		if item.seconds then
+			local amount = Config.packCoins(city.best, item.seconds)
+			city.coins += amount
+			return "You got " .. Config.short(amount) .. " coins. Thank you!"
+		end
+		city.tokens += item.tokens
+		return "You got " .. item.tokens .. " Shadow Tokens. Thank you!"
 	end
 
 	-- The strength of a player's single strongest ninja, at home or in the field.
@@ -1094,9 +1124,18 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	local nextMerge = 0
 	function Sim.step(dt: number)
 		Sim.now += dt
 		stepEvent(dt)
+		if Sim.now >= nextMerge then
+			nextMerge = Sim.now + Config.PASS_MERGE_EVERY
+			for lane, city in Sim.cities do
+				if city.passes.merger and not city.mergerOff then
+					Sim.mergeAll(lane)
+				end
+			end
+		end
 
 		for lane, city in Sim.cities do
 			city.coins += Sim.income(lane) * dt
@@ -1110,7 +1149,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
-				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1)
+				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
 			end
 		end
 
