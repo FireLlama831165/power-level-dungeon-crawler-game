@@ -25,6 +25,9 @@ math.randomseed(seed)
 local deaths = 0
 local thrones, captures, first = 0, 0, {}
 sim = newSim(Config, {
+	bonusEnd = function(base, winner, seconds, amount, level)
+		print(string.format("  bonus %-6s winner %d held %3ds  prize %s %s (income %s/s)", base.prize, winner, seconds, Config.short(amount), if level > 0 then "x Lv " .. level else "coins", if winner > 0 then Config.short(sim.income(winner)) else "-"))
+	end,
 	died = function() deaths += 1 end,
 	owner = function(base, _)
 		if base.owner > 0 then
@@ -51,6 +54,11 @@ for second = 1, 45 * 60 do
 			if sim.bases["outer" .. lane].owner ~= lane then goal = "outer" .. lane
 			elseif sim.bases["inner" .. lane].owner ~= lane then goal = "inner" .. lane
 			elseif sim.bases.main.owner == lane then goal = "inner" .. math.random(8) end
+			if sim.eventEnds > 0 then
+				for id, base in sim.bases do
+					if base.kind == "bonus" and math.random() < 0.4 then goal = id end
+				end
+			end
 			sim.send(lane, goal, "half")
 		end
 		assert(city.coins == city.coins and city.coins >= 0, "bad coins")

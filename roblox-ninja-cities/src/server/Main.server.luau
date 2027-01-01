@@ -55,6 +55,8 @@ end
 local function baseName(base: any): string
 	if base.kind == "main" then
 		return "Main City"
+	elseif base.kind == "bonus" then
+		return "Bonus City"
 	end
 	return Config.CityNames[base.lane] .. (if base.kind == "outer" then " Outer Base" else " Inner Base")
 end
@@ -94,15 +96,33 @@ function hooks.owner(base: any, previous: number)
 		return
 	end
 	if base.kind == "main" then
-		notice:FireAllClients(ownerName(base.owner) .. " is King of the Main City!", Config.CityColors[base.owner])
+		notice:FireAllClients(ownerName(base.owner) .. " is King of the Main City!", Config.CityColors[base.owner], "king")
 		return
 	end
 	local winner, loser = seats[base.owner], seats[previous]
 	if winner then
-		notice:FireClient(winner, "You captured the " .. baseName(base) .. "!", GOOD)
+		notice:FireClient(winner, "You captured the " .. baseName(base) .. "!", GOOD, "capture")
 	end
 	if loser then
-		notice:FireClient(loser, ownerName(base.owner) .. " took the " .. baseName(base) .. " from you!", BAD)
+		notice:FireClient(loser, ownerName(base.owner) .. " took the " .. baseName(base) .. " from you!", BAD, "lost")
+	end
+end
+
+function hooks.bonusStart(base: any)
+	views.bases[base.id] = World.bonus(base)
+end
+
+function hooks.eventStart()
+	notice:FireAllClients("Bonus Cities have appeared on the ring road! Hold one the longest to win its prize.", GOOD, "march")
+end
+
+function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: number, level: number)
+	views.bases[base.id].model:Destroy()
+	views.bases[base.id] = nil
+	local player = seats[winner]
+	if player then
+		local prize = if base.prize == "coins" then Config.short(amount) .. " coins" else amount .. " Lv " .. level .. " ninjas"
+		notice:FireClient(player, "You held a Bonus City longest (" .. math.floor(seconds) .. "s) and won " .. prize .. "!", GOOD, "upgrade")
 	end
 end
 
@@ -162,6 +182,13 @@ local function showBases()
 		model:SetAttribute("Owner", base.owner)
 		model:SetAttribute("Level", base.level)
 		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
+		if base.kind == "bonus" then
+			local leader, seconds = sim.leader(base)
+			model:SetAttribute("Prize", base.prize)
+			model:SetAttribute("Leader", leader)
+			text = (if base.prize == "coins" then "Bonus City: Coins" else "Bonus City: Ninjas") .. "\n"
+			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerName(leader) .. " " .. math.floor(seconds) .. "s"
+		end
 		if view.label.Text ~= text then
 			view.label.Text = text
 		end
@@ -184,6 +211,9 @@ local function showBases()
 end
 
 local function showPlayers()
+	local eventOn = sim.eventEnds > 0
+	workspace:SetAttribute("EventOn", eventOn)
+	workspace:SetAttribute("EventSeconds", math.max(0, math.ceil((if eventOn then sim.eventEnds else sim.nextEvent) - sim.now)))
 	for lane, city in sim.cities do
 		local player = seats[lane]
 		if player then
@@ -348,6 +378,7 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	end,
 }
 
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?
@@ -359,7 +390,7 @@ action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	budget[player] = used + 1
 	local ok, message = handler(lane, a, b)
 	if message then
-		notice:FireClient(player, message, if ok then GOOD else BAD)
+		notice:FireClient(player, message, if ok then GOOD else BAD, if ok then SUCCESS_SOUNDS[name] else "denied")
 	end
 end)
 

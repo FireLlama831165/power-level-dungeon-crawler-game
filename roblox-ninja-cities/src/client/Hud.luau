@@ -59,7 +59,7 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 end
 
 -- onAction(name, ...) is called whenever the player presses something.
-function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
+function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> ()): any
 	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
 	local scales: { UIScale } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
@@ -79,10 +79,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 	end
 
 	-- Money and the current goal
-	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 92)
+	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 118)
 	local coins = text(top, "Coins", UDim2.fromOffset(0, 6), UDim2.new(0.5, 0, 0, 38), 30, GOLD, true)
 	local income = text(top, "Income", UDim2.new(0.5, 0, 0, 6), UDim2.new(0.5, 0, 0, 38), 19, WHITE)
 	local goal = text(top, "Goal", UDim2.fromOffset(10, 46), UDim2.new(1, -20, 0, 40), 16, SOFT)
+
+	local event = text(top, "Event", UDim2.fromOffset(10, 88), UDim2.new(1, -20, 0, 24), 16, GOLD, true)
 
 	-- Upgrades
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
@@ -108,6 +110,24 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 	merge.Activated:Connect(function()
 		onAction("mergeAll")
 	end)
+
+	-- Sound switches
+	local sound = panel("Sound", Vector2.new(0, 1), UDim2.new(0, 10, 1, -12), 190, 46)
+	local function switch(label: string, x: number, changed: (boolean) -> ())
+		local on = true
+		local b = button(sound, label, UDim2.fromOffset(x, 6), UDim2.fromOffset(86, 34), GREEN, label, 15)
+		b.Activated:Connect(function()
+			on = not on
+			b.BackgroundColor3 = if on then GREEN else OFF
+			changed(on)
+		end)
+	end
+	switch("Music", 6, onMusic)
+	switch("Sounds", 98, onEffects)
+	if touch then -- the thumbstick lives in the bottom corner
+		sound.AnchorPoint = Vector2.zero
+		sound.Position = UDim2.new(0, 10, 0, 60)
+	end
 
 	-- War map, turned so your own city is always at the bottom
 	local war = panel("WarMap", Vector2.new(1, 1), UDim2.new(1, -10, 1, -12), 312, 436)
@@ -169,6 +189,14 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 		city.AutoButtonColor = false
 	end
 	dot("main", 140, 140, 46, 18)
+	for gap = 1, Config.MAX_PLAYERS do -- hidden until a Bonus City pops up there
+		local x, y = spot(gap + 0.5, Config.RING_DISTANCE)
+		local bonus = dot("bonus" .. gap, x, y, 30, 15)
+		bonus.Visible = false
+		local stroke = bonus:FindFirstChildOfClass("UIStroke") :: UIStroke
+		stroke.Color = GOLD
+		stroke.Thickness = 3
+	end
 	for id, b in dots do
 		if string.sub(id, 1, 4) ~= "city" then
 			b.Activated:Connect(function()
@@ -219,7 +247,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 	local toast = make("TextLabel", gui, {
 		Name = "Toast",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 108),
+		Position = UDim2.new(0.5, 0, 0, 134),
 		Size = UDim2.fromOffset(460, 40),
 		BackgroundColor3 = INK,
 		BackgroundTransparency = 0.15,
@@ -241,7 +269,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 		for _, item in scales do
 			item.Scale = scale
 		end
-		toast.Position = UDim2.new(0.5, 0, 0, 16 + 92 * scale)
+		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
 	end
 
 	local toastCount = 0
@@ -279,13 +307,36 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 		end
 	end
 
+	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest
+	function hud.setEvent(on: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
+		local winning = 0
+		for gap = 1, Config.MAX_PLAYERS do
+			local id = "bonus" .. gap
+			dots[id].Visible = prizes[id] ~= nil
+			dots[id].Text = if prizes[id] == "coins" then "$" else "+" .. Config.PRIZE_NINJAS
+			if leaders[id] == lane then
+				winning += 1
+			end
+		end
+		local clock = string.format("%d:%02d", seconds // 60, seconds % 60)
+		if not on then
+			event.Text = "Next Bonus Cities in " .. clock
+		elseif winning > 0 then
+			event.Text = "Bonus Cities: " .. clock .. " left. You lead " .. winning .. "!"
+		else
+			event.Text = "Bonus Cities: " .. clock .. " left. Tap a gold dot!"
+		end
+	end
+
 	-- owners and levels: base id -> value
 	function hud.setBases(owners: { [string]: number }, levels: { [string]: number }, shield: number)
 		for id, owner in owners do
 			local b = dots[id]
 			if b then
 				b.BackgroundColor3 = Config.CityColors[owner] or Config.NEUTRAL_COLOR
-				b.Text = if id == "main" then "KING" else tostring(levels[id])
+				if string.sub(id, 1, 5) ~= "bonus" then
+					b.Text = if id == "main" then "KING" else tostring(levels[id])
+				end
 				if id == "main" then
 					b.TextSize = 13
 				end

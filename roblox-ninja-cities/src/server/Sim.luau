@@ -21,7 +21,7 @@ export type Base = {
 	id: string,
 	kind: string,
 	lane: number,
-	step: number, -- 0 Main City, 1 inner, 2 outer
+	step: number, -- 0 Main City, 1 inner, 2 outer, -1 Bonus City
 	x: number,
 	z: number,
 	radius: number,
@@ -31,6 +31,9 @@ export type Base = {
 	progress: number,
 	capturer: number,
 	lastFight: number,
+	guard: number, -- level of its original defenders
+	prize: string?, -- Bonus Cities only: "coins" or "ninjas"
+	held: { [number]: number }, -- Bonus Cities only: seconds held by each lane
 }
 export type City = {
 	lane: number,
@@ -54,7 +57,10 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		units = {} :: { [number]: Unit },
 		bases = {} :: { [string]: Base },
 		cities = {} :: { [number]: City },
+		nextEvent = Config.EVENT_EVERY,
+		eventEnds = 0, -- 0 when no event is on
 	}
+	local eventCount = 0
 	local nextId = 0
 
 	local function emit(name: string, ...: any)
@@ -138,21 +144,17 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		local garrison = Config.Garrison[base.kind]
-		setTowers(base, garrison.level)
+		setTowers(base, base.guard)
 		for _ = 1, garrison.count do
-			local unit = newUnit(0, garrison.level, base.x, base.z)
+			local unit = newUnit(0, base.guard, base.x, base.z)
 			unit.baseId = base.id
 			unit.x, unit.z = restSpot(unit, base)
 		end
 		emit("owner", base, 0)
 	end
 
-	local function addBase(id: string, kind: string, lane: number, step: number, out: number, radius: number)
-		local x, z = 0, 0
-		if lane > 0 then
-			x, z = Config.place(lane, out, 0)
-		end
-		Sim.bases[id] = {
+	local function addBase(id: string, kind: string, lane: number, step: number, x: number, z: number, radius: number): Base
+		local base: Base = {
 			id = id,
 			kind = kind,
 			lane = lane,
@@ -166,13 +168,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			progress = 0,
 			capturer = 0,
 			lastFight = -100,
+			guard = Config.Garrison[kind].level,
+			prize = nil,
+			held = {},
 		}
+		Sim.bases[id] = base
+		return base
 	end
 
-	addBase("main", "main", 0, 0, 0, Config.MAIN_RADIUS)
+	addBase("main", "main", 0, 0, 0, 0, Config.MAIN_RADIUS)
 	for lane = 1, Config.MAX_PLAYERS do
-		addBase("outer" .. lane, "outer", lane, 2, Config.OUTER_DISTANCE, Config.BASE_RADIUS)
-		addBase("inner" .. lane, "inner", lane, 1, Config.INNER_DISTANCE, Config.BASE_RADIUS)
+		local x, z = Config.place(lane, Config.OUTER_DISTANCE, 0)
+		addBase("outer" .. lane, "outer", lane, 2, x, z, Config.BASE_RADIUS)
+		x, z = Config.place(lane, Config.INNER_DISTANCE, 0)
+		addBase("inner" .. lane, "inner", lane, 1, x, z, Config.BASE_RADIUS)
 	end
 
 	function Sim.start()
@@ -208,30 +217,84 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	end
 	Sim.buildRoute = buildRoute
 
+	local RING_POINTS = Config.MAX_PLAYERS * 2
+
+	-- Which point of the ring road a stop is on, or nil if it isn't on it.
+	local function ringPoint(id: string): number?
+		if string.sub(id, 1, 4) == "ring" then
+			return tonumber(string.sub(id, 5))
+		elseif string.sub(id, 1, 5) == "bonus" then
+			return (tonumber(string.sub(id, 6)) :: number) * 2
+		end
+		return nil
+	end
+
 	local function nodePosition(id: string): (number, number)
 		local base = Sim.bases[id]
 		if base then
 			return base.x, base.z
 		end
+		local point = ringPoint(id)
+		if point then
+			return Config.ringPosition(point)
+		end
 		return Config.place(tonumber(string.sub(id, 5)) :: number, Config.CITY_DISTANCE, 0)
 	end
 
-	-- The stop a ninja is at, or is walking towards.
-	local function currentNode(unit: Unit): (number, number)
-		local id = unit.route[1] or unit.baseId
-		local base = id and Sim.bases[id]
-		if unit.pad or not base then
-			return unit.owner, 3
+	-- Adds the stops after `from` up to `to`, going the shorter way round.
+	local function addRing(route: { string }, from: number, to: number)
+		local ahead = (to - from) % RING_POINTS
+		local direction = if ahead <= RING_POINTS / 2 then 1 else -1
+		while from ~= to do
+			from = (from - 1 + direction) % RING_POINTS + 1
+			table.insert(route, "ring" .. from)
 		end
-		return base.lane, base.step
+	end
+
+	-- The full route from wherever a ninja is to a base, a Bonus City or "home".
+	local function plan(unit: Unit, targetId: string): { string }
+		local here = unit.route[1] or unit.baseId or ""
+		local base = Sim.bases[here]
+		local point = ringPoint(here)
+		local gate = unit.owner * 2 - 1
+		local goal = ringPoint(targetId)
+		local lane, step = unit.owner, 3
+		if not unit.pad and base and not point then
+			lane, step = base.lane, base.step
+		end
+
+		local route: { string } = {}
+		if goal then
+			if point then
+				addRing(route, point, goal)
+			else
+				if step < 3 then -- back along its own road to the ring
+					route = buildRoute(lane, step, unit.owner, 2)
+				end
+				table.insert(route, "ring" .. gate)
+				addRing(route, gate, goal)
+			end
+			if point == goal then
+				table.insert(route, targetId)
+			else
+				route[#route] = targetId
+			end
+			return route
+		end
+		if point then
+			addRing(route, point, gate)
+		end
+		local target = Sim.bases[targetId]
+		local rest = if target then buildRoute(lane, step, target.lane, target.step) else buildRoute(lane, step, unit.owner, 3)
+		table.move(rest, 1, #rest, #route + 1, route)
+		if not target and route[#route] ~= "home" .. unit.owner then
+			table.insert(route, "home" .. unit.owner)
+		end
+		return route
 	end
 
 	function Sim.sendHome(unit: Unit)
-		local lane, step = currentNode(unit)
-		unit.route = buildRoute(lane, step, unit.owner, 3)
-		if #unit.route == 0 then
-			unit.route = { "home" .. unit.owner }
-		end
+		unit.route = plan(unit, "home")
 		unit.recalled = true
 	end
 
@@ -308,6 +371,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		Sim.cities[lane] = nil
 		for _, base in Sim.bases do
+			base.held[lane] = nil
 			if base.owner == lane then
 				Sim.resetBase(base)
 			end
@@ -342,7 +406,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	function Sim.multiplier(lane: number): (number, number)
 		local total, owned = 1, 0
 		for _, base in Sim.bases do
-			if base.owner == lane then
+			if base.owner == lane and base.kind ~= "bonus" then
 				owned += 1
 				total += if base.kind == "main" then Config.MAIN_MULTIPLIER else Config.BASE_MULTIPLIER
 			end
@@ -474,10 +538,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 		for i = 1, count do
 			local unit = army[i]
-			local fromLane, fromStep = currentNode(unit)
 			local heading = unit.route[1]
-			unit.route = buildRoute(fromLane, fromStep, target.lane, target.step)
-			if heading and Sim.bases[heading] then
+			unit.route = plan(unit, targetId)
+			if heading and string.sub(heading, 1, 4) ~= "home" and unit.route[1] ~= heading then
 				table.insert(unit.route, 1, heading) -- finish the stretch of road it is on
 			end
 			unit.recalled = false
@@ -603,17 +666,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 
 		local goalX, goalZ = nodePosition(heading)
-		if base then
+		local onRing = ringPoint(heading) ~= nil
+		if base or onRing then
 			-- March in a loose column instead of one on top of another.
-			local lane = if base.lane > 0 then base.lane else 1
-			local nextLane = Config.angle(lane)
-			local side = (unit.id % 5 - 2) * 3
-			goalX -= math.sin(nextLane) * side
-			goalZ += math.cos(nextLane) * side
+			local side = (unit.id % 5 - 2) * (if onRing then 2 else 3)
+			local d = math.max(1, distance(unit.x, unit.z, goalX, goalZ))
+			local sideX, sideZ = (goalZ - unit.z) / d, (unit.x - goalX) / d
+			if d > 15 then
+				goalX += sideX * side
+				goalZ += sideZ * side
+			end
 		end
 		if walk(unit, goalX, goalZ, dt) then
-			if base then
-				unit.baseId = heading
+			if base or onRing then
+				unit.baseId = if base then heading else nil
 				table.remove(unit.route, 1)
 			else
 				arriveHome(unit)
@@ -676,10 +742,10 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			base.owner = capturer
 			base.progress = 0
 			base.capturer = 0
-			-- Smaller bases get towers as strong as their new owner. The Main City's never grow, and
-		-- nobody heals there, so a king can always be worn down.
-		local level = Config.Garrison[base.kind].level
-		setTowers(base, if base.kind == "main" then level else math.max(strongest, level))
+			-- Smaller bases get towers as strong as their new owner. Those of the Main City and Bonus
+			-- Cities never grow, and nobody heals in the Main City, so a king can always be worn down.
+			local grows = base.kind == "inner" or base.kind == "outer"
+			setTowers(base, if grows then math.max(strongest, base.guard) else base.guard)
 			emit("owner", base, previous)
 		end
 	end
@@ -690,8 +756,111 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	---------------------------------------------------------------- Bonus Cities
+
+	-- Who has held a Bonus City longest so far, and for how many seconds.
+	function Sim.leader(base: Base): (number, number)
+		local leader, longest = 0, 0
+		for lane, seconds in base.held do
+			if seconds > longest then
+				leader, longest = lane, seconds
+			end
+		end
+		return leader, longest
+	end
+
+	-- Prizes depend on the winner, so they stay worth having at every level.
+	function Sim.prize(lane: number, kind: string): (number, number)
+		local city = Sim.cities[lane]
+		if kind == "ninjas" then
+			local level = math.max(city.best - Config.PRIZE_NINJAS_BELOW, city.startLevel + 1)
+			return Config.PRIZE_NINJAS, math.min(level, Config.MAX_LEVEL)
+		end
+		local byIncome = Sim.income(lane) * Config.PRIZE_INCOME_SECONDS
+		local byBest = Config.ninjaIncome(city.best) * Config.PRIZE_BEST_NINJA_SECONDS
+		return math.floor(math.max(byIncome, byBest)), 0
+	end
+
+	function Sim.startEvent()
+		local weakest = Config.MAX_LEVEL
+		for _, city in Sim.cities do
+			weakest = math.min(weakest, city.best)
+		end
+		eventCount += 1
+		Sim.eventEnds = Sim.now + Config.EVENT_LENGTH
+		local spacing = Config.MAX_PLAYERS // Config.EVENT_CITIES
+		for i = 1, Config.EVENT_CITIES do
+			local gap = (i - 1) * spacing + eventCount % spacing + 1
+			local x, z = Config.ringPosition(gap * 2)
+			local base = addBase("bonus" .. gap, "bonus", 0, -1, x, z, Config.BASE_RADIUS)
+			base.guard = math.max(1, weakest - Config.EVENT_GUARD_BELOW)
+			base.prize = if (i + eventCount // spacing) % 2 == 0 then "coins" else "ninjas"
+			emit("bonusStart", base)
+			Sim.resetBase(base)
+		end
+		emit("eventStart")
+	end
+
+	function Sim.endEvent()
+		Sim.eventEnds = 0
+		local ending: { Base } = {}
+		for _, base in Sim.bases do
+			if base.kind == "bonus" then
+				table.insert(ending, base)
+			end
+		end
+		for _, base in ending do
+			for id, unit in Sim.units do
+				if unit.owner == 0 and unit.baseId == base.id then
+					Sim.units[id] = nil
+				elseif not unit.pad and (unit.baseId == base.id or table.find(unit.route, base.id)) then
+					Sim.sendHome(unit)
+				end
+			end
+			Sim.bases[base.id] = nil
+			local winner, seconds = Sim.leader(base)
+			local amount, level = 0, 0
+			if winner > 0 then
+				local prize = base.prize :: string
+				amount, level = Sim.prize(winner, prize)
+				if prize == "coins" then
+					Sim.cities[winner].coins += amount
+				else
+					for _ = 1, amount do
+						if not Sim.spawnOnPad(winner, level) then
+							-- No room at home: they wait at the gate for a free pad.
+							local x, z = Config.ringPosition(winner * 2 - 1)
+							Sim.sendHome(newUnit(winner, level, x, z))
+						end
+					end
+				end
+			end
+			emit("bonusEnd", base, winner, seconds, amount, level)
+		end
+	end
+
+	local function stepEvent(dt: number)
+		if Sim.eventEnds > 0 then
+			for _, base in Sim.bases do
+				if base.kind == "bonus" and base.owner > 0 then
+					base.held[base.owner] = (base.held[base.owner] or 0) + dt
+				end
+			end
+			if Sim.now >= Sim.eventEnds then
+				Sim.endEvent()
+			end
+		end
+		if Sim.now >= Sim.nextEvent then
+			Sim.nextEvent += Config.EVENT_EVERY
+			if Sim.eventEnds == 0 and next(Sim.cities) then
+				Sim.startEvent()
+			end
+		end
+	end
+
 	function Sim.step(dt: number)
 		Sim.now += dt
+		stepEvent(dt)
 
 		for lane, city in Sim.cities do
 			city.coins += Sim.income(lane) * dt

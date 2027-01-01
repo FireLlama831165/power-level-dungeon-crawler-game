@@ -31,6 +31,8 @@ Config.INNER_DISTANCE = 165
 Config.BASE_RADIUS = 30
 Config.MAIN_RADIUS = 52
 
+Config.RING_DISTANCE = 372 -- the ring road, just outside every city gate
+
 -- Merging
 Config.PAD_COLUMNS = 5
 Config.PAD_ROWS = 4
@@ -67,6 +69,7 @@ Config.Garrison = {
 	outer = { count = 3, level = 2, towers = 2 },
 	inner = { count = 4, level = 5, towers = 2 },
 	main = { count = 6, level = 8, towers = 4 },
+	bonus = { count = 3, level = 1, towers = 2 }, -- level follows the weakest player, see below
 }
 Config.TOWER_HP = 3 -- times a ninja of the same level
 Config.TOWER_DAMAGE = 1
@@ -76,6 +79,16 @@ Config.REGEN = 0.05 -- of max health per second, after REGEN_DELAY without damag
 Config.REGEN_DELAY = 8
 Config.CAPTURE_TIME = 5
 Config.NEW_PLAYER_SHIELD = 180 -- seconds nobody else can attack a new player's two bases
+
+-- Bonus Cities: they pop up on the ring road, and whoever holds one longest wins its prize
+Config.EVENT_EVERY = 600 -- seconds from one event to the next
+Config.EVENT_LENGTH = 150
+Config.EVENT_CITIES = 4 -- every other gap in the ring, so each player has one equally close
+Config.EVENT_GUARD_BELOW = 2 -- defenders are this far below the weakest player's best ninja
+Config.PRIZE_INCOME_SECONDS = 90 -- a coin prize is worth this much of the winner's income...
+Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's income, if that is more
+Config.PRIZE_NINJAS = 3
+Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
 Config.CityColors = {
@@ -89,6 +102,21 @@ Config.CityColors = {
 	Color3.fromRGB(30, 180, 175),
 }
 Config.NEUTRAL_COLOR = Color3.fromRGB(120, 116, 110)
+
+-- Sound. `id` is the number Roblox gives you after uploading the matching file from sounds/.
+-- While it is 0 the game plays `standIn`, a sound that comes with Roblox, or nothing if there is none.
+Config.Sounds = {
+	music_calm = { id = 0, volume = 0.35 },
+	music_battle = { id = 0, volume = 0.4 },
+	merge = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
+	upgrade = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
+	march = { id = 0, volume = 0.7, standIn = "unsheath.wav" },
+	slash = { id = 0, volume = 0.5, standIn = "swordslash.wav" },
+	arrow = { id = 0, volume = 0.4, standIn = "swordlunge.wav" },
+	capture = { id = 0, volume = 0.7, standIn = "victory.wav" },
+	lost = { id = 0, volume = 0.7, standIn = "bass.wav" },
+	king = { id = 0, volume = 0.8, standIn = "victory.wav" },
+}
 
 function Config.hp(level: number): number
 	return Config.BASE_HP * Config.POWER_GROWTH ^ (level - 1)
@@ -138,6 +166,11 @@ function Config.place(lane: number, out: number, side: number): (number, number)
 	local a = Config.angle(lane)
 	local c, s = math.cos(a), math.sin(a)
 	return c * out - s * side, s * out + c * side
+end
+
+-- The ring road has 16 points: odd ones are city gates, even ones the gaps between cities.
+function Config.ringPosition(point: number): (number, number)
+	return Config.place((point + 1) / 2, Config.RING_DISTANCE, 0)
 end
 
 function Config.padPosition(lane: number, pad: number): (number, number)
@@ -223,6 +256,8 @@ end
 local function baseName(base: any): string
 	if base.kind == "main" then
 		return "Main City"
+	elseif base.kind == "bonus" then
+		return "Bonus City"
 	end
 	return Config.CityNames[base.lane] .. (if base.kind == "outer" then " Outer Base" else " Inner Base")
 end
@@ -262,15 +297,33 @@ function hooks.owner(base: any, previous: number)
 		return
 	end
 	if base.kind == "main" then
-		notice:FireAllClients(ownerName(base.owner) .. " is King of the Main City!", Config.CityColors[base.owner])
+		notice:FireAllClients(ownerName(base.owner) .. " is King of the Main City!", Config.CityColors[base.owner], "king")
 		return
 	end
 	local winner, loser = seats[base.owner], seats[previous]
 	if winner then
-		notice:FireClient(winner, "You captured the " .. baseName(base) .. "!", GOOD)
+		notice:FireClient(winner, "You captured the " .. baseName(base) .. "!", GOOD, "capture")
 	end
 	if loser then
-		notice:FireClient(loser, ownerName(base.owner) .. " took the " .. baseName(base) .. " from you!", BAD)
+		notice:FireClient(loser, ownerName(base.owner) .. " took the " .. baseName(base) .. " from you!", BAD, "lost")
+	end
+end
+
+function hooks.bonusStart(base: any)
+	views.bases[base.id] = World.bonus(base)
+end
+
+function hooks.eventStart()
+	notice:FireAllClients("Bonus Cities have appeared on the ring road! Hold one the longest to win its prize.", GOOD, "march")
+end
+
+function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: number, level: number)
+	views.bases[base.id].model:Destroy()
+	views.bases[base.id] = nil
+	local player = seats[winner]
+	if player then
+		local prize = if base.prize == "coins" then Config.short(amount) .. " coins" else amount .. " Lv " .. level .. " ninjas"
+		notice:FireClient(player, "You held a Bonus City longest (" .. math.floor(seconds) .. "s) and won " .. prize .. "!", GOOD, "upgrade")
 	end
 end
 
@@ -330,6 +383,13 @@ local function showBases()
 		model:SetAttribute("Owner", base.owner)
 		model:SetAttribute("Level", base.level)
 		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
+		if base.kind == "bonus" then
+			local leader, seconds = sim.leader(base)
+			model:SetAttribute("Prize", base.prize)
+			model:SetAttribute("Leader", leader)
+			text = (if base.prize == "coins" then "Bonus City: Coins" else "Bonus City: Ninjas") .. "\n"
+			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerName(leader) .. " " .. math.floor(seconds) .. "s"
+		end
 		if view.label.Text ~= text then
 			view.label.Text = text
 		end
@@ -352,6 +412,9 @@ local function showBases()
 end
 
 local function showPlayers()
+	local eventOn = sim.eventEnds > 0
+	workspace:SetAttribute("EventOn", eventOn)
+	workspace:SetAttribute("EventSeconds", math.max(0, math.ceil((if eventOn then sim.eventEnds else sim.nextEvent) - sim.now)))
 	for lane, city in sim.cities do
 		local player = seats[lane]
 		if player then
@@ -516,6 +579,7 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 	end,
 }
 
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?
@@ -527,7 +591,7 @@ action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	budget[player] = used + 1
 	local ok, message = handler(lane, a, b)
 	if message then
-		notice:FireClient(player, message, if ok then GOOD else BAD)
+		notice:FireClient(player, message, if ok then GOOD else BAD, if ok then SUCCESS_SOUNDS[name] else "denied")
 	end
 end)
 
@@ -629,7 +693,7 @@ export type Base = {
 	id: string,
 	kind: string,
 	lane: number,
-	step: number, -- 0 Main City, 1 inner, 2 outer
+	step: number, -- 0 Main City, 1 inner, 2 outer, -1 Bonus City
 	x: number,
 	z: number,
 	radius: number,
@@ -639,6 +703,9 @@ export type Base = {
 	progress: number,
 	capturer: number,
 	lastFight: number,
+	guard: number, -- level of its original defenders
+	prize: string?, -- Bonus Cities only: "coins" or "ninjas"
+	held: { [number]: number }, -- Bonus Cities only: seconds held by each lane
 }
 export type City = {
 	lane: number,
@@ -662,7 +729,10 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		units = {} :: { [number]: Unit },
 		bases = {} :: { [string]: Base },
 		cities = {} :: { [number]: City },
+		nextEvent = Config.EVENT_EVERY,
+		eventEnds = 0, -- 0 when no event is on
 	}
+	local eventCount = 0
 	local nextId = 0
 
 	local function emit(name: string, ...: any)
@@ -746,21 +816,17 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		local garrison = Config.Garrison[base.kind]
-		setTowers(base, garrison.level)
+		setTowers(base, base.guard)
 		for _ = 1, garrison.count do
-			local unit = newUnit(0, garrison.level, base.x, base.z)
+			local unit = newUnit(0, base.guard, base.x, base.z)
 			unit.baseId = base.id
 			unit.x, unit.z = restSpot(unit, base)
 		end
 		emit("owner", base, 0)
 	end
 
-	local function addBase(id: string, kind: string, lane: number, step: number, out: number, radius: number)
-		local x, z = 0, 0
-		if lane > 0 then
-			x, z = Config.place(lane, out, 0)
-		end
-		Sim.bases[id] = {
+	local function addBase(id: string, kind: string, lane: number, step: number, x: number, z: number, radius: number): Base
+		local base: Base = {
 			id = id,
 			kind = kind,
 			lane = lane,
@@ -774,13 +840,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			progress = 0,
 			capturer = 0,
 			lastFight = -100,
+			guard = Config.Garrison[kind].level,
+			prize = nil,
+			held = {},
 		}
+		Sim.bases[id] = base
+		return base
 	end
 
-	addBase("main", "main", 0, 0, 0, Config.MAIN_RADIUS)
+	addBase("main", "main", 0, 0, 0, 0, Config.MAIN_RADIUS)
 	for lane = 1, Config.MAX_PLAYERS do
-		addBase("outer" .. lane, "outer", lane, 2, Config.OUTER_DISTANCE, Config.BASE_RADIUS)
-		addBase("inner" .. lane, "inner", lane, 1, Config.INNER_DISTANCE, Config.BASE_RADIUS)
+		local x, z = Config.place(lane, Config.OUTER_DISTANCE, 0)
+		addBase("outer" .. lane, "outer", lane, 2, x, z, Config.BASE_RADIUS)
+		x, z = Config.place(lane, Config.INNER_DISTANCE, 0)
+		addBase("inner" .. lane, "inner", lane, 1, x, z, Config.BASE_RADIUS)
 	end
 
 	function Sim.start()
@@ -816,30 +889,84 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	end
 	Sim.buildRoute = buildRoute
 
+	local RING_POINTS = Config.MAX_PLAYERS * 2
+
+	-- Which point of the ring road a stop is on, or nil if it isn't on it.
+	local function ringPoint(id: string): number?
+		if string.sub(id, 1, 4) == "ring" then
+			return tonumber(string.sub(id, 5))
+		elseif string.sub(id, 1, 5) == "bonus" then
+			return (tonumber(string.sub(id, 6)) :: number) * 2
+		end
+		return nil
+	end
+
 	local function nodePosition(id: string): (number, number)
 		local base = Sim.bases[id]
 		if base then
 			return base.x, base.z
 		end
+		local point = ringPoint(id)
+		if point then
+			return Config.ringPosition(point)
+		end
 		return Config.place(tonumber(string.sub(id, 5)) :: number, Config.CITY_DISTANCE, 0)
 	end
 
-	-- The stop a ninja is at, or is walking towards.
-	local function currentNode(unit: Unit): (number, number)
-		local id = unit.route[1] or unit.baseId
-		local base = id and Sim.bases[id]
-		if unit.pad or not base then
-			return unit.owner, 3
+	-- Adds the stops after `from` up to `to`, going the shorter way round.
+	local function addRing(route: { string }, from: number, to: number)
+		local ahead = (to - from) % RING_POINTS
+		local direction = if ahead <= RING_POINTS / 2 then 1 else -1
+		while from ~= to do
+			from = (from - 1 + direction) % RING_POINTS + 1
+			table.insert(route, "ring" .. from)
 		end
-		return base.lane, base.step
+	end
+
+	-- The full route from wherever a ninja is to a base, a Bonus City or "home".
+	local function plan(unit: Unit, targetId: string): { string }
+		local here = unit.route[1] or unit.baseId or ""
+		local base = Sim.bases[here]
+		local point = ringPoint(here)
+		local gate = unit.owner * 2 - 1
+		local goal = ringPoint(targetId)
+		local lane, step = unit.owner, 3
+		if not unit.pad and base and not point then
+			lane, step = base.lane, base.step
+		end
+
+		local route: { string } = {}
+		if goal then
+			if point then
+				addRing(route, point, goal)
+			else
+				if step < 3 then -- back along its own road to the ring
+					route = buildRoute(lane, step, unit.owner, 2)
+				end
+				table.insert(route, "ring" .. gate)
+				addRing(route, gate, goal)
+			end
+			if point == goal then
+				table.insert(route, targetId)
+			else
+				route[#route] = targetId
+			end
+			return route
+		end
+		if point then
+			addRing(route, point, gate)
+		end
+		local target = Sim.bases[targetId]
+		local rest = if target then buildRoute(lane, step, target.lane, target.step) else buildRoute(lane, step, unit.owner, 3)
+		table.move(rest, 1, #rest, #route + 1, route)
+		if not target and route[#route] ~= "home" .. unit.owner then
+			table.insert(route, "home" .. unit.owner)
+		end
+		return route
 	end
 
 	function Sim.sendHome(unit: Unit)
-		local lane, step = currentNode(unit)
-		unit.route = buildRoute(lane, step, unit.owner, 3)
-		if #unit.route == 0 then
-			unit.route = { "home" .. unit.owner }
-		end
+		unit.route = plan(unit, "home")
 		unit.recalled = true
 	end
 
@@ -916,6 +1043,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		Sim.cities[lane] = nil
 		for _, base in Sim.bases do
+			base.held[lane] = nil
 			if base.owner == lane then
 				Sim.resetBase(base)
 			end
@@ -950,7 +1078,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	function Sim.multiplier(lane: number): (number, number)
 		local total, owned = 1, 0
 		for _, base in Sim.bases do
-			if base.owner == lane then
+			if base.owner == lane and base.kind ~= "bonus" then
 				owned += 1
 				total += if base.kind == "main" then Config.MAIN_MULTIPLIER else Config.BASE_MULTIPLIER
 			end
@@ -1082,10 +1210,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 		for i = 1, count do
 			local unit = army[i]
-			local fromLane, fromStep = currentNode(unit)
 			local heading = unit.route[1]
-			unit.route = buildRoute(fromLane, fromStep, target.lane, target.step)
-			if heading and Sim.bases[heading] then
+			unit.route = plan(unit, targetId)
+			if heading and string.sub(heading, 1, 4) ~= "home" and unit.route[1] ~= heading then
 				table.insert(unit.route, 1, heading) -- finish the stretch of road it is on
 			end
 			unit.recalled = false
@@ -1211,17 +1338,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 
 		local goalX, goalZ = nodePosition(heading)
-		if base then
+		local onRing = ringPoint(heading) ~= nil
+		if base or onRing then
 			-- March in a loose column instead of one on top of another.
-			local lane = if base.lane > 0 then base.lane else 1
-			local nextLane = Config.angle(lane)
-			local side = (unit.id % 5 - 2) * 3
-			goalX -= math.sin(nextLane) * side
-			goalZ += math.cos(nextLane) * side
+			local side = (unit.id % 5 - 2) * (if onRing then 2 else 3)
+			local d = math.max(1, distance(unit.x, unit.z, goalX, goalZ))
+			local sideX, sideZ = (goalZ - unit.z) / d, (unit.x - goalX) / d
+			if d > 15 then
+				goalX += sideX * side
+				goalZ += sideZ * side
+			end
 		end
 		if walk(unit, goalX, goalZ, dt) then
-			if base then
-				unit.baseId = heading
+			if base or onRing then
+				unit.baseId = if base then heading else nil
 				table.remove(unit.route, 1)
 			else
 				arriveHome(unit)
@@ -1284,10 +1414,10 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			base.owner = capturer
 			base.progress = 0
 			base.capturer = 0
-			-- Smaller bases get towers as strong as their new owner. The Main City's never grow, and
-		-- nobody heals there, so a king can always be worn down.
-		local level = Config.Garrison[base.kind].level
-		setTowers(base, if base.kind == "main" then level else math.max(strongest, level))
+			-- Smaller bases get towers as strong as their new owner. Those of the Main City and Bonus
+			-- Cities never grow, and nobody heals in the Main City, so a king can always be worn down.
+			local grows = base.kind == "inner" or base.kind == "outer"
+			setTowers(base, if grows then math.max(strongest, base.guard) else base.guard)
 			emit("owner", base, previous)
 		end
 	end
@@ -1298,8 +1428,111 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	---------------------------------------------------------------- Bonus Cities
+
+	-- Who has held a Bonus City longest so far, and for how many seconds.
+	function Sim.leader(base: Base): (number, number)
+		local leader, longest = 0, 0
+		for lane, seconds in base.held do
+			if seconds > longest then
+				leader, longest = lane, seconds
+			end
+		end
+		return leader, longest
+	end
+
+	-- Prizes depend on the winner, so they stay worth having at every level.
+	function Sim.prize(lane: number, kind: string): (number, number)
+		local city = Sim.cities[lane]
+		if kind == "ninjas" then
+			local level = math.max(city.best - Config.PRIZE_NINJAS_BELOW, city.startLevel + 1)
+			return Config.PRIZE_NINJAS, math.min(level, Config.MAX_LEVEL)
+		end
+		local byIncome = Sim.income(lane) * Config.PRIZE_INCOME_SECONDS
+		local byBest = Config.ninjaIncome(city.best) * Config.PRIZE_BEST_NINJA_SECONDS
+		return math.floor(math.max(byIncome, byBest)), 0
+	end
+
+	function Sim.startEvent()
+		local weakest = Config.MAX_LEVEL
+		for _, city in Sim.cities do
+			weakest = math.min(weakest, city.best)
+		end
+		eventCount += 1
+		Sim.eventEnds = Sim.now + Config.EVENT_LENGTH
+		local spacing = Config.MAX_PLAYERS // Config.EVENT_CITIES
+		for i = 1, Config.EVENT_CITIES do
+			local gap = (i - 1) * spacing + eventCount % spacing + 1
+			local x, z = Config.ringPosition(gap * 2)
+			local base = addBase("bonus" .. gap, "bonus", 0, -1, x, z, Config.BASE_RADIUS)
+			base.guard = math.max(1, weakest - Config.EVENT_GUARD_BELOW)
+			base.prize = if (i + eventCount // spacing) % 2 == 0 then "coins" else "ninjas"
+			emit("bonusStart", base)
+			Sim.resetBase(base)
+		end
+		emit("eventStart")
+	end
+
+	function Sim.endEvent()
+		Sim.eventEnds = 0
+		local ending: { Base } = {}
+		for _, base in Sim.bases do
+			if base.kind == "bonus" then
+				table.insert(ending, base)
+			end
+		end
+		for _, base in ending do
+			for id, unit in Sim.units do
+				if unit.owner == 0 and unit.baseId == base.id then
+					Sim.units[id] = nil
+				elseif not unit.pad and (unit.baseId == base.id or table.find(unit.route, base.id)) then
+					Sim.sendHome(unit)
+				end
+			end
+			Sim.bases[base.id] = nil
+			local winner, seconds = Sim.leader(base)
+			local amount, level = 0, 0
+			if winner > 0 then
+				local prize = base.prize :: string
+				amount, level = Sim.prize(winner, prize)
+				if prize == "coins" then
+					Sim.cities[winner].coins += amount
+				else
+					for _ = 1, amount do
+						if not Sim.spawnOnPad(winner, level) then
+							-- No room at home: they wait at the gate for a free pad.
+							local x, z = Config.ringPosition(winner * 2 - 1)
+							Sim.sendHome(newUnit(winner, level, x, z))
+						end
+					end
+				end
+			end
+			emit("bonusEnd", base, winner, seconds, amount, level)
+		end
+	end
+
+	local function stepEvent(dt: number)
+		if Sim.eventEnds > 0 then
+			for _, base in Sim.bases do
+				if base.kind == "bonus" and base.owner > 0 then
+					base.held[base.owner] = (base.held[base.owner] or 0) + dt
+				end
+			end
+			if Sim.now >= Sim.eventEnds then
+				Sim.endEvent()
+			end
+		end
+		if Sim.now >= Sim.nextEvent then
+			Sim.nextEvent += Config.EVENT_EVERY
+			if Sim.eventEnds == 0 and next(Sim.cities) then
+				Sim.startEvent()
+			end
+		end
+	end
+
 	function Sim.step(dt: number)
 		Sim.now += dt
+		stepEvent(dt)
 
 		for lane, city in Sim.cities do
 			city.coins += Sim.income(lane) * dt
@@ -1568,10 +1801,17 @@ local function buildBase(map: Instance, base: any): any
 		end
 	else
 		part(model, "FlagPole", Vector3.new(0.8, 24, 0.8), CFrame.new(base.x, 12, base.z), DARK_WOOD, Enum.Material.Wood)
-		local flagFrame = laneFrame(base.lane, if base.kind == "outer" then Config.OUTER_DISTANCE else Config.INNER_DISTANCE)
+		local flagFrame = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
 		table.insert(paint, part(model, "Flag", Vector3.new(9, 12, 0.4), flagFrame * CFrame.new(5, 17, 0), Config.NEUTRAL_COLOR, Enum.Material.Fabric))
+		if base.kind == "bonus" then -- a pillar of light you can see from any city
+			local beacon = part(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, Enum.Material.Neon)
+			beacon.Shape = Enum.PartType.Cylinder
+			beacon.Transparency = 0.6
+			beacon.CastShadow = false
+			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), GOLD, 2, 14)
+		end
 		for _, p in model:GetChildren() do
-			if p.Name == "Flag" or p.Name == "FlagPole" then
+			if p.Name == "Flag" or p.Name == "FlagPole" or p.Name == "Beacon" then
 				(p :: BasePart).CanCollide = false
 			end
 		end
@@ -1579,6 +1819,10 @@ local function buildBase(map: Instance, base: any): any
 	local label, bar, fill = sign(model, base.x, if main then 54 else 32, base.z, if main then 56 else 34, 900)
 	model.Parent = map
 	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {} }
+end
+
+function World.bonus(base: any): any
+	return buildBase(workspace:FindFirstChild("Map") :: Instance, base)
 end
 
 -- One watchtower. Returns the model and its health bar.
@@ -1616,13 +1860,20 @@ function World.build(bases: { [string]: any }): any
 	for lane = 1, Config.MAX_PLAYERS do
 		local length = Config.CITY_DISTANCE - 40
 		part(map, "Road", Vector3.new(18, 2, length), laneFrame(lane, length / 2) * CFrame.new(0, World.GROUND - 1.25, 0), Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
-		for _, out in { 75, 110, 215, 245, 335, 365 } do
+		for _, out in { 75, 110, 215, 245, 335 } do
 			for _, side in { -12, 12 } do
 				local x, z = Config.place(lane, out, side)
 				lantern(map, x, z)
 			end
 		end
 		views.cities[lane] = buildCity(map, lane)
+	end
+	local pieces = 96
+	local pieceLength = math.pi * 2 * (Config.RING_DISTANCE + 7) / pieces
+	for i = 1, pieces do
+		local x, z = Config.place(1 + (i - 1) / pieces * Config.MAX_PLAYERS, Config.RING_DISTANCE, 0)
+		local cf = CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero) * CFrame.new(0, -0.8 + (i % 2) * 0.03, 0)
+		part(map, "RingRoad", Vector3.new(pieceLength, 2, 14), cf, Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
 	end
 	for id, base in bases do
 		views.bases[id] = buildBase(map, base)
@@ -1639,7 +1890,10 @@ function World.build(bases: { [string]: any }): any
 			local gap = math.abs((angle - Config.angle(lane) + math.pi) % (math.pi * 2) - math.pi)
 			toRoad = math.min(toRoad, gap)
 		end
-		if math.sin(toRoad) * out > (if out > 360 then 66 else 42) then
+		-- Keep the ring road and the spots where Bonus Cities appear clear as well.
+		local onRing = math.abs(out - Config.RING_DISTANCE) < 22
+		local onBonus = toRoad > math.pi / Config.MAX_PLAYERS * 0.6 and out > 325 and out < 450
+		if not onRing and not onBonus and math.sin(toRoad) * out > (if out > 360 then 66 else 42) then
 			tree(map, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(0.9, 1.7), leaves[random:NextInteger(1, #leaves)])
 			planted += 1
 		end
@@ -1669,6 +1923,145 @@ return World
           <string name="Name">Client</string>
         </Properties>
         <Item class="ModuleScript" referent="13">
+          <Properties>
+            <string name="Name">Audio</string>
+            <string name="Source"><![CDATA[--!strict
+-- Plays the music and sound effects listed in Config.Sounds.
+local SoundService = game:GetService("SoundService")
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
+
+local Audio = {}
+
+local HEARING = 180 -- studs; fights further away than this are silent
+local BATTLE_HOLD = 6 -- seconds battle music keeps going after the last blow
+local FADE_TIME = 1.5
+
+-- Shortest gap between two plays of the same sound, so a big battle isn't a wall of noise.
+local GAPS = { slash = 0.11, arrow = 0.12, merge = 0.07 }
+
+local musicGroup = Instance.new("SoundGroup")
+musicGroup.Name = "Music"
+musicGroup.Volume = 1
+musicGroup.Parent = SoundService
+local effectGroup = Instance.new("SoundGroup")
+effectGroup.Name = "Effects"
+effectGroup.Volume = 1
+effectGroup.Parent = SoundService
+
+local lastPlayed: { [string]: number } = {}
+
+local function source(name: string): string?
+	local entry = Config.Sounds[name]
+	if entry.id ~= 0 then
+		return "rbxassetid://" .. entry.id
+	elseif entry.standIn then
+		return "rbxasset://sounds/" .. entry.standIn
+	end
+	return nil
+end
+
+local function ready(name: string): boolean
+	local now = os.clock()
+	if now - (lastPlayed[name] or -1) < ((GAPS :: any)[name] or 0) then
+		return false
+	end
+	lastPlayed[name] = now
+	return true
+end
+
+local function start(name: string, parent: Instance, speed: number, volume: number): boolean
+	local id = source(name)
+	if not id then
+		return false
+	end
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = id
+	sound.Volume = Config.Sounds[name].volume * volume
+	sound.PlaybackSpeed = speed
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = 25
+	sound.RollOffMaxDistance = HEARING
+	sound.SoundGroup = effectGroup
+	sound.Parent = parent
+	sound:Play()
+	-- Timed rather than using Ended, which never fires if a sound fails to load.
+	task.delay(6, function()
+		sound:Destroy()
+	end)
+	return true
+end
+
+-- A sound heard the same wherever you are.
+function Audio.play(name: string, speed: number?, volume: number?)
+	if effectGroup.Volume > 0 and ready(name) then
+		start(name, SoundService, speed or 1, volume or 1)
+	end
+end
+
+-- A sound coming from a place in the world.
+function Audio.at(name: string, position: Vector3)
+	local camera = workspace.CurrentCamera
+	if effectGroup.Volume == 0 or not camera or (camera.CFrame.Position - position).Magnitude > HEARING or not ready(name) then
+		return
+	end
+	local spot = Instance.new("Attachment")
+	spot.Name = "SoundSpot"
+	spot.Position = position -- Terrain sits at the origin, so this is a world position
+	spot.Parent = workspace.Terrain
+	start(name, spot, 0.9 + math.random() * 0.2, 1)
+	task.delay(6, function()
+		spot:Destroy()
+	end)
+end
+
+local function track(name: string): Sound?
+	local id = source(name)
+	if not id then
+		return nil
+	end
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = id
+	sound.Looped = true
+	sound.Volume = 0
+	sound.SoundGroup = musicGroup
+	sound.Parent = SoundService
+	sound:Play()
+	return sound
+end
+
+local calm = track("music_calm")
+local battle = track("music_battle")
+local blend = 0 -- 0 calm, 1 battle
+local battleLeft = 0
+
+-- Call every frame. Fades between calm and battle music depending on whether your ninjas are fighting.
+function Audio.update(dt: number, battling: boolean)
+	battleLeft = if battling then BATTLE_HOLD else math.max(0, battleLeft - dt)
+	local goal = if battleLeft > 0 and battle then 1 else 0
+	blend += math.clamp(goal - blend, -dt / FADE_TIME, dt / FADE_TIME)
+	if calm then
+		calm.Volume = Config.Sounds.music_calm.volume * (1 - blend)
+	end
+	if battle then
+		battle.Volume = Config.Sounds.music_battle.volume * blend
+	end
+end
+
+function Audio.setMusic(on: boolean)
+	musicGroup.Volume = if on then 1 else 0
+end
+
+function Audio.setEffects(on: boolean)
+	effectGroup.Volume = if on then 1 else 0
+end
+
+return Audio
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
@@ -1732,7 +2125,7 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 end
 
 -- onAction(name, ...) is called whenever the player presses something.
-function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
+function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMusic: (boolean) -> (), onEffects: (boolean) -> ()): any
 	local gui = make("ScreenGui", nil, { Name = "NinjaHud", ResetOnSpawn = false })
 	local scales: { UIScale } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
@@ -1752,10 +2145,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 	end
 
 	-- Money and the current goal
-	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 92)
+	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 118)
 	local coins = text(top, "Coins", UDim2.fromOffset(0, 6), UDim2.new(0.5, 0, 0, 38), 30, GOLD, true)
 	local income = text(top, "Income", UDim2.new(0.5, 0, 0, 6), UDim2.new(0.5, 0, 0, 38), 19, WHITE)
 	local goal = text(top, "Goal", UDim2.fromOffset(10, 46), UDim2.new(1, -20, 0, 40), 16, SOFT)
+
+	local event = text(top, "Event", UDim2.fromOffset(10, 88), UDim2.new(1, -20, 0, 24), 16, GOLD, true)
 
 	-- Upgrades
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
@@ -1781,6 +2176,24 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 	merge.Activated:Connect(function()
 		onAction("mergeAll")
 	end)
+
+	-- Sound switches
+	local sound = panel("Sound", Vector2.new(0, 1), UDim2.new(0, 10, 1, -12), 190, 46)
+	local function switch(label: string, x: number, changed: (boolean) -> ())
+		local on = true
+		local b = button(sound, label, UDim2.fromOffset(x, 6), UDim2.fromOffset(86, 34), GREEN, label, 15)
+		b.Activated:Connect(function()
+			on = not on
+			b.BackgroundColor3 = if on then GREEN else OFF
+			changed(on)
+		end)
+	end
+	switch("Music", 6, onMusic)
+	switch("Sounds", 98, onEffects)
+	if touch then -- the thumbstick lives in the bottom corner
+		sound.AnchorPoint = Vector2.zero
+		sound.Position = UDim2.new(0, 10, 0, 60)
+	end
 
 	-- War map, turned so your own city is always at the bottom
 	local war = panel("WarMap", Vector2.new(1, 1), UDim2.new(1, -10, 1, -12), 312, 436)
@@ -1842,6 +2255,14 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 		city.AutoButtonColor = false
 	end
 	dot("main", 140, 140, 46, 18)
+	for gap = 1, Config.MAX_PLAYERS do -- hidden until a Bonus City pops up there
+		local x, y = spot(gap + 0.5, Config.RING_DISTANCE)
+		local bonus = dot("bonus" .. gap, x, y, 30, 15)
+		bonus.Visible = false
+		local stroke = bonus:FindFirstChildOfClass("UIStroke") :: UIStroke
+		stroke.Color = GOLD
+		stroke.Thickness = 3
+	end
 	for id, b in dots do
 		if string.sub(id, 1, 4) ~= "city" then
 			b.Activated:Connect(function()
@@ -1892,7 +2313,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 	local toast = make("TextLabel", gui, {
 		Name = "Toast",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 108),
+		Position = UDim2.new(0.5, 0, 0, 134),
 		Size = UDim2.fromOffset(460, 40),
 		BackgroundColor3 = INK,
 		BackgroundTransparency = 0.15,
@@ -1914,7 +2335,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 		for _, item in scales do
 			item.Scale = scale
 		end
-		toast.Position = UDim2.new(0.5, 0, 0, 16 + 92 * scale)
+		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
 	end
 
 	local toastCount = 0
@@ -1952,13 +2373,36 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> ()): any
 		end
 	end
 
+	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest
+	function hud.setEvent(on: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
+		local winning = 0
+		for gap = 1, Config.MAX_PLAYERS do
+			local id = "bonus" .. gap
+			dots[id].Visible = prizes[id] ~= nil
+			dots[id].Text = if prizes[id] == "coins" then "$" else "+" .. Config.PRIZE_NINJAS
+			if leaders[id] == lane then
+				winning += 1
+			end
+		end
+		local clock = string.format("%d:%02d", seconds // 60, seconds % 60)
+		if not on then
+			event.Text = "Next Bonus Cities in " .. clock
+		elseif winning > 0 then
+			event.Text = "Bonus Cities: " .. clock .. " left. You lead " .. winning .. "!"
+		else
+			event.Text = "Bonus Cities: " .. clock .. " left. Tap a gold dot!"
+		end
+	end
+
 	-- owners and levels: base id -> value
 	function hud.setBases(owners: { [string]: number }, levels: { [string]: number }, shield: number)
 		for id, owner in owners do
 			local b = dots[id]
 			if b then
 				b.BackgroundColor3 = Config.CityColors[owner] or Config.NEUTRAL_COLOR
-				b.Text = if id == "main" then "KING" else tostring(levels[id])
+				if string.sub(id, 1, 5) ~= "bonus" then
+					b.Text = if id == "main" then "KING" else tostring(levels[id])
+				end
 				if id == "main" then
 					b.TextSize = 13
 				end
@@ -1985,7 +2429,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="14">
+        <Item class="LocalScript" referent="15">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -1996,6 +2440,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Audio = require(script.Parent.Audio) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 
@@ -2050,6 +2495,7 @@ end
 
 shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
 	local p = effectPart(Vector3.new(0.25, 0.25, 3), CFrame.lookAt(from, to), Color3.fromRGB(255, 230, 150))
+	Audio.at("arrow", from)
 	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
 end)
 
@@ -2208,6 +2654,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
+	local battling = false
 	for root, view in views do
 		local level = root:GetAttribute("Level") :: number
 		if level ~= view.level then
@@ -2216,6 +2663,9 @@ RunService.RenderStepped:Connect(function(dt)
 			view.drawn = draw(root)
 			view.state = ""
 			burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(255, 220, 90), 11)
+			if root:GetAttribute("Owner") == lane then
+				Audio.play("merge", 0.9 + math.min(level, 20) * 0.03) -- higher levels ring higher
+			end
 			showSelection()
 		end
 
@@ -2234,6 +2684,10 @@ RunService.RenderStepped:Connect(function(dt)
 		table.insert(frames, CFrame.new(view.position) * view.facing)
 
 		local state = if root:GetAttribute("Fighting") then "fight" elseif gap.Magnitude > 0.4 then "walk" else "idle"
+		if state == "fight" then
+			battling = battling or root:GetAttribute("Owner") == lane
+			Audio.at("slash", view.position)
+		end
 		if (eye - view.position).Magnitude < 220 and (state ~= "idle" or view.state ~= "idle") then
 			view.drawn.pose(state, clock + level)
 			view.state = state
@@ -2242,6 +2696,7 @@ RunService.RenderStepped:Connect(function(dt)
 		view.drawn.bar.Visible = health < 1
 		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
 	end
+	Audio.update(dt, battling)
 	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 end)
 
@@ -2249,9 +2704,16 @@ end)
 
 local hud = Hud.build(lane, UserInputService.TouchEnabled and not UserInputService.MouseEnabled, function(...)
 	action:FireServer(...)
-end)
+end, Audio.setMusic, Audio.setEffects)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
-notice.OnClientEvent:Connect(hud.notice)
+notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: string?)
+	hud.notice(message, color)
+	if sound == "denied" then
+		Audio.play("lost", 1.8, 0.35)
+	elseif sound then
+		Audio.play(sound)
+	end
+end)
 
 while true do
 	local camera = workspace.CurrentCamera
@@ -2266,20 +2728,24 @@ while true do
 		startLevel = player:GetAttribute("StartLevel") or 0,
 	})
 	local owners, levels = {}, {}
+	local prizes, leaders = {}, {}
 	for _, model in map:GetChildren() do
 		local owner = model:GetAttribute("Owner")
 		if owner then
 			owners[model.Name] = owner
 			levels[model.Name] = model:GetAttribute("Level")
+			prizes[model.Name] = model:GetAttribute("Prize")
+			leaders[model.Name] = model:GetAttribute("Leader")
 		end
 	end
+	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
 end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
@@ -2463,7 +2929,7 @@ return NinjaModel
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="16">
+  <Item class="Workspace" referent="17">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

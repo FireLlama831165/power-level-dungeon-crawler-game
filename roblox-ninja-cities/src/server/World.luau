@@ -199,10 +199,17 @@ local function buildBase(map: Instance, base: any): any
 		end
 	else
 		part(model, "FlagPole", Vector3.new(0.8, 24, 0.8), CFrame.new(base.x, 12, base.z), DARK_WOOD, Enum.Material.Wood)
-		local flagFrame = laneFrame(base.lane, if base.kind == "outer" then Config.OUTER_DISTANCE else Config.INNER_DISTANCE)
+		local flagFrame = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
 		table.insert(paint, part(model, "Flag", Vector3.new(9, 12, 0.4), flagFrame * CFrame.new(5, 17, 0), Config.NEUTRAL_COLOR, Enum.Material.Fabric))
+		if base.kind == "bonus" then -- a pillar of light you can see from any city
+			local beacon = part(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, Enum.Material.Neon)
+			beacon.Shape = Enum.PartType.Cylinder
+			beacon.Transparency = 0.6
+			beacon.CastShadow = false
+			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), GOLD, 2, 14)
+		end
 		for _, p in model:GetChildren() do
-			if p.Name == "Flag" or p.Name == "FlagPole" then
+			if p.Name == "Flag" or p.Name == "FlagPole" or p.Name == "Beacon" then
 				(p :: BasePart).CanCollide = false
 			end
 		end
@@ -210,6 +217,10 @@ local function buildBase(map: Instance, base: any): any
 	local label, bar, fill = sign(model, base.x, if main then 54 else 32, base.z, if main then 56 else 34, 900)
 	model.Parent = map
 	return { model = model, paint = paint, label = label, bar = bar, fill = fill, towers = {} }
+end
+
+function World.bonus(base: any): any
+	return buildBase(workspace:FindFirstChild("Map") :: Instance, base)
 end
 
 -- One watchtower. Returns the model and its health bar.
@@ -247,13 +258,20 @@ function World.build(bases: { [string]: any }): any
 	for lane = 1, Config.MAX_PLAYERS do
 		local length = Config.CITY_DISTANCE - 40
 		part(map, "Road", Vector3.new(18, 2, length), laneFrame(lane, length / 2) * CFrame.new(0, World.GROUND - 1.25, 0), Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
-		for _, out in { 75, 110, 215, 245, 335, 365 } do
+		for _, out in { 75, 110, 215, 245, 335 } do
 			for _, side in { -12, 12 } do
 				local x, z = Config.place(lane, out, side)
 				lantern(map, x, z)
 			end
 		end
 		views.cities[lane] = buildCity(map, lane)
+	end
+	local pieces = 96
+	local pieceLength = math.pi * 2 * (Config.RING_DISTANCE + 7) / pieces
+	for i = 1, pieces do
+		local x, z = Config.place(1 + (i - 1) / pieces * Config.MAX_PLAYERS, Config.RING_DISTANCE, 0)
+		local cf = CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero) * CFrame.new(0, -0.8 + (i % 2) * 0.03, 0)
+		part(map, "RingRoad", Vector3.new(pieceLength, 2, 14), cf, Color3.fromRGB(196, 176, 138), Enum.Material.Sand)
 	end
 	for id, base in bases do
 		views.bases[id] = buildBase(map, base)
@@ -270,7 +288,10 @@ function World.build(bases: { [string]: any }): any
 			local gap = math.abs((angle - Config.angle(lane) + math.pi) % (math.pi * 2) - math.pi)
 			toRoad = math.min(toRoad, gap)
 		end
-		if math.sin(toRoad) * out > (if out > 360 then 66 else 42) then
+		-- Keep the ring road and the spots where Bonus Cities appear clear as well.
+		local onRing = math.abs(out - Config.RING_DISTANCE) < 22
+		local onBonus = toRoad > math.pi / Config.MAX_PLAYERS * 0.6 and out > 325 and out < 450
+		if not onRing and not onBonus and math.sin(toRoad) * out > (if out > 360 then 66 else 42) then
 			tree(map, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(0.9, 1.7), leaves[random:NextInteger(1, #leaves)])
 			planted += 1
 		end

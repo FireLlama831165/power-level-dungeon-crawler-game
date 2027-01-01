@@ -11,6 +11,8 @@ Config.INNER_DISTANCE = 165
 Config.BASE_RADIUS = 30
 Config.MAIN_RADIUS = 52
 
+Config.RING_DISTANCE = 372 -- the ring road, just outside every city gate
+
 -- Merging
 Config.PAD_COLUMNS = 5
 Config.PAD_ROWS = 4
@@ -47,6 +49,7 @@ Config.Garrison = {
 	outer = { count = 3, level = 2, towers = 2 },
 	inner = { count = 4, level = 5, towers = 2 },
 	main = { count = 6, level = 8, towers = 4 },
+	bonus = { count = 3, level = 1, towers = 2 }, -- level follows the weakest player, see below
 }
 Config.TOWER_HP = 3 -- times a ninja of the same level
 Config.TOWER_DAMAGE = 1
@@ -56,6 +59,16 @@ Config.REGEN = 0.05 -- of max health per second, after REGEN_DELAY without damag
 Config.REGEN_DELAY = 8
 Config.CAPTURE_TIME = 5
 Config.NEW_PLAYER_SHIELD = 180 -- seconds nobody else can attack a new player's two bases
+
+-- Bonus Cities: they pop up on the ring road, and whoever holds one longest wins its prize
+Config.EVENT_EVERY = 600 -- seconds from one event to the next
+Config.EVENT_LENGTH = 150
+Config.EVENT_CITIES = 4 -- every other gap in the ring, so each player has one equally close
+Config.EVENT_GUARD_BELOW = 2 -- defenders are this far below the weakest player's best ninja
+Config.PRIZE_INCOME_SECONDS = 90 -- a coin prize is worth this much of the winner's income...
+Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's income, if that is more
+Config.PRIZE_NINJAS = 3
+Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
 
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
 Config.CityColors = {
@@ -69,6 +82,21 @@ Config.CityColors = {
 	Color3.fromRGB(30, 180, 175),
 }
 Config.NEUTRAL_COLOR = Color3.fromRGB(120, 116, 110)
+
+-- Sound. `id` is the number Roblox gives you after uploading the matching file from sounds/.
+-- While it is 0 the game plays `standIn`, a sound that comes with Roblox, or nothing if there is none.
+Config.Sounds = {
+	music_calm = { id = 0, volume = 0.35 },
+	music_battle = { id = 0, volume = 0.4 },
+	merge = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
+	upgrade = { id = 0, volume = 0.5, standIn = "electronicpingshort.wav" },
+	march = { id = 0, volume = 0.7, standIn = "unsheath.wav" },
+	slash = { id = 0, volume = 0.5, standIn = "swordslash.wav" },
+	arrow = { id = 0, volume = 0.4, standIn = "swordlunge.wav" },
+	capture = { id = 0, volume = 0.7, standIn = "victory.wav" },
+	lost = { id = 0, volume = 0.7, standIn = "bass.wav" },
+	king = { id = 0, volume = 0.8, standIn = "victory.wav" },
+}
 
 function Config.hp(level: number): number
 	return Config.BASE_HP * Config.POWER_GROWTH ^ (level - 1)
@@ -118,6 +146,11 @@ function Config.place(lane: number, out: number, side: number): (number, number)
 	local a = Config.angle(lane)
 	local c, s = math.cos(a), math.sin(a)
 	return c * out - s * side, s * out + c * side
+end
+
+-- The ring road has 16 points: odd ones are city gates, even ones the gaps between cities.
+function Config.ringPosition(point: number): (number, number)
+	return Config.place((point + 1) / 2, Config.RING_DISTANCE, 0)
 end
 
 function Config.padPosition(lane: number, pad: number): (number, number)

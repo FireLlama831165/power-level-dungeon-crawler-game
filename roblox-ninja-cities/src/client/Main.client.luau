@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Audio = require(script.Parent.Audio) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 
@@ -60,6 +61,7 @@ end
 
 shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
 	local p = effectPart(Vector3.new(0.25, 0.25, 3), CFrame.lookAt(from, to), Color3.fromRGB(255, 230, 150))
+	Audio.at("arrow", from)
 	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
 end)
 
@@ -218,6 +220,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
+	local battling = false
 	for root, view in views do
 		local level = root:GetAttribute("Level") :: number
 		if level ~= view.level then
@@ -226,6 +229,9 @@ RunService.RenderStepped:Connect(function(dt)
 			view.drawn = draw(root)
 			view.state = ""
 			burst(view.position + Vector3.new(0, 2.5, 0), Color3.fromRGB(255, 220, 90), 11)
+			if root:GetAttribute("Owner") == lane then
+				Audio.play("merge", 0.9 + math.min(level, 20) * 0.03) -- higher levels ring higher
+			end
 			showSelection()
 		end
 
@@ -244,6 +250,10 @@ RunService.RenderStepped:Connect(function(dt)
 		table.insert(frames, CFrame.new(view.position) * view.facing)
 
 		local state = if root:GetAttribute("Fighting") then "fight" elseif gap.Magnitude > 0.4 then "walk" else "idle"
+		if state == "fight" then
+			battling = battling or root:GetAttribute("Owner") == lane
+			Audio.at("slash", view.position)
+		end
 		if (eye - view.position).Magnitude < 220 and (state ~= "idle" or view.state ~= "idle") then
 			view.drawn.pose(state, clock + level)
 			view.state = state
@@ -252,6 +262,7 @@ RunService.RenderStepped:Connect(function(dt)
 		view.drawn.bar.Visible = health < 1
 		view.drawn.fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
 	end
+	Audio.update(dt, battling)
 	workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 end)
 
@@ -259,9 +270,16 @@ end)
 
 local hud = Hud.build(lane, UserInputService.TouchEnabled and not UserInputService.MouseEnabled, function(...)
 	action:FireServer(...)
-end)
+end, Audio.setMusic, Audio.setEffects)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
-notice.OnClientEvent:Connect(hud.notice)
+notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: string?)
+	hud.notice(message, color)
+	if sound == "denied" then
+		Audio.play("lost", 1.8, 0.35)
+	elseif sound then
+		Audio.play(sound)
+	end
+end)
 
 while true do
 	local camera = workspace.CurrentCamera
@@ -276,13 +294,17 @@ while true do
 		startLevel = player:GetAttribute("StartLevel") or 0,
 	})
 	local owners, levels = {}, {}
+	local prizes, leaders = {}, {}
 	for _, model in map:GetChildren() do
 		local owner = model:GetAttribute("Owner")
 		if owner then
 			owners[model.Name] = owner
 			levels[model.Name] = model:GetAttribute("Level")
+			prizes[model.Name] = model:GetAttribute("Prize")
+			leaders[model.Name] = model:GetAttribute("Leader")
 		end
 	end
+	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
 end

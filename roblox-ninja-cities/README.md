@@ -20,7 +20,20 @@ two bases on the way and hold the Main City in the middle.
 - Money multiplier: x1, plus 0.5 for each base and 2 for the Main City.
 - Roads to other players' bases run through the Main City. Home cities can't be captured.
 - New players' two bases are shielded from others for 3 minutes.
+- Every 10 minutes, four Bonus Cities appear on the ring road for 2.5 minutes. Whoever holds one
+  longest wins its prize: coins ($) or three ninjas (+3), scaled to the winner's own level.
+  They don't count towards the money multiplier.
 - Leaving gives up your bases. Coins, upgrades and your 20 best ninjas are saved.
+
+## Sound
+
+`sounds/` has original music and effects made for this game (`make_sounds.py` creates them). Roblox
+only plays audio that has been uploaded, so until you do this there is no music, and effects use
+stand-ins that come with Roblox:
+
+1. In Studio, open the **Asset Manager** and import the `.ogg` files from `sounds/`.
+2. Copy each one's asset ID into `Config.Sounds` in `src/shared/Config.luau`. In Studio that is
+   **ReplicatedStorage > Shared > Config**. For example: `merge = { id = 123456789, volume = 0.5, ...`
 
 ## Change it
 
