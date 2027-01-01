@@ -1038,6 +1038,104 @@ function World.tower(parent: Instance, tower: any, color: Color3): any
 	return { model = model, bar = bar, fill = fill }
 end
 
+-- Draws the defenses an owner has built at a base: walls round the sides, spikes on the roads in, and a cannon.
+function World.fortify(view: any, base: any, color: Color3)
+	local old = view.works :: Model?
+	if old then
+		old:Destroy()
+		view.works = nil
+	end
+	local walls, spikes, cannon = base.defenses.walls or 0, base.defenses.spikes or 0, base.defenses.cannon or 0
+	if walls + spikes + cannon == 0 then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "Defenses"
+	local main = base.kind == "main"
+	local home = if main then CFrame.identity else CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
+	local roads = if main then Config.MAX_PLAYERS else 2
+
+	if walls > 0 then -- an arc between each pair of roads
+		local height = 3 + walls * 1.8
+		local reach = base.radius + 4
+		local arc = math.pi * 2 / roads - 30 / reach
+		local pieces = if main then 4 else 9
+		local long = arc * reach / pieces
+		for road = 1, roads do
+			for i = 1, pieces do
+				local turn = home * CFrame.Angles(0, (road - 0.5) / roads * math.pi * 2 + ((i - 0.5) / pieces - 0.5) * arc, 0) * CFrame.new(0, 0, -reach)
+				deco(model, "Rampart", Vector3.new(long + 0.5, height, 2.6), turn * CFrame.new(0, height / 2, 0), if i % 2 == 0 then STONE else shade(STONE, 0.92), M.Brick)
+				deco(model, "RampartFoot", Vector3.new(long + 0.7, 1.4, 3.6), turn * CFrame.new(0, 0.7, 0), DARK_STONE, M.Slate)
+				if walls >= 2 then
+					for _, side in { -0.27, 0.27 } do
+						deco(model, "Crenel", Vector3.new(long * 0.3, 1.5, 2.6), turn * CFrame.new(side * long, height + 0.75, 0), STONE, M.Brick)
+					end
+				end
+				if walls >= 3 then
+					deco(model, "RampartBand", Vector3.new(long + 0.6, 0.6, 2.9), turn * CFrame.new(0, height - 1, 0), color, M.Metal)
+				end
+			end
+			for _, side in { -0.5, 0.5 } do -- a round turret at each end
+				local turn = home * CFrame.Angles(0, (road - 0.5) / roads * math.pi * 2 + side * arc, 0) * CFrame.new(0, 0, -reach)
+				column(model, "Turret", 4.4, height + 1.6, turn, shade(STONE, 0.86), M.Brick)
+				column(model, "TurretCap", 5.2, 0.7, turn * CFrame.new(0, height + 1.6, 0), color, M.ClayRoofTiles)
+				if walls >= 3 then
+					ball(model, "TurretLamp", 1.5, turn * Vector3.new(0, height + 3, 0), LIGHT, M.Neon)
+				end
+			end
+		end
+	end
+
+	for road = 1, if spikes > 0 then roads else 0 do
+		for line = 1, spikes do
+			local across = home * CFrame.Angles(0, road / roads * math.pi * 2, 0) * CFrame.new(0, World.GROUND, -base.radius + line * 3)
+			deco(model, "SpikeBed", Vector3.new(15, 0.3, 1.8), across * CFrame.new(0, 0.1, 0), DARK_WOOD, M.Wood)
+			for i = -4, 4 do
+				local spot = across * CFrame.new(i * 1.7, 0, if i % 2 == 0 then 0.35 else -0.35) * CFrame.Angles(-0.35, 0, 0)
+				deco(model, "Spike", Vector3.new(0.5, 1.5, 0.5), spot * CFrame.new(0, 0.8, 0), IRON, M.Metal)
+				deco(model, "SpikeTip", Vector3.new(0.25, 0.9, 0.25), spot * CFrame.new(0, 1.9, 0), Color3.fromRGB(205, 210, 220), M.Metal)
+			end
+		end
+	end
+
+	if cannon > 0 then
+		local s = 0.9 + cannon * 0.25
+		-- Clear of the towers, tents and flags, and facing the road from the Main City (or out from it)
+		local stand = if main then CFrame.Angles(0, math.pi / 8, 0) * CFrame.new(0, World.GROUND, -25) else home * CFrame.new(9, World.GROUND, -6) * CFrame.Angles(0, 0.35, 0)
+		column(model, "CannonBase", 8 * s, 0.9, stand, DARK_STONE, M.Slate)
+		column(model, "CannonRing", 7 * s, 0.3, stand * CFrame.new(0, 0.9, 0), color, M.Metal)
+		local BRONZE = Color3.fromRGB(176, 118, 62)
+		for _, side in { -1, 1 } do
+			deco(model, "CannonSide", Vector3.new(0.5, 2.4, 4.2) * s, stand * CFrame.new(side * 1.5 * s, 1 + 1.2 * s, 0.4 * s), DARK_WOOD, M.Wood)
+			local wheel = deco(model, "CannonWheel", Vector3.new(0.5, 2.8, 2.8) * s, stand * CFrame.new(side * 2 * s, 1 + 1.4 * s, 0.8 * s), shade(DARK_WOOD, 1.4), M.Wood)
+			wheel.Shape = Enum.PartType.Cylinder
+			ball(model, "CannonHub", 0.9 * s, stand * Vector3.new(side * 2.2 * s, 1 + 1.4 * s, 0.8 * s), GOLD, M.Metal)
+		end
+		local barrelAt = stand * CFrame.new(0, 1 + 2.5 * s, 0) * CFrame.Angles(0.35, 0, 0) -- muzzle towards -Z, tipped up
+		local function tube(name: string, width: number, long: number, along: number, tint: Color3, material: Enum.Material)
+			local p = deco(model, name, Vector3.new(long, width, width) * s, barrelAt * CFrame.new(0, 0, along * s) * CFrame.Angles(0, math.pi / 2, 0), tint, material)
+			p.Shape = Enum.PartType.Cylinder
+		end
+		tube("CannonBarrel", 1.9, 5.6, -1, BRONZE, M.Metal)
+		tube("CannonMuzzle", 2.5, 0.9, -3.8, shade(BRONZE, 1.25), M.Metal)
+		tube("CannonFire", 1.5, 0.3, -4.2, LIGHT, M.Neon)
+		tube("CannonBand", 2.2, 0.4, 0.6, GOLD, M.Metal)
+		tube("CannonBand", 2.2, 0.4, -1.6, GOLD, M.Metal)
+		ball(model, "CannonBack", 2.1 * s, barrelAt * Vector3.new(0, 0, 1.9 * s), BRONZE, M.Metal)
+		for i = 1, cannon + 2 do
+			ball(model, "CannonBall", 1.1, stand * Vector3.new(3.1 * s + i % 2, 1.4, -1.5 + i * 0.9), IRON, M.Metal)
+		end
+		if cannon >= 3 then -- dragon horns
+			for _, side in { -1, 1 } do
+				beam(model, "CannonHorn", barrelAt, Vector3.new(side * 0.8, 0.9, -2.6) * s, Vector3.new(side * 1.5, 2.2, -0.8) * s, 0.35 * s, 0.35 * s, GOLD, M.Metal)
+			end
+		end
+		view.cannon = (barrelAt * CFrame.new(0, 0, -4.4 * s)).Position
+	end
+	model.Parent = view.model
+	view.works = model
+end
+
 -- Real terrain grass, which grows blades that sway, with bare earth under everything paved.
 local function plantGrass(size: number)
 	local terrain = workspace.Terrain

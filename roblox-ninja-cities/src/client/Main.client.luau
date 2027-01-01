@@ -70,7 +70,28 @@ local function burst(position: Vector3, color: Color3, size: number)
 	fade(p, 0.4, { Size = Vector3.one * size, Transparency = 1 })
 end
 
-shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
+local FIRE = Color3.fromRGB(255, 130, 40)
+shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3, cannon: boolean?)
+	if cannon then -- a fireball in two halves of a low arc, then a blast where it lands
+		local top = (from + to) / 2 + Vector3.new(0, 9, 0)
+		local ball = effectPart(Vector3.one * 2.4, CFrame.new(from), FIRE)
+		ball.Shape = Enum.PartType.Ball
+		burst(from, FIRE, 5)
+		Audio.at("attack5", from, 0.7)
+		local rise = TweenService:Create(ball, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { CFrame = CFrame.new(top) })
+		rise.Completed:Once(function()
+			local fall = TweenService:Create(ball, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { CFrame = CFrame.new(to) })
+			fall.Completed:Once(function()
+				ball:Destroy()
+				burst(to, FIRE, Config.CANNON_BLAST * 2)
+				burst(to, Color3.fromRGB(255, 225, 130), Config.CANNON_BLAST)
+				Audio.at("boom", to, 1.2)
+			end)
+			fall:Play()
+		end)
+		rise:Play()
+		return
+	end
 	local p = effectPart(Vector3.new(0.25, 0.25, 3), CFrame.lookAt(from, to), Color3.fromRGB(255, 230, 150))
 	Audio.at("arrow", from)
 	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
@@ -565,6 +586,7 @@ while true do
 	hud.setHome(player:GetAttribute("HomeWait") or 0)
 	local owners, levels = {}, {}
 	local prizes, leaders = {}, {}
+	local mine: { any } = {}
 	for _, model in map:GetChildren() do
 		local owner = model:GetAttribute("Owner")
 		if owner then
@@ -572,6 +594,13 @@ while true do
 			levels[model.Name] = model:GetAttribute("Level")
 			prizes[model.Name] = model:GetAttribute("Prize")
 			leaders[model.Name] = model:GetAttribute("Leader")
+			if owner == lane and string.sub(model.Name, 1, 5) ~= "bonus" then
+				local built = {}
+				for key in Config.Defenses do
+					built[key] = model:GetAttribute("Built_" .. key) or 0
+				end
+				table.insert(mine, { id = model.Name, level = model:GetAttribute("Level") or 1, built = built })
+			end
 		end
 	end
 	local boosts, bought = {}, {}
@@ -590,6 +619,10 @@ while true do
 		bought = bought,
 	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
+	table.sort(mine, function(a: any, b: any)
+		return a.id < b.id
+	end)
+	hud.setDefenses({ bases = mine, coins = player:GetAttribute("Coins") or 0, best = player:GetAttribute("Best") or 1 })
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
 end

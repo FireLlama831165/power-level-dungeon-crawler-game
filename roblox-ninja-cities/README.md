@@ -19,6 +19,10 @@ two bases on the way and hold the Main City in the middle.
 - To take a base, beat its ninjas and towers, then hold it for 5 seconds.
 - Money multiplier: x1, plus 0.5 for each base and 2 for the Main City.
 - Roads to other players' bases run through the Main City. Home cities can't be captured.
+- **Base Defenses**, in the Upgrades panel, lets you spend coins to fortify any base you own, the Main City included:
+  walls, extra archer towers, spike traps and a fire cannon, three steps of each. Strengthen raises the whole base
+  to about the level of your best ninja. Prices follow the base's level. You can't build during an attack, and
+  everything is destroyed if you lose the base. Bonus Cities can't be fortified.
 - New players' two bases are shielded from others for 3 minutes.
 - Every 10 minutes, four Bonus Cities appear on the ring road for 2.5 minutes. Whoever holds one
   longest wins its prize: coins ($) or three ninjas (+3), scaled to the winner's own level.

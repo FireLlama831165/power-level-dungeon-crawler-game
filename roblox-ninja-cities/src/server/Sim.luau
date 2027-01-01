@@ -34,6 +34,8 @@ export type Base = {
 	lastFight: number,
 	guard: number, -- level of its original defenders
 	prize: string?, -- Bonus Cities only: "coins" or "ninjas"
+	defenses: { [string]: number }, -- steps built of each of Config.Defenses
+	nextBlast: number, -- when its cannon can fire again
 	held: { [number]: number }, -- Bonus Cities only: seconds held by each lane
 }
 export type City = {
@@ -153,13 +155,43 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 	---------------------------------------------------------------- bases
 
+	local function towerHealth(base: Base): number
+		return Config.hp(base.level) * Config.TOWER_HP * (1 + Config.WALL_HP * (base.defenses.walls or 0))
+	end
+
+	-- After the base gets stronger: towers keep the share of health they had, so this is no instant repair.
+	local function refitTowers(base: Base)
+		local maxHp = towerHealth(base)
+		for _, tower in base.towers do
+			tower.hp = tower.hp / tower.maxHp * maxHp
+			tower.maxHp = maxHp
+		end
+	end
+
+	-- An extra tower bought by the owner. These stand clear of the roads and the first towers.
+	local function addTower(base: Base, number: number)
+		local angle = if base.kind == "main" then (number - 0.75) * math.pi / 2 else Config.angle(base.lane) + ({ 0.25, 1.25, 0.75 })[number] * math.pi
+		local hp = towerHealth(base)
+		table.insert(base.towers, {
+			x = base.x + math.cos(angle) * base.radius * 0.8,
+			z = base.z + math.sin(angle) * base.radius * 0.8,
+			hp = hp,
+			maxHp = hp,
+			lastHurt = -100,
+			nextShot = 0,
+		})
+	end
+
+	-- Gives a base its starting towers, and clears away anything its last owner built.
 	local function setTowers(base: Base, level: number)
 		base.level = level
+		base.defenses = {}
+		emit("defenses", base)
 		local count = Config.Garrison[base.kind].towers
 		base.towers = {}
 		for i = 1, count do
 			local angle = Config.angle(math.max(base.lane, 1)) + math.pi / count + (i - 1) / count * math.pi * 2
-			local hp = Config.hp(level) * Config.TOWER_HP
+			local hp = towerHealth(base)
 			base.towers[i] = {
 				x = base.x + math.cos(angle) * base.radius * 0.8,
 				z = base.z + math.sin(angle) * base.radius * 0.8,
@@ -211,6 +243,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			lastFight = -100,
 			guard = Config.Garrison[kind].level,
 			prize = nil,
+			defenses = {},
+			nextBlast = 0,
 			held = {},
 		}
 		Sim.bases[id] = base
@@ -836,6 +870,83 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	-- Spikes hurt every enemy in the base. The cannon bursts among them, until every tower has fallen.
+	local function stepDefenses(base: Base, field: { Unit }, dt: number, damage: { [any]: number })
+		local spikes, cannon = base.defenses.spikes or 0, base.defenses.cannon or 0
+		if base.owner == 0 or spikes + cannon == 0 then
+			return
+		end
+		if spikes > 0 then
+			for _, unit in field do
+				if unit.owner ~= base.owner and distance(unit.x, unit.z, base.x, base.z) <= base.radius then
+					damage[unit] = (damage[unit] or 0) + Config.damage(base.level) * Config.SPIKE_DAMAGE * spikes * dt
+				end
+			end
+		end
+		if cannon == 0 or Sim.now < base.nextBlast then
+			return
+		end
+		local standing = false
+		for _, tower in base.towers do
+			standing = standing or tower.hp > 0
+		end
+		local target: Unit? = nil
+		local range = Config.CANNON_RANGE
+		for _, unit in field do
+			local d = distance(unit.x, unit.z, base.x, base.z)
+			if unit.owner ~= base.owner and d < range then
+				range = d
+				target = unit
+			end
+		end
+		if standing and target then
+			base.nextBlast = Sim.now + Config.CANNON_EVERY
+			for _, unit in field do
+				if unit.owner ~= base.owner and distance(unit.x, unit.z, target.x, target.z) <= Config.CANNON_BLAST then
+					damage[unit] = (damage[unit] or 0) + Config.damage(base.level) * Config.CANNON_DAMAGE * cannon
+				end
+			end
+			emit("blast", base, target)
+		end
+	end
+
+	-- Builds the next step of a defense at a base the player owns.
+	function Sim.buyDefense(lane: number, id: string, key: string): (boolean, string)
+		local base, city = Sim.bases[id], Sim.cities[lane]
+		local item = Config.Defenses[key]
+		if not base or not item or base.owner ~= lane or base.kind == "bonus" then
+			return false, "You can only build defenses at bases you own."
+		end
+		local built = base.defenses[key] or 0
+		local cost = Config.defenseCost(id, key, built, base.level, city.best)
+		if not cost then
+			return false, if key == "strength" then "Get a stronger ninja to strengthen this base further." else item.name .. " can't go any higher here."
+		end
+		for _, unit in Sim.units do
+			if not unit.pad and unit.owner > 0 and unit.owner ~= lane and distance(unit.x, unit.z, base.x, base.z) <= base.radius + 10 then
+				return false, "You can't build there while it is under attack!"
+			end
+		end
+		if city.coins < cost then
+			return false, "You need " .. Config.short(cost) .. " coins for that."
+		end
+		city.coins -= cost
+		if key == "strength" then
+			base.level = Config.strengthLevel(id, city.best)
+			refitTowers(base)
+			return true, Config.baseName(id) .. " is now level " .. base.level .. "!"
+		end
+		base.defenses[key] = built + 1
+		if key == "walls" then
+			refitTowers(base)
+		elseif key == "towers" then
+			addTower(base, built + 1)
+			emit("towers", base)
+		end
+		emit("defenses", base)
+		return true, item.name .. " built at the " .. Config.baseName(id) .. "!"
+	end
+
 	local function stepCapture(base: Base, field: { Unit }, dt: number)
 		local capturer, contested, defended, strongest = 0, false, false, 1
 		for _, unit in field do
@@ -864,7 +975,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			base.capturer = capturer
 			base.progress = 0
 		end
-		base.progress += dt / Config.CAPTURE_TIME
+		base.progress += dt / (Config.CAPTURE_TIME + Config.WALL_CAPTURE * (base.defenses.walls or 0))
 		if base.progress >= 1 then
 			local previous = base.owner
 			base.owner = capturer
@@ -1022,6 +1133,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		for _, base in Sim.bases do
 			stepTowers(base, field, damage)
+			stepDefenses(base, field, dt, damage)
 		end
 		for thing, amount in damage do
 			thing.hp -= amount

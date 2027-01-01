@@ -23,6 +23,7 @@ end
 local seed = tonumber(require("@lune/process").args[1]) or 7
 math.randomseed(seed)
 local deaths = 0
+local built = 0
 local thrones, captures, first = 0, 0, {}
 sim = newSim(Config, {
 	bonusEnd = function(base, winner, seconds, amount, level)
@@ -48,6 +49,14 @@ for second = 1, 45 * 60 do
 		if (second + lane) % 5 == 0 then
 			sim.mergeAll(lane)
 			sim.buy(lane, if math.random() < 0.5 then "speed" else "level")
+		end
+		if (second + lane) % 20 == 0 then -- fortify something they own
+			local keys = { "strength", "walls", "towers", "spikes", "cannon" }
+			for id, base in sim.bases do
+				if base.owner == lane and base.kind ~= "bonus" and math.random() < 0.4 and sim.buyDefense(lane, id, keys[math.random(5)]) then
+					built += 1
+				end
+			end
 		end
 		if sim.eventEnds > 0 and second % 10 == lane then
 			local keys = { "money", "spawn", "war", "ronin", "oni", "master" }
@@ -76,4 +85,6 @@ local cpu = (os.clock() - started) / (45 * 60 * 10) * 1000
 print(string.format("  first outer %ds, inner %ds, main %ds; king changed %d times; %d deaths; %.2f ms per tick", first.outer or -1, first.inner or -1, first.main or -1, thrones, deaths, cpu))
 check("match reaches the Main City", thrones > 0)
 check("throne changes hands", thrones > 2)
+check("bots build defenses", built > 0)
+print("  defenses built", built, "throne changes", thrones)
 print(passed .. " checks passed")

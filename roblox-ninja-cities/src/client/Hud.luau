@@ -236,7 +236,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	-- Upgrades
-	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
+	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 252)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
 	local buys: { [string]: TextButton } = {}
 	local details: { [string]: TextLabel } = {}
@@ -285,7 +285,129 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		goods[key] = b
 	end
 
+	-- Defenses for the bases you own
+	local openForts = button(shop, "OpenDefenses", UDim2.fromOffset(10, 196), UDim2.new(1, -20, 0, 46), Color3.fromRGB(64, 132, 220), "Base Defenses", 18)
+	local forts = panel("Defenses", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	forts.Visible = false
+	forts.ZIndex = 6
+	text(forts, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Base Defenses"
+	local closeForts = button(forts, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeForts.Activated:Connect(function()
+		forts.Visible = false
+	end)
+	local fortBack = button(forts, "Back", UDim2.fromOffset(14, 50), UDim2.fromOffset(50, 40), STALL, "<", 22)
+	local fortNext = button(forts, "Next", UDim2.new(1, -64, 0, 50), UDim2.fromOffset(50, 40), STALL, ">", 22)
+	local fortName = text(forts, "Base", UDim2.fromOffset(70, 48), UDim2.new(1, -140, 0, 24), 19, WHITE, true)
+	local fortInfo = text(forts, "Info", UDim2.fromOffset(70, 72), UDim2.new(1, -140, 0, 20), 13, SOFT)
+	local fortEmpty = text(forts, "Empty", UDim2.fromOffset(40, 200), UDim2.new(1, -80, 0, 80), 18, SOFT)
+	fortEmpty.Text = "You don't own a base yet. Send ninjas to one on the War Map, then come back to fortify it."
+	local fortNote = text(forts, "Note", UDim2.fromOffset(10, 444), UDim2.new(1, -20, 0, 22), 13, SOFT)
+	fortNote.Text = "Defenses are destroyed if you lose the base."
+	local fortId: string? = nil
+	local fortState: any = nil
+	type Fort = { frame: Frame, detail: TextLabel, steps: TextLabel, buy: TextButton }
+	local fortRows: { [string]: Fort } = {}
+	for key, item in Config.Defenses do
+		local frame = make("Frame", forts, {
+			Name = key,
+			Position = UDim2.fromOffset(14, 102 + (item.order - 1) * 68),
+			Size = UDim2.new(1, -28, 0, 62),
+			BackgroundColor3 = INK,
+			BorderSizePixel = 0,
+		})
+		round(frame, 8)
+		local name = text(frame, "Title", UDim2.fromOffset(12, 6), UDim2.fromOffset(170, 22), 17, WHITE, true)
+		name.Text = item.name
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		local steps = text(frame, "Steps", UDim2.fromOffset(186, 6), UDim2.fromOffset(130, 22), 16, GOLD, true)
+		steps.TextXAlignment = Enum.TextXAlignment.Right
+		local detail = text(frame, "Detail", UDim2.fromOffset(12, 28), UDim2.fromOffset(306, 30), 13, SOFT)
+		detail.TextXAlignment = Enum.TextXAlignment.Left
+		local buy = button(frame, "Buy", UDim2.new(1, -140, 0, 9), UDim2.fromOffset(130, 44), OFF, "", 16)
+		buy.Activated:Connect(function()
+			if fortId then
+				onAction("defend", fortId, key)
+			end
+		end)
+		fortRows[key] = { frame = frame, detail = detail, steps = steps, buy = buy }
+	end
+
+	local function fortIndex(): number
+		for i, base in fortState.bases do
+			if base.id == fortId then
+				return i
+			end
+		end
+		return 1
+	end
+	local function drawForts()
+		if not fortState then
+			return
+		end
+		local count = #fortState.bases
+		local index = fortIndex()
+		local base = fortState.bases[index]
+		fortId = if base then base.id else nil
+		fortEmpty.Visible = base == nil
+		fortBack.Visible = count > 1
+		fortNext.Visible = count > 1
+		fortNote.Visible = base ~= nil
+		fortName.Text = if base then Config.baseName(base.id) else ""
+		fortInfo.Text = if base then "Level " .. base.level .. " base, " .. index .. " of " .. count .. " you own" else ""
+		for key, r in fortRows do
+			r.frame.Visible = base ~= nil
+			if base then
+				local built = base.built[key]
+				local cost = Config.defenseCost(base.id, key, built, base.level, fortState.best)
+				r.buy.Text = if cost then Config.short(cost) .. " coins" elseif key == "strength" then "Up to date" else "MAX"
+				r.buy.BackgroundColor3 = if cost and fortState.coins >= cost then GREEN else OFF
+				if key == "strength" then
+					local goal = math.max(base.level, Config.strengthLevel(base.id, fortState.best))
+					r.steps.Text = "Lv " .. base.level .. (if goal > base.level then " > " .. goal else "")
+				else
+					r.steps.Text = built .. " / " .. Config.Defenses[key].max
+				end
+			end
+		end
+	end
+	local FORT_TEXT: { [string]: string } = {
+		strength = "Brings towers, spikes and cannon up to the strength of your ninjas",
+		walls = "Each: towers +" .. Config.WALL_HP * 100 .. "% health, capturing takes " .. Config.WALL_CAPTURE .. "s longer",
+		towers = "Each: one more archer tower that must be destroyed",
+		spikes = "Each: hurts every enemy inside the base all the time",
+		cannon = "Hits groups every " .. Config.CANNON_EVERY .. "s, harder each time. Silent once all towers fall",
+	}
+	for key, r in fortRows do
+		r.detail.Text = FORT_TEXT[key]
+	end
+	local function turnFort(by: number)
+		if fortState and #fortState.bases > 0 then
+			fortId = fortState.bases[(fortIndex() - 1 + by) % #fortState.bases + 1].id
+			drawForts()
+		end
+	end
+	fortBack.Activated:Connect(function()
+		turnFort(-1)
+	end)
+	fortNext.Activated:Connect(function()
+		turnFort(1)
+	end)
+	openForts.Activated:Connect(function()
+		forts.Visible = not forts.Visible
+		board.Visible = false
+		market.Visible = false
+		drawForts()
+	end)
+	-- state: bases you own (id, level, built: steps of each defense), coins, best
+	local setDefenses = function(state: any)
+		fortState = state
+		if forts.Visible then
+			drawForts()
+		end
+	end
+
 	openRanks.Activated:Connect(function()
+		forts.Visible = false
 		board.Visible = not board.Visible
 		market.Visible = false
 		drawBoard()
@@ -449,7 +571,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks }
+	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -507,6 +629,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	function hud.openMarket()
 		board.Visible = false
+		forts.Visible = false
 		market.Visible = true
 	end
 

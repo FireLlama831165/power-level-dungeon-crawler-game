@@ -58,12 +58,7 @@ local function ownerColor(lane: number): Color3
 end
 
 local function baseName(base: any): string
-	if base.kind == "main" then
-		return "Main City"
-	elseif base.kind == "bonus" then
-		return "Bonus City"
-	end
-	return Config.CityNames[base.lane] .. (if base.kind == "outer" then " Outer Base" else " Inner Base")
+	return Config.baseName(base.id)
 end
 
 local function ownerName(lane: number): string
@@ -87,6 +82,16 @@ function hooks.towers(base: any)
 	for i, tower in base.towers do
 		view.towers[i] = World.tower(view.model, tower, ownerColor(base.owner))
 	end
+end
+
+function hooks.defenses(base: any)
+	if views then
+		World.fortify(views.bases[base.id], base, ownerColor(base.owner))
+	end
+end
+
+function hooks.blast(base: any, unit: any)
+	shot:FireAllClients(views.bases[base.id].cannon, Vector3.new(unit.x, 2, unit.z), true)
 end
 
 function hooks.owner(base: any, previous: number)
@@ -188,6 +193,9 @@ local function showBases()
 		local model: Model = view.model
 		model:SetAttribute("Owner", base.owner)
 		model:SetAttribute("Level", base.level)
+		for key in Config.Defenses do
+			model:SetAttribute("Built_" .. key, base.defenses[key] or 0)
+		end
 		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
 		if base.kind == "bonus" then
 			local leader, seconds = sim.leader(base)
@@ -498,12 +506,18 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		end
 		return nil, nil
 	end,
+	defend = function(lane, id, key)
+		if type(id) == "string" and type(key) == "string" then
+			return sim.buyDefense(lane, id, key)
+		end
+		return nil, nil
+	end,
 	recall = function(lane)
 		return sim.recall(lane)
 	end,
 }
 
-local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", send = "march", recall = "march" }
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", defend = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?

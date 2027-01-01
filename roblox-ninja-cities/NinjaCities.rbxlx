@@ -90,6 +90,26 @@ Config.REGEN_DELAY = 8
 Config.CAPTURE_TIME = 5
 Config.NEW_PLAYER_SHIELD = 180 -- seconds nobody else can attack a new player's two bases
 
+-- Defenses players can build at any base they own, each up to `max` times. They fall when the base is lost.
+-- `cost` is in seconds of the coins one ninja of the base's level makes, and STEP_COST raises it each time.
+Config.Defenses = {
+	strength = { order = 1, name = "Strengthen", cost = 90, max = math.huge }, -- raises the whole base's level
+	walls = { order = 2, name = "Stone Walls", cost = 40, max = 3 },
+	towers = { order = 3, name = "Archer Towers", cost = 60, max = 3 },
+	spikes = { order = 4, name = "Spike Traps", cost = 50, max = 3 },
+	cannon = { order = 5, name = "Fire Cannon", cost = 80, max = 3 },
+}
+Config.DEFENSE_STEP_COST = { 1, 2.5, 6 }
+Config.STRENGTH_BELOW = 1 -- Strengthen brings a base to this far below its owner's best ninja...
+Config.STRENGTH_BELOW_MAIN = 3 -- ...or this far in the Main City, so a king can still be beaten
+Config.WALL_HP = 0.25 -- extra tower health for each step of walls
+Config.WALL_CAPTURE = 2 -- extra seconds to capture, for each step of walls
+Config.SPIKE_DAMAGE = 0.05 -- of a ninja's damage per second, for each step, to every enemy in the base
+Config.CANNON_DAMAGE = 0.4 -- seconds of a ninja's damage, for each step, to every enemy near where it lands
+Config.CANNON_EVERY = 4 -- seconds
+Config.CANNON_RANGE = 52
+Config.CANNON_BLAST = 9
+
 -- Bonus Cities: they pop up on the ring road, and whoever holds one longest wins its prize
 Config.EVENT_EVERY = 600 -- seconds from one event to the next
 Config.EVENT_LENGTH = 150
@@ -200,6 +220,32 @@ function Config.upgradeCost(key: string, owned: number): number?
 end
 
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
+-- "main", "inner3", "outer3" or "bonus3" in words
+function Config.baseName(id: string): string
+	local kind = string.sub(id, 1, 5)
+	if id == "main" then
+		return "Main City"
+	elseif kind == "bonus" then
+		return "Bonus City"
+	end
+	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
+end
+
+-- The level Strengthen brings a base to.
+function Config.strengthLevel(id: string, best: number): number
+	return math.max(1, best - (if id == "main" then Config.STRENGTH_BELOW_MAIN else Config.STRENGTH_BELOW))
+end
+
+-- What the next step of a defense costs at a base, or nil if there is nothing more to build.
+function Config.defenseCost(id: string, key: string, built: number, level: number, best: number): number?
+	local item = (Config.Defenses :: any)[key]
+	if key == "strength" then
+		local goal = Config.strengthLevel(id, best)
+		return if goal > level then math.floor(item.cost * Config.ninjaIncome(goal)) else nil
+	end
+	return if built < item.max then math.floor(item.cost * (Config.DEFENSE_STEP_COST[built + 1] or 1) * Config.ninjaIncome(level)) else nil
+end
+
 function Config.playerName(display: string, username: string): string
 	return if display == username then username else display .. " (@" .. username .. ")"
 end
@@ -602,12 +648,7 @@ local function ownerColor(lane: number): Color3
 end
 
 local function baseName(base: any): string
-	if base.kind == "main" then
-		return "Main City"
-	elseif base.kind == "bonus" then
-		return "Bonus City"
-	end
-	return Config.CityNames[base.lane] .. (if base.kind == "outer" then " Outer Base" else " Inner Base")
+	return Config.baseName(base.id)
 end
 
 local function ownerName(lane: number): string
@@ -631,6 +672,16 @@ function hooks.towers(base: any)
 	for i, tower in base.towers do
 		view.towers[i] = World.tower(view.model, tower, ownerColor(base.owner))
 	end
+end
+
+function hooks.defenses(base: any)
+	if views then
+		World.fortify(views.bases[base.id], base, ownerColor(base.owner))
+	end
+end
+
+function hooks.blast(base: any, unit: any)
+	shot:FireAllClients(views.bases[base.id].cannon, Vector3.new(unit.x, 2, unit.z), true)
 end
 
 function hooks.owner(base: any, previous: number)
@@ -732,6 +783,9 @@ local function showBases()
 		local model: Model = view.model
 		model:SetAttribute("Owner", base.owner)
 		model:SetAttribute("Level", base.level)
+		for key in Config.Defenses do
+			model:SetAttribute("Built_" .. key, base.defenses[key] or 0)
+		end
 		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
 		if base.kind == "bonus" then
 			local leader, seconds = sim.leader(base)
@@ -1042,12 +1096,18 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		end
 		return nil, nil
 	end,
+	defend = function(lane, id, key)
+		if type(id) == "string" and type(key) == "string" then
+			return sim.buyDefense(lane, id, key)
+		end
+		return nil, nil
+	end,
 	recall = function(lane)
 		return sim.recall(lane)
 	end,
 }
 
-local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", send = "march", recall = "march" }
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", defend = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?
@@ -1264,6 +1324,8 @@ export type Base = {
 	lastFight: number,
 	guard: number, -- level of its original defenders
 	prize: string?, -- Bonus Cities only: "coins" or "ninjas"
+	defenses: { [string]: number }, -- steps built of each of Config.Defenses
+	nextBlast: number, -- when its cannon can fire again
 	held: { [number]: number }, -- Bonus Cities only: seconds held by each lane
 }
 export type City = {
@@ -1383,13 +1445,43 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 	---------------------------------------------------------------- bases
 
+	local function towerHealth(base: Base): number
+		return Config.hp(base.level) * Config.TOWER_HP * (1 + Config.WALL_HP * (base.defenses.walls or 0))
+	end
+
+	-- After the base gets stronger: towers keep the share of health they had, so this is no instant repair.
+	local function refitTowers(base: Base)
+		local maxHp = towerHealth(base)
+		for _, tower in base.towers do
+			tower.hp = tower.hp / tower.maxHp * maxHp
+			tower.maxHp = maxHp
+		end
+	end
+
+	-- An extra tower bought by the owner. These stand clear of the roads and the first towers.
+	local function addTower(base: Base, number: number)
+		local angle = if base.kind == "main" then (number - 0.75) * math.pi / 2 else Config.angle(base.lane) + ({ 0.25, 1.25, 0.75 })[number] * math.pi
+		local hp = towerHealth(base)
+		table.insert(base.towers, {
+			x = base.x + math.cos(angle) * base.radius * 0.8,
+			z = base.z + math.sin(angle) * base.radius * 0.8,
+			hp = hp,
+			maxHp = hp,
+			lastHurt = -100,
+			nextShot = 0,
+		})
+	end
+
+	-- Gives a base its starting towers, and clears away anything its last owner built.
 	local function setTowers(base: Base, level: number)
 		base.level = level
+		base.defenses = {}
+		emit("defenses", base)
 		local count = Config.Garrison[base.kind].towers
 		base.towers = {}
 		for i = 1, count do
 			local angle = Config.angle(math.max(base.lane, 1)) + math.pi / count + (i - 1) / count * math.pi * 2
-			local hp = Config.hp(level) * Config.TOWER_HP
+			local hp = towerHealth(base)
 			base.towers[i] = {
 				x = base.x + math.cos(angle) * base.radius * 0.8,
 				z = base.z + math.sin(angle) * base.radius * 0.8,
@@ -1441,6 +1533,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			lastFight = -100,
 			guard = Config.Garrison[kind].level,
 			prize = nil,
+			defenses = {},
+			nextBlast = 0,
 			held = {},
 		}
 		Sim.bases[id] = base
@@ -2066,6 +2160,83 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 	end
 
+	-- Spikes hurt every enemy in the base. The cannon bursts among them, until every tower has fallen.
+	local function stepDefenses(base: Base, field: { Unit }, dt: number, damage: { [any]: number })
+		local spikes, cannon = base.defenses.spikes or 0, base.defenses.cannon or 0
+		if base.owner == 0 or spikes + cannon == 0 then
+			return
+		end
+		if spikes > 0 then
+			for _, unit in field do
+				if unit.owner ~= base.owner and distance(unit.x, unit.z, base.x, base.z) <= base.radius then
+					damage[unit] = (damage[unit] or 0) + Config.damage(base.level) * Config.SPIKE_DAMAGE * spikes * dt
+				end
+			end
+		end
+		if cannon == 0 or Sim.now < base.nextBlast then
+			return
+		end
+		local standing = false
+		for _, tower in base.towers do
+			standing = standing or tower.hp > 0
+		end
+		local target: Unit? = nil
+		local range = Config.CANNON_RANGE
+		for _, unit in field do
+			local d = distance(unit.x, unit.z, base.x, base.z)
+			if unit.owner ~= base.owner and d < range then
+				range = d
+				target = unit
+			end
+		end
+		if standing and target then
+			base.nextBlast = Sim.now + Config.CANNON_EVERY
+			for _, unit in field do
+				if unit.owner ~= base.owner and distance(unit.x, unit.z, target.x, target.z) <= Config.CANNON_BLAST then
+					damage[unit] = (damage[unit] or 0) + Config.damage(base.level) * Config.CANNON_DAMAGE * cannon
+				end
+			end
+			emit("blast", base, target)
+		end
+	end
+
+	-- Builds the next step of a defense at a base the player owns.
+	function Sim.buyDefense(lane: number, id: string, key: string): (boolean, string)
+		local base, city = Sim.bases[id], Sim.cities[lane]
+		local item = Config.Defenses[key]
+		if not base or not item or base.owner ~= lane or base.kind == "bonus" then
+			return false, "You can only build defenses at bases you own."
+		end
+		local built = base.defenses[key] or 0
+		local cost = Config.defenseCost(id, key, built, base.level, city.best)
+		if not cost then
+			return false, if key == "strength" then "Get a stronger ninja to strengthen this base further." else item.name .. " can't go any higher here."
+		end
+		for _, unit in Sim.units do
+			if not unit.pad and unit.owner > 0 and unit.owner ~= lane and distance(unit.x, unit.z, base.x, base.z) <= base.radius + 10 then
+				return false, "You can't build there while it is under attack!"
+			end
+		end
+		if city.coins < cost then
+			return false, "You need " .. Config.short(cost) .. " coins for that."
+		end
+		city.coins -= cost
+		if key == "strength" then
+			base.level = Config.strengthLevel(id, city.best)
+			refitTowers(base)
+			return true, Config.baseName(id) .. " is now level " .. base.level .. "!"
+		end
+		base.defenses[key] = built + 1
+		if key == "walls" then
+			refitTowers(base)
+		elseif key == "towers" then
+			addTower(base, built + 1)
+			emit("towers", base)
+		end
+		emit("defenses", base)
+		return true, item.name .. " built at the " .. Config.baseName(id) .. "!"
+	end
+
 	local function stepCapture(base: Base, field: { Unit }, dt: number)
 		local capturer, contested, defended, strongest = 0, false, false, 1
 		for _, unit in field do
@@ -2094,7 +2265,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			base.capturer = capturer
 			base.progress = 0
 		end
-		base.progress += dt / Config.CAPTURE_TIME
+		base.progress += dt / (Config.CAPTURE_TIME + Config.WALL_CAPTURE * (base.defenses.walls or 0))
 		if base.progress >= 1 then
 			local previous = base.owner
 			base.owner = capturer
@@ -2252,6 +2423,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		for _, base in Sim.bases do
 			stepTowers(base, field, damage)
+			stepDefenses(base, field, dt, damage)
 		end
 		for thing, amount in damage do
 			thing.hp -= amount
@@ -3334,6 +3506,104 @@ function World.tower(parent: Instance, tower: any, color: Color3): any
 	return { model = model, bar = bar, fill = fill }
 end
 
+-- Draws the defenses an owner has built at a base: walls round the sides, spikes on the roads in, and a cannon.
+function World.fortify(view: any, base: any, color: Color3)
+	local old = view.works :: Model?
+	if old then
+		old:Destroy()
+		view.works = nil
+	end
+	local walls, spikes, cannon = base.defenses.walls or 0, base.defenses.spikes or 0, base.defenses.cannon or 0
+	if walls + spikes + cannon == 0 then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "Defenses"
+	local main = base.kind == "main"
+	local home = if main then CFrame.identity else CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
+	local roads = if main then Config.MAX_PLAYERS else 2
+
+	if walls > 0 then -- an arc between each pair of roads
+		local height = 3 + walls * 1.8
+		local reach = base.radius + 4
+		local arc = math.pi * 2 / roads - 30 / reach
+		local pieces = if main then 4 else 9
+		local long = arc * reach / pieces
+		for road = 1, roads do
+			for i = 1, pieces do
+				local turn = home * CFrame.Angles(0, (road - 0.5) / roads * math.pi * 2 + ((i - 0.5) / pieces - 0.5) * arc, 0) * CFrame.new(0, 0, -reach)
+				deco(model, "Rampart", Vector3.new(long + 0.5, height, 2.6), turn * CFrame.new(0, height / 2, 0), if i % 2 == 0 then STONE else shade(STONE, 0.92), M.Brick)
+				deco(model, "RampartFoot", Vector3.new(long + 0.7, 1.4, 3.6), turn * CFrame.new(0, 0.7, 0), DARK_STONE, M.Slate)
+				if walls >= 2 then
+					for _, side in { -0.27, 0.27 } do
+						deco(model, "Crenel", Vector3.new(long * 0.3, 1.5, 2.6), turn * CFrame.new(side * long, height + 0.75, 0), STONE, M.Brick)
+					end
+				end
+				if walls >= 3 then
+					deco(model, "RampartBand", Vector3.new(long + 0.6, 0.6, 2.9), turn * CFrame.new(0, height - 1, 0), color, M.Metal)
+				end
+			end
+			for _, side in { -0.5, 0.5 } do -- a round turret at each end
+				local turn = home * CFrame.Angles(0, (road - 0.5) / roads * math.pi * 2 + side * arc, 0) * CFrame.new(0, 0, -reach)
+				column(model, "Turret", 4.4, height + 1.6, turn, shade(STONE, 0.86), M.Brick)
+				column(model, "TurretCap", 5.2, 0.7, turn * CFrame.new(0, height + 1.6, 0), color, M.ClayRoofTiles)
+				if walls >= 3 then
+					ball(model, "TurretLamp", 1.5, turn * Vector3.new(0, height + 3, 0), LIGHT, M.Neon)
+				end
+			end
+		end
+	end
+
+	for road = 1, if spikes > 0 then roads else 0 do
+		for line = 1, spikes do
+			local across = home * CFrame.Angles(0, road / roads * math.pi * 2, 0) * CFrame.new(0, World.GROUND, -base.radius + line * 3)
+			deco(model, "SpikeBed", Vector3.new(15, 0.3, 1.8), across * CFrame.new(0, 0.1, 0), DARK_WOOD, M.Wood)
+			for i = -4, 4 do
+				local spot = across * CFrame.new(i * 1.7, 0, if i % 2 == 0 then 0.35 else -0.35) * CFrame.Angles(-0.35, 0, 0)
+				deco(model, "Spike", Vector3.new(0.5, 1.5, 0.5), spot * CFrame.new(0, 0.8, 0), IRON, M.Metal)
+				deco(model, "SpikeTip", Vector3.new(0.25, 0.9, 0.25), spot * CFrame.new(0, 1.9, 0), Color3.fromRGB(205, 210, 220), M.Metal)
+			end
+		end
+	end
+
+	if cannon > 0 then
+		local s = 0.9 + cannon * 0.25
+		-- Clear of the towers, tents and flags, and facing the road from the Main City (or out from it)
+		local stand = if main then CFrame.Angles(0, math.pi / 8, 0) * CFrame.new(0, World.GROUND, -25) else home * CFrame.new(9, World.GROUND, -6) * CFrame.Angles(0, 0.35, 0)
+		column(model, "CannonBase", 8 * s, 0.9, stand, DARK_STONE, M.Slate)
+		column(model, "CannonRing", 7 * s, 0.3, stand * CFrame.new(0, 0.9, 0), color, M.Metal)
+		local BRONZE = Color3.fromRGB(176, 118, 62)
+		for _, side in { -1, 1 } do
+			deco(model, "CannonSide", Vector3.new(0.5, 2.4, 4.2) * s, stand * CFrame.new(side * 1.5 * s, 1 + 1.2 * s, 0.4 * s), DARK_WOOD, M.Wood)
+			local wheel = deco(model, "CannonWheel", Vector3.new(0.5, 2.8, 2.8) * s, stand * CFrame.new(side * 2 * s, 1 + 1.4 * s, 0.8 * s), shade(DARK_WOOD, 1.4), M.Wood)
+			wheel.Shape = Enum.PartType.Cylinder
+			ball(model, "CannonHub", 0.9 * s, stand * Vector3.new(side * 2.2 * s, 1 + 1.4 * s, 0.8 * s), GOLD, M.Metal)
+		end
+		local barrelAt = stand * CFrame.new(0, 1 + 2.5 * s, 0) * CFrame.Angles(0.35, 0, 0) -- muzzle towards -Z, tipped up
+		local function tube(name: string, width: number, long: number, along: number, tint: Color3, material: Enum.Material)
+			local p = deco(model, name, Vector3.new(long, width, width) * s, barrelAt * CFrame.new(0, 0, along * s) * CFrame.Angles(0, math.pi / 2, 0), tint, material)
+			p.Shape = Enum.PartType.Cylinder
+		end
+		tube("CannonBarrel", 1.9, 5.6, -1, BRONZE, M.Metal)
+		tube("CannonMuzzle", 2.5, 0.9, -3.8, shade(BRONZE, 1.25), M.Metal)
+		tube("CannonFire", 1.5, 0.3, -4.2, LIGHT, M.Neon)
+		tube("CannonBand", 2.2, 0.4, 0.6, GOLD, M.Metal)
+		tube("CannonBand", 2.2, 0.4, -1.6, GOLD, M.Metal)
+		ball(model, "CannonBack", 2.1 * s, barrelAt * Vector3.new(0, 0, 1.9 * s), BRONZE, M.Metal)
+		for i = 1, cannon + 2 do
+			ball(model, "CannonBall", 1.1, stand * Vector3.new(3.1 * s + i % 2, 1.4, -1.5 + i * 0.9), IRON, M.Metal)
+		end
+		if cannon >= 3 then -- dragon horns
+			for _, side in { -1, 1 } do
+				beam(model, "CannonHorn", barrelAt, Vector3.new(side * 0.8, 0.9, -2.6) * s, Vector3.new(side * 1.5, 2.2, -0.8) * s, 0.35 * s, 0.35 * s, GOLD, M.Metal)
+			end
+		end
+		view.cannon = (barrelAt * CFrame.new(0, 0, -4.4 * s)).Position
+	end
+	model.Parent = view.model
+	view.works = model
+end
+
 -- Real terrain grass, which grows blades that sway, with bare earth under everything paved.
 local function plantGrass(size: number)
 	local terrain = workspace.Terrain
@@ -3678,7 +3948,7 @@ for _, name in {
 	"RugMark", "PostBand", "TasselTop", "CounterPlank", "Rivet", "Fringe", "JarLid", "CharmInk", "MaskTooth", "Book",
 	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
-	"Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
+	"Crenel", "RampartBand", "SpikeTip", "CannonHub", "CannonBall", "Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
 } do
 	tiny[name] = true
 end
@@ -3995,7 +4265,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	-- Upgrades
-	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 196)
+	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 252)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
 	local buys: { [string]: TextButton } = {}
 	local details: { [string]: TextLabel } = {}
@@ -4044,7 +4314,129 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		goods[key] = b
 	end
 
+	-- Defenses for the bases you own
+	local openForts = button(shop, "OpenDefenses", UDim2.fromOffset(10, 196), UDim2.new(1, -20, 0, 46), Color3.fromRGB(64, 132, 220), "Base Defenses", 18)
+	local forts = panel("Defenses", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
+	forts.Visible = false
+	forts.ZIndex = 6
+	text(forts, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Base Defenses"
+	local closeForts = button(forts, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeForts.Activated:Connect(function()
+		forts.Visible = false
+	end)
+	local fortBack = button(forts, "Back", UDim2.fromOffset(14, 50), UDim2.fromOffset(50, 40), STALL, "<", 22)
+	local fortNext = button(forts, "Next", UDim2.new(1, -64, 0, 50), UDim2.fromOffset(50, 40), STALL, ">", 22)
+	local fortName = text(forts, "Base", UDim2.fromOffset(70, 48), UDim2.new(1, -140, 0, 24), 19, WHITE, true)
+	local fortInfo = text(forts, "Info", UDim2.fromOffset(70, 72), UDim2.new(1, -140, 0, 20), 13, SOFT)
+	local fortEmpty = text(forts, "Empty", UDim2.fromOffset(40, 200), UDim2.new(1, -80, 0, 80), 18, SOFT)
+	fortEmpty.Text = "You don't own a base yet. Send ninjas to one on the War Map, then come back to fortify it."
+	local fortNote = text(forts, "Note", UDim2.fromOffset(10, 444), UDim2.new(1, -20, 0, 22), 13, SOFT)
+	fortNote.Text = "Defenses are destroyed if you lose the base."
+	local fortId: string? = nil
+	local fortState: any = nil
+	type Fort = { frame: Frame, detail: TextLabel, steps: TextLabel, buy: TextButton }
+	local fortRows: { [string]: Fort } = {}
+	for key, item in Config.Defenses do
+		local frame = make("Frame", forts, {
+			Name = key,
+			Position = UDim2.fromOffset(14, 102 + (item.order - 1) * 68),
+			Size = UDim2.new(1, -28, 0, 62),
+			BackgroundColor3 = INK,
+			BorderSizePixel = 0,
+		})
+		round(frame, 8)
+		local name = text(frame, "Title", UDim2.fromOffset(12, 6), UDim2.fromOffset(170, 22), 17, WHITE, true)
+		name.Text = item.name
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		local steps = text(frame, "Steps", UDim2.fromOffset(186, 6), UDim2.fromOffset(130, 22), 16, GOLD, true)
+		steps.TextXAlignment = Enum.TextXAlignment.Right
+		local detail = text(frame, "Detail", UDim2.fromOffset(12, 28), UDim2.fromOffset(306, 30), 13, SOFT)
+		detail.TextXAlignment = Enum.TextXAlignment.Left
+		local buy = button(frame, "Buy", UDim2.new(1, -140, 0, 9), UDim2.fromOffset(130, 44), OFF, "", 16)
+		buy.Activated:Connect(function()
+			if fortId then
+				onAction("defend", fortId, key)
+			end
+		end)
+		fortRows[key] = { frame = frame, detail = detail, steps = steps, buy = buy }
+	end
+
+	local function fortIndex(): number
+		for i, base in fortState.bases do
+			if base.id == fortId then
+				return i
+			end
+		end
+		return 1
+	end
+	local function drawForts()
+		if not fortState then
+			return
+		end
+		local count = #fortState.bases
+		local index = fortIndex()
+		local base = fortState.bases[index]
+		fortId = if base then base.id else nil
+		fortEmpty.Visible = base == nil
+		fortBack.Visible = count > 1
+		fortNext.Visible = count > 1
+		fortNote.Visible = base ~= nil
+		fortName.Text = if base then Config.baseName(base.id) else ""
+		fortInfo.Text = if base then "Level " .. base.level .. " base, " .. index .. " of " .. count .. " you own" else ""
+		for key, r in fortRows do
+			r.frame.Visible = base ~= nil
+			if base then
+				local built = base.built[key]
+				local cost = Config.defenseCost(base.id, key, built, base.level, fortState.best)
+				r.buy.Text = if cost then Config.short(cost) .. " coins" elseif key == "strength" then "Up to date" else "MAX"
+				r.buy.BackgroundColor3 = if cost and fortState.coins >= cost then GREEN else OFF
+				if key == "strength" then
+					local goal = math.max(base.level, Config.strengthLevel(base.id, fortState.best))
+					r.steps.Text = "Lv " .. base.level .. (if goal > base.level then " > " .. goal else "")
+				else
+					r.steps.Text = built .. " / " .. Config.Defenses[key].max
+				end
+			end
+		end
+	end
+	local FORT_TEXT: { [string]: string } = {
+		strength = "Brings towers, spikes and cannon up to the strength of your ninjas",
+		walls = "Each: towers +" .. Config.WALL_HP * 100 .. "% health, capturing takes " .. Config.WALL_CAPTURE .. "s longer",
+		towers = "Each: one more archer tower that must be destroyed",
+		spikes = "Each: hurts every enemy inside the base all the time",
+		cannon = "Hits groups every " .. Config.CANNON_EVERY .. "s, harder each time. Silent once all towers fall",
+	}
+	for key, r in fortRows do
+		r.detail.Text = FORT_TEXT[key]
+	end
+	local function turnFort(by: number)
+		if fortState and #fortState.bases > 0 then
+			fortId = fortState.bases[(fortIndex() - 1 + by) % #fortState.bases + 1].id
+			drawForts()
+		end
+	end
+	fortBack.Activated:Connect(function()
+		turnFort(-1)
+	end)
+	fortNext.Activated:Connect(function()
+		turnFort(1)
+	end)
+	openForts.Activated:Connect(function()
+		forts.Visible = not forts.Visible
+		board.Visible = false
+		market.Visible = false
+		drawForts()
+	end)
+	-- state: bases you own (id, level, built: steps of each defense), coins, best
+	local setDefenses = function(state: any)
+		fortState = state
+		if forts.Visible then
+			drawForts()
+		end
+	end
+
 	openRanks.Activated:Connect(function()
+		forts.Visible = false
 		board.Visible = not board.Visible
 		market.Visible = false
 		drawBoard()
@@ -4208,7 +4600,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks }
+	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses }
 
 	function hud.resize(viewport: Vector2)
 		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
@@ -4266,6 +4658,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 
 	function hud.openMarket()
 		board.Visible = false
+		forts.Visible = false
 		market.Visible = true
 	end
 
@@ -4431,7 +4824,28 @@ local function burst(position: Vector3, color: Color3, size: number)
 	fade(p, 0.4, { Size = Vector3.one * size, Transparency = 1 })
 end
 
-shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3)
+local FIRE = Color3.fromRGB(255, 130, 40)
+shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3, cannon: boolean?)
+	if cannon then -- a fireball in two halves of a low arc, then a blast where it lands
+		local top = (from + to) / 2 + Vector3.new(0, 9, 0)
+		local ball = effectPart(Vector3.one * 2.4, CFrame.new(from), FIRE)
+		ball.Shape = Enum.PartType.Ball
+		burst(from, FIRE, 5)
+		Audio.at("attack5", from, 0.7)
+		local rise = TweenService:Create(ball, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { CFrame = CFrame.new(top) })
+		rise.Completed:Once(function()
+			local fall = TweenService:Create(ball, TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { CFrame = CFrame.new(to) })
+			fall.Completed:Once(function()
+				ball:Destroy()
+				burst(to, FIRE, Config.CANNON_BLAST * 2)
+				burst(to, Color3.fromRGB(255, 225, 130), Config.CANNON_BLAST)
+				Audio.at("boom", to, 1.2)
+			end)
+			fall:Play()
+		end)
+		rise:Play()
+		return
+	end
 	local p = effectPart(Vector3.new(0.25, 0.25, 3), CFrame.lookAt(from, to), Color3.fromRGB(255, 230, 150))
 	Audio.at("arrow", from)
 	fade(p, 0.18, { CFrame = CFrame.lookAt(to, to + (to - from)) })
@@ -4926,6 +5340,7 @@ while true do
 	hud.setHome(player:GetAttribute("HomeWait") or 0)
 	local owners, levels = {}, {}
 	local prizes, leaders = {}, {}
+	local mine: { any } = {}
 	for _, model in map:GetChildren() do
 		local owner = model:GetAttribute("Owner")
 		if owner then
@@ -4933,6 +5348,13 @@ while true do
 			levels[model.Name] = model:GetAttribute("Level")
 			prizes[model.Name] = model:GetAttribute("Prize")
 			leaders[model.Name] = model:GetAttribute("Leader")
+			if owner == lane and string.sub(model.Name, 1, 5) ~= "bonus" then
+				local built = {}
+				for key in Config.Defenses do
+					built[key] = model:GetAttribute("Built_" .. key) or 0
+				end
+				table.insert(mine, { id = model.Name, level = model:GetAttribute("Level") or 1, built = built })
+			end
 		end
 	end
 	local boosts, bought = {}, {}
@@ -4951,6 +5373,10 @@ while true do
 		bought = bought,
 	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
+	table.sort(mine, function(a: any, b: any)
+		return a.id < b.id
+	end)
+	hud.setDefenses({ bases = mine, coins = player:GetAttribute("Coins") or 0, best = player:GetAttribute("Best") or 1 })
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
 	task.wait(0.2)
 end

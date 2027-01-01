@@ -70,6 +70,26 @@ Config.REGEN_DELAY = 8
 Config.CAPTURE_TIME = 5
 Config.NEW_PLAYER_SHIELD = 180 -- seconds nobody else can attack a new player's two bases
 
+-- Defenses players can build at any base they own, each up to `max` times. They fall when the base is lost.
+-- `cost` is in seconds of the coins one ninja of the base's level makes, and STEP_COST raises it each time.
+Config.Defenses = {
+	strength = { order = 1, name = "Strengthen", cost = 90, max = math.huge }, -- raises the whole base's level
+	walls = { order = 2, name = "Stone Walls", cost = 40, max = 3 },
+	towers = { order = 3, name = "Archer Towers", cost = 60, max = 3 },
+	spikes = { order = 4, name = "Spike Traps", cost = 50, max = 3 },
+	cannon = { order = 5, name = "Fire Cannon", cost = 80, max = 3 },
+}
+Config.DEFENSE_STEP_COST = { 1, 2.5, 6 }
+Config.STRENGTH_BELOW = 1 -- Strengthen brings a base to this far below its owner's best ninja...
+Config.STRENGTH_BELOW_MAIN = 3 -- ...or this far in the Main City, so a king can still be beaten
+Config.WALL_HP = 0.25 -- extra tower health for each step of walls
+Config.WALL_CAPTURE = 2 -- extra seconds to capture, for each step of walls
+Config.SPIKE_DAMAGE = 0.05 -- of a ninja's damage per second, for each step, to every enemy in the base
+Config.CANNON_DAMAGE = 0.4 -- seconds of a ninja's damage, for each step, to every enemy near where it lands
+Config.CANNON_EVERY = 4 -- seconds
+Config.CANNON_RANGE = 52
+Config.CANNON_BLAST = 9
+
 -- Bonus Cities: they pop up on the ring road, and whoever holds one longest wins its prize
 Config.EVENT_EVERY = 600 -- seconds from one event to the next
 Config.EVENT_LENGTH = 150
@@ -180,6 +200,32 @@ function Config.upgradeCost(key: string, owned: number): number?
 end
 
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx" }
+-- "main", "inner3", "outer3" or "bonus3" in words
+function Config.baseName(id: string): string
+	local kind = string.sub(id, 1, 5)
+	if id == "main" then
+		return "Main City"
+	elseif kind == "bonus" then
+		return "Bonus City"
+	end
+	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
+end
+
+-- The level Strengthen brings a base to.
+function Config.strengthLevel(id: string, best: number): number
+	return math.max(1, best - (if id == "main" then Config.STRENGTH_BELOW_MAIN else Config.STRENGTH_BELOW))
+end
+
+-- What the next step of a defense costs at a base, or nil if there is nothing more to build.
+function Config.defenseCost(id: string, key: string, built: number, level: number, best: number): number?
+	local item = (Config.Defenses :: any)[key]
+	if key == "strength" then
+		local goal = Config.strengthLevel(id, best)
+		return if goal > level then math.floor(item.cost * Config.ninjaIncome(goal)) else nil
+	end
+	return if built < item.max then math.floor(item.cost * (Config.DEFENSE_STEP_COST[built + 1] or 1) * Config.ninjaIncome(level)) else nil
+end
+
 function Config.playerName(display: string, username: string): string
 	return if display == username then username else display .. " (@" .. username .. ")"
 end

@@ -317,4 +317,104 @@ sim.leave(1)
 sim.join(1, { best = 6 })
 check("an older save gets a record from its best level", sim.cities[1].record == six)
 
+-- Defenses
+sim = fresh(1, 2)
+sim.cities[1].shieldUntil, sim.cities[2].shieldUntil = 0, 0
+sim.cities[1].coins = 1e15
+check("only bases you own can be fortified", not sim.buyDefense(1, "outer1", "walls") and not sim.buyDefense(1, "outer2", "walls") and not sim.buyDefense(1, "nowhere", "walls"))
+local function own(s, lane, id, level)
+	local base = s.bases[id]
+	for uid, unit in s.units do
+		if unit.baseId == id then s.units[uid] = nil end
+	end
+	for _, tower in base.towers do tower.hp = 0 end
+	local helper = s.spawnOnPad(lane, level)
+	s.cities[lane].pads[helper.pad] = nil
+	helper.pad, helper.baseId, helper.x, helper.z = nil, id, base.x, base.z
+	run(s, 6)
+	assert(base.owner == lane, "helper took the base")
+	return base, helper
+end
+local base, holder = own(sim, 1, "outer1", 6)
+local plainHp, before = base.towers[1].maxHp, sim.cities[1].coins
+local cost = Config.defenseCost("outer1", "walls", 0, base.level, 6)
+base.towers[1].hp = plainHp / 2
+check("walls cost coins and strengthen towers without repairing them", sim.buyDefense(1, "outer1", "walls") and math.abs(before - sim.cities[1].coins - cost) < 1 and base.towers[1].maxHp == plainHp * 1.25 and base.towers[1].hp == plainHp * 0.625)
+for _ = 1, 3 do sim.buyDefense(1, "outer1", "towers") end
+check("up to three extra towers", #base.towers == 5 and not sim.buyDefense(1, "outer1", "towers") and base.defenses.towers == 3)
+local apart = math.huge
+for i, a in base.towers do
+	for j, b in base.towers do
+		if i < j then apart = math.min(apart, math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)) end
+	end
+end
+check("towers don't overlap", apart > 12)
+check("Strengthen needs a better ninja", base.level == 6 and not sim.buyDefense(1, "outer1", "strength"))
+give(sim, 1, 1, 12)
+check("Strengthen follows your best ninja", sim.buyDefense(1, "outer1", "strength") and base.level == 11 and base.towers[1].maxHp == Config.hp(11) * 3 * 1.25)
+sim.cities[1].coins = 0
+check("defenses need coins", not sim.buyDefense(1, "outer1", "spikes") and not base.defenses.spikes)
+sim.cities[1].coins = 1e15
+sim.buyDefense(1, "outer1", "spikes")
+sim.buyDefense(1, "outer1", "cannon")
+local function visit(s, lane, level, x, z)
+	local foe = s.spawnOnPad(lane, level)
+	s.cities[lane].pads[foe.pad] = nil
+	foe.pad, foe.baseId, foe.x, foe.z = nil, "outer1", x, z
+	return foe
+end
+for _, tower in base.towers do tower.hp = 0 end
+sim.units[holder.id] = nil
+base.lastFight = sim.now
+local foe = visit(sim, 2, 12, base.x, base.z)
+local friend = visit(sim, 1, 12, base.x + 25, base.z)
+friend.baseId = "outer1"
+sim.step(0.1)
+check("spikes hurt enemies only, and the cannon is silent without towers", math.abs(foe.maxHp - foe.hp - Config.damage(11) * Config.SPIKE_DAMAGE * 0.1) < 0.01 and friend.hp == friend.maxHp)
+check("no building during an attack", not sim.buyDefense(1, "outer1", "walls") and base.defenses.walls == 1)
+base.towers[1].hp = base.towers[1].maxHp
+local pal = visit(sim, 2, 12, foe.x + 3, foe.z)
+local hp1, hp2 = foe.hp, pal.hp
+base.towers[1].nextShot = math.huge
+sim.units[friend.id] = nil
+sim.step(0.1)
+check("the cannon hits a whole group", hp1 - foe.hp > Config.damage(11) * Config.CANNON_DAMAGE and hp2 - pal.hp > Config.damage(11) * Config.CANNON_DAMAGE)
+foe.hp, pal.hp = foe.maxHp, pal.maxHp
+foe.level, pal.level = 30, 30
+foe.hp, pal.hp = 1e15, 1e15
+for _, tower in base.towers do tower.hp = 0 end
+run(sim, 6)
+check("walls slow down a capture", base.owner == 1)
+run(sim, 2)
+check("losing the base destroys its defenses", base.owner == 2 and next(base.defenses) == nil and #base.towers == 2)
+
+-- Does it help? The same attack on a plain and on a fortified base.
+local function siege(attackers, fortified)
+	local s = fresh(1, 2)
+	s.cities[1].shieldUntil, s.cities[2].shieldUntil = 0, 0
+	local b = own(s, 1, "inner1", 8)
+	s.cities[1].coins = 1e15
+	if fortified then
+		for key in Config.Defenses do
+			for _ = 1, 3 do s.buyDefense(1, "inner1", key) end
+		end
+	end
+	for _ = 1, attackers do
+		local u = s.spawnOnPad(2, 9)
+		s.cities[2].pads[u.pad] = nil
+		u.pad, u.baseId, u.x, u.z, u.route = nil, "main", b.x * 0.6, b.z * 0.6, { "inner1" }
+	end
+	for t = 1, 60 do
+		run(s, 1)
+		if b.owner == 2 then return t end
+	end
+	return nil
+end
+for _, n in { 3, 12 } do
+	print("     " .. n .. " attackers a level higher: plain falls in", siege(n, false), "fortified in", siege(n, true))
+end
+check("a plain base falls to a small raid", siege(3, false) ~= nil)
+check("a fortified base holds against it", siege(3, true) == nil)
+check("a dozen stronger ninjas can still take a fortified base", siege(12, true) ~= nil)
+
 print(passed .. " checks passed")
