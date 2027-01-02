@@ -59,6 +59,14 @@ function Saves.load(userId: number, isHere: () -> boolean): (boolean, any?, stri
 	return false, nil, claim
 end
 
+-- How often a player has been reborn, from their save, or nil if it can't be read. Only reads, so it is safe for anyone.
+function Saves.rebirths(userId: number): number?
+	local ok, data = pcall(function()
+		return store:GetAsync("player_" .. userId)
+	end)
+	return if ok then data and data.rebirths or 0 else nil
+end
+
 -- Saves of one player are written strictly in turn, so an older one can never land on top of a newer one.
 local lines: { [number]: { last: number, turn: number } } = {}
 local writing = 0

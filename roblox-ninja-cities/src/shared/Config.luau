@@ -325,6 +325,11 @@ function Config.playerName(display: string, username: string): string
 	return if display == username then username else display .. " (@" .. username .. ")"
 end
 
+-- What goes after a player's name once they have been reborn, or nothing.
+function Config.rebornTag(rebirths: number): string
+	return if rebirths > 0 then " (Reborn " .. rebirths .. ")" else ""
+end
+
 function Config.short(n: number): string
 	local tier = 1
 	while n >= 1000 and tier < #SUFFIXES do

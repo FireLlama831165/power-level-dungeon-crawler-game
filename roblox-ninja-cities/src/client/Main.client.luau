@@ -645,6 +645,7 @@ local function serverRanks(): { any }
 				id = other.UserId,
 				name = Config.playerName(other.DisplayName, other.Name),
 				lane = seat,
+				rebirths = other:GetAttribute("Rebirths") or 0,
 				power = other:GetAttribute("Power") or 0,
 			})
 		end

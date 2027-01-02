@@ -326,7 +326,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
-	type Row = { frame: Frame, place: TextLabel, name: TextLabel, power: TextLabel, city: Frame }
+	type Row = { frame: Frame, place: TextLabel, name: TextLabel, reborn: TextLabel, power: TextLabel, city: Frame }
 	local rows: { Row } = {}
 	local function rowFor(i: number): Row
 		if not rows[i] then
@@ -342,8 +342,13 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			name.TextXAlignment = Enum.TextXAlignment.Left
 			name.TextWrapped = false
 			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local reborn = text(frame, "Reborn", UDim2.new(1, -194, 0.5, -11), UDim2.fromOffset(84, 22), 14, Color3.fromRGB(226, 200, 255), true)
+			reborn.BackgroundTransparency = 0
+			reborn.BackgroundColor3 = Color3.fromRGB(74, 34, 128)
+			round(reborn, 11)
 			rows[i] = {
 				frame = frame,
+				reborn = reborn,
 				city = city,
 				name = name,
 				place = text(frame, "Place", UDim2.fromOffset(4, 0), UDim2.new(0, 48, 1, 0), 19, WHITE, true),
@@ -376,6 +381,10 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			r.place.Text = "#" .. i
 			r.place.TextColor3 = MEDALS[i] or WHITE
 			r.name.Text = entry.name
+			local reborn = entry.rebirths or 0
+			r.reborn.Visible = reborn > 0
+			r.reborn.Text = "Reborn " .. reborn
+			r.name.Size = UDim2.new(1, if reborn > 0 then -282 else -184, 1, 0)
 			r.power.Text = Config.short(entry.power)
 			r.city.Visible = entry.lane ~= nil
 			r.city.BackgroundColor3 = Config.CityColors[entry.lane] or Config.NEUTRAL_COLOR

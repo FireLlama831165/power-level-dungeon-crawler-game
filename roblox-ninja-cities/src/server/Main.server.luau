@@ -68,6 +68,12 @@ local function ownerName(lane: number): string
 	return if player then player.DisplayName else "Unclaimed"
 end
 
+-- The same with their rebirths, for signs.
+local function ownerTitle(lane: number): string
+	local city = sim.cities[lane]
+	return ownerName(lane) .. Config.rebornTag(if city then city.rebirths else 0)
+end
+
 ---------------------------------------------------------------- things the simulation tells us about
 
 local hooks = {}
@@ -229,13 +235,13 @@ local function showBases()
 		for key in Config.Defenses do
 			model:SetAttribute("Built_" .. key, base.defenses[key] or 0)
 		end
-		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerName(base.owner))
+		local text = baseName(base) .. "\n" .. (if base.owner == 0 then "Unclaimed" else ownerTitle(base.owner))
 		if base.kind == "bonus" then
 			local leader, seconds = sim.leader(base)
 			model:SetAttribute("Prize", base.prize)
 			model:SetAttribute("Leader", leader)
 			text = (if base.prize == "coins" then "Bonus City: Gold" else "Bonus City: Ninjas") .. "\n"
-			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerName(leader) .. " " .. math.floor(seconds) .. "s"
+			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerTitle(leader) .. " " .. math.floor(seconds) .. "s"
 		end
 		if view.label.Text ~= text then
 			view.label.Text = text
@@ -337,6 +343,14 @@ local function showPlayers()
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Rebirths", city.rebirths)
+			local sign = Config.CityNames[lane] .. " City\n" .. ownerTitle(lane)
+			if views.cities[lane].label.Text ~= sign then
+				views.cities[lane].label.Text = sign
+			end
+			local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if humanoid and humanoid.DisplayName ~= ownerTitle(lane) then
+				humanoid.DisplayName = ownerTitle(lane) -- the name over their head
+			end
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("Streak", if city.streakDay == sim.today() then city.streak else nil)
@@ -360,6 +374,7 @@ local function showPlayers()
 				stats.Gold.Value = Config.short(city.coins)
 				stats.Power.Value = Config.short(power)
 				stats.Bases.Value = owned
+				stats.Rebirths.Value = city.rebirths
 				stats["King Time"].Value = math.floor(city.throneTime)
 			end
 		end
@@ -406,13 +421,13 @@ local function onJoin(player: Player)
 	stats.Name = "leaderstats"
 	addStat(stats, "StringValue", "Gold")
 	addStat(stats, "StringValue", "Power")
-	addStat(stats, "IntValue", "Bases")
+	addStat(stats, "IntValue", "Rebirths")
 	addStat(stats, "IntValue", "King Time")
+	addStat(stats, "IntValue", "Bases") -- last, as the War Map shows it too if Roblox's list runs out of room
 	stats.Parent = player
 
 	sim.join(lane, data)
 	player:SetAttribute("Welcome", data ~= nil and (data.streakDay or 0) < sim.today()) -- back for a new day
-	views.cities[lane].label.Text = Config.CityNames[lane] .. " City\n" .. player.DisplayName
 	player.RespawnLocation = views.cities[lane].spawn
 	player:SetAttribute("Lane", lane)
 	Store.join(player)
@@ -542,13 +557,15 @@ end)
 -- The leaderboard of all players: send in new records, then fetch the top again.
 task.spawn(function()
 	while true do
+		local here: { [number]: number } = {} -- the rebirths of everyone on this server
 		for lane = 1, Config.MAX_PLAYERS do
 			local player = seats[lane]
 			if player and canSave[player] and sim.cities[lane] then
+				here[player.UserId] = sim.cities[lane].rebirths
 				Ranks.submit(player.UserId, sim.cities[lane].record)
 			end
 		end
-		local top = Ranks.top()
+		local top = Ranks.top(here)
 		if top then
 			ranking.Value = HttpService:JSONEncode(top)
 		elseif ranking.Value == "" then -- otherwise keep showing the last one that worked

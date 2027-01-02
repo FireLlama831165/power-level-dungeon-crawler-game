@@ -55,7 +55,9 @@ two bases on the way and hold the Main City in the middle.
   good: each one adds +50% gold and +10% spawning speed. The first needs a level 22 ninja and each one after needs two
   levels more, so the tenth and last needs level 40. You keep Shadow Shards, boosts, bases, passes, daily rewards and your
   All Players rank. The crown and the This Server list follow the ninjas you have now. It takes two presses, and your road is
-  shielded for three minutes while you rebuild. Change it with the `REBIRTH_` numbers in `Config.luau`.
+  shielded for three minutes while you rebuild. Once you
+  have been reborn, the count shows next to your name on both leaderboards, over your head and on the signs of your city and
+  bases. Change it with the `REBIRTH_` numbers in `Config.luau`.
 - Leaving gives up your bases. Gold, Shadow Shards, upgrades, rebirths, boosts and your 20 best ninjas are saved.
 
 ## Pace

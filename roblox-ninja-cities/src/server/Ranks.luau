@@ -5,6 +5,7 @@ local UserService = game:GetService("UserService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config) :: any
+local Saves = require(script.Parent.Saves) :: any
 
 local Ranks = {}
 
@@ -51,8 +52,28 @@ local function learnNames(ids: { number })
 	end)
 end
 
+-- Rebirths of players on other servers, read from their saves a few at a time and then again every ten minutes.
+local READS = 25 -- each time the board is fetched; Roblox allows at least 60 a minute
+local READ_EVERY = 600
+local rebirths: { [number]: number } = {}
+local readAt: { [number]: number } = {}
+
+local function learnRebirths(ids: { number }, here: { [number]: number })
+	local left = READS
+	for _, id in ids do
+		if here[id] then
+			rebirths[id] = here[id]
+		elseif left > 0 and os.clock() >= (readAt[id] or 0) then
+			left -= 1
+			readAt[id] = os.clock() + READ_EVERY
+			rebirths[id] = Saves.rebirths(id) or rebirths[id]
+		end
+	end
+end
+
 -- The best players of all, strongest first, or nil if Roblox could not be reached.
-function Ranks.top(): { any }?
+-- here: the rebirths of the players on this server, by user ID.
+function Ranks.top(here: { [number]: number }): { any }?
 	local ok, page = pcall(function()
 		return store:GetSortedAsync(false, Config.RANK_SIZE):GetCurrentPage()
 	end)
@@ -69,8 +90,10 @@ function Ranks.top(): { any }?
 		end
 	end
 	learnNames(ids)
+	learnRebirths(ids, here)
 	for _, row in list do
 		row.name = names[row.id] or "Unknown ninja"
+		row.rebirths = rebirths[row.id] or 0
 	end
 	return list
 end
