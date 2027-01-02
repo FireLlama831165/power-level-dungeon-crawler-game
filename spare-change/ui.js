@@ -117,6 +117,7 @@ function frame(full) { // cheap per-tick text updates
   $('jobname').textContent = j.name; $('jobinfo').textContent = done(j) ? (IND[j.ind].top === j ? 'Top of the industry' : 'Ready to move up') : `${plural(daysLeft(j), 'day')} to master`;
   $('jobfill').style.width = Math.min(100, (S.xp[j.id] || 0) / j.need * 100) + '%';
   $('start').textContent = night ? (S.auto && autoWait > 0 ? 'Starting day ' + (S.day + 1) : 'Start day ' + (S.day + 1)) : 'Day in progress'; $('start').disabled = !night;
+  $('speed').textContent = Math.max(2, S.speed) + '×'; $('speed').setAttribute('aria-pressed', S.speed > 1); $('speed').setAttribute('aria-label', `${Math.max(2, S.speed)} times speed`);
   $('auto').textContent = S.auto ? 'Auto play on' : 'Auto play'; $('auto').setAttribute('aria-pressed', S.auto); $('why').textContent = night ? why : '';
   $('hint').textContent = night ? '' : S.taps < TAPS ? `Tap to hustle, ${TAPS - S.taps} left` : ''; $('hustle').disabled = night; $('hustle').style.background = 'none';
   $('hustle').setAttribute('aria-label', 'Hustle for a little extra');
@@ -166,7 +167,7 @@ const ACT = {
   job:k => { if (takeJob(k)) { close(); toast(`You start as ${JOBS[k].name} tomorrow`); after(); } }, up:k => { if (buyUp(k)) after(); }, home:k => { if (buyHome(+k)) { toast(`Welcome home: ${HOMES[k].name}`); after(); } },
   edu:() => { if (enrol()) after(); }, biz:(k, n) => { if (buyBiz(k, +n)) after(); }, tr:(i, f) => { if (trade(+i, +f)) after(); },
   ans:i => { const r = answer(+i); if (!r) return close(); sheet(`<h2>${r.title ? r.title : r.cash > 0 ? '+' + money(r.cash) : r.cash < 0 ? money(r.cash) : 'So it goes'}</h2><p>${r.say}</p>${r.xp ? `<p class="s">${r.xp > 0 ? 'You gained' : 'You lost'} ${plural(Math.abs(r.xp), 'day')} of experience.</p>` : ''}${r.secret ? secretBit(r.secret) : ''}<button class="main" data-a="close">Carry on</button>`); after(); },
-  speed:s => { S.speed = +s; save(); settings(); },
+  speed:s => { S.speed = +s; save(); frame(true); settings(); },
   copy:() => { const c = btoa(JSON.stringify(S)); $('code').value = c; $('code').select(); navigator.clipboard?.writeText(c).then(() => toast('Save code copied'), () => toast('Select the code and copy it')); },
   load:() => { try { const r = JSON.parse(atob($('code').value.trim())); if (!JOBS[r.job]) throw 0; S = loadState(r); S.at = Date.now(); recalc(); close(); drawn = ''; save(); render(true); toast('Save loaded'); } catch { toast('That code does not work'); } },
   wipe:() => sheet(`<h2>Start over?</h2><p>This erases ${plural(S.day, 'day')} of progress in this browser.</p><div class="btns"><button class="ghost" data-a="close">Keep playing</button><button class="main" data-a="wiped">Erase and restart</button></div>`),
@@ -177,6 +178,7 @@ function after() { S.peak = Math.max(S.peak, netWorth()); autoWait = 0; const st
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const [k, ...a] = b.dataset.a.split(':'); ACT[k]?.(...a); });
 document.addEventListener('change', e => { if (e.target.id === 'reinv') S.reinvest = e.target.checked; else return; save(); });
 $('start').onclick = begin;
+$('speed').onclick = () => { S.speed = S.speed > 1 ? 1 : 2; save(); frame(true); };
 $('auto').onclick = () => { S.auto = !S.auto; autoWait = 0; why = ''; save(); if (S.auto && S.phase === 'night') begin(); else frame(true); }; $('menu').onclick = settings;
 $('page').addEventListener('scroll', () => { if (autoWait > 0 && autoWait < 1.4) { autoWait = 0; frame(true); } }, { passive:true });
 $('hustle').onclick = e => { const c = hustle(), r = $('hustle').getBoundingClientRect(); if (!c) return; pop('+' + money(c), e.clientX ? e.clientX - r.left - 14 : 120, e.clientY ? e.clientY - r.top - 24 : 90); if (tab === 'today' && $('tapsum')) $('tapsum').textContent = money(S.today.tap); frame(true); };
