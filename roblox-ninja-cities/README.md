@@ -68,7 +68,8 @@ two bases on the way and hold the Main City in the middle.
 - The sky goes through sunrise, day, sunset and night, five minutes each, with lanterns lighting up as it gets dark. Everyone
   sees the same sky at the same time. Change `SKY_PHASE` in `Config.luau` to make it faster or slower.
 - Eight waterfalls, one between each pair of cities, come down from the mountains in four drops, drawn like an old Japanese
-  woodblock print: flat bands of blue, curling waves and long clouds, with a red bridge over each pool.
+  woodblock print: flat bands of blue, curling waves and long clouds, with a red bridge over each pool. The rushing water gets
+  louder as you walk up to one.
 - Sixteen little koi ponds line the ring road, with bridges, stone lanterns and fish that swim.
 - Leaving gives up your bases. Gold, Shadow Shards, upgrades, rebirths, boosts and your 20 best ninjas are saved.
 

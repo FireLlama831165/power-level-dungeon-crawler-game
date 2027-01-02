@@ -237,6 +237,7 @@ Config.Sounds = {
 	capture = { id = 9046415691, volume = 0.7 }, -- "Shori" (victory) on taiko
 	lost = { id = 1837830656, volume = 0.7 }, -- deep boom
 	king = { id = 9125585534, volume = 0.8 }, -- gong
+	waterfall = { id = 9116496581, volume = 0.6 }, -- rushing water, heard near the waterfalls
 }
 
 function Config.hp(level: number): number

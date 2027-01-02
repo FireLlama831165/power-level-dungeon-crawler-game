@@ -257,6 +257,7 @@ Config.Sounds = {
 	capture = { id = 9046415691, volume = 0.7 }, -- "Shori" (victory) on taiko
 	lost = { id = 1837830656, volume = 0.7 }, -- deep boom
 	king = { id = 9125585534, volume = 0.8 }, -- gong
+	waterfall = { id = 9116496581, volume = 0.6 }, -- rushing water, heard near the waterfalls
 }
 
 function Config.hp(level: number): number
@@ -5200,6 +5201,26 @@ function Audio.at(name: string, position: Vector3, speed: number?)
 	end)
 end
 
+-- A sound that never stops, coming from `part`. It is silent `reach` studs away and grows louder as you walk up.
+function Audio.loop(name: string, part: BasePart, reach: number, speed: number)
+	local id = source(name)
+	if not id then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = id
+	sound.Looped = true
+	sound.Volume = Config.Sounds[name].volume
+	sound.PlaybackSpeed = speed
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = 18
+	sound.RollOffMaxDistance = reach
+	sound.SoundGroup = effectGroup
+	sound.Parent = part
+	sound:Play()
+end
+
 local function track(name: string): Sound?
 	local id = source(name)
 	if not id then
@@ -5690,15 +5711,25 @@ return Detail
           <Properties>
             <string name="Name">Falls</string>
             <string name="Source"><![CDATA[--!strict
--- Makes white foam slide down the waterfalls. Only on this player's screen, and only for waterfalls near enough to see.
+-- Makes white foam slide down the waterfalls, and the water roar. Only for this player, and the foam only on waterfalls
+-- near enough to see.
+local Audio = require(script.Parent.Audio) :: any
+
 local Falls = {}
 
 local NEAR = 480
+local HEARD = 170 -- studs from the pool; cities and the ring road are further away than this
 
 type Foam = { part: BasePart, top: CFrame, drop: number, speed: number, phase: number }
 local foams: { Foam } = {}
 
 function Falls.start(nature: Instance)
+	for i, model in nature:GetChildren() do
+		local pool = if model.Name == "Waterfall" then model:FindFirstChild("PondBed") else nil
+		if pool and pool:IsA("BasePart") then
+			Audio.loop("waterfall", pool, HEARD, 0.94 + i % 4 * 0.04) -- slightly different, so they aren't all alike
+		end
+	end
 	for _, part in nature:GetDescendants() do
 		if part.Name == "FallFoam" and part:IsA("BasePart") then
 			table.insert(foams, {

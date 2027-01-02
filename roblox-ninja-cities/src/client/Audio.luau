@@ -97,6 +97,26 @@ function Audio.at(name: string, position: Vector3, speed: number?)
 	end)
 end
 
+-- A sound that never stops, coming from `part`. It is silent `reach` studs away and grows louder as you walk up.
+function Audio.loop(name: string, part: BasePart, reach: number, speed: number)
+	local id = source(name)
+	if not id then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = id
+	sound.Looped = true
+	sound.Volume = Config.Sounds[name].volume
+	sound.PlaybackSpeed = speed
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = 18
+	sound.RollOffMaxDistance = reach
+	sound.SoundGroup = effectGroup
+	sound.Parent = part
+	sound:Play()
+end
+
 local function track(name: string): Sound?
 	local id = source(name)
 	if not id then

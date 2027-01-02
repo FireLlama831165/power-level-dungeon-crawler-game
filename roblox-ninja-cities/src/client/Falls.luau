@@ -1,13 +1,23 @@
 --!strict
--- Makes white foam slide down the waterfalls. Only on this player's screen, and only for waterfalls near enough to see.
+-- Makes white foam slide down the waterfalls, and the water roar. Only for this player, and the foam only on waterfalls
+-- near enough to see.
+local Audio = require(script.Parent.Audio) :: any
+
 local Falls = {}
 
 local NEAR = 480
+local HEARD = 170 -- studs from the pool; cities and the ring road are further away than this
 
 type Foam = { part: BasePart, top: CFrame, drop: number, speed: number, phase: number }
 local foams: { Foam } = {}
 
 function Falls.start(nature: Instance)
+	for i, model in nature:GetChildren() do
+		local pool = if model.Name == "Waterfall" then model:FindFirstChild("PondBed") else nil
+		if pool and pool:IsA("BasePart") then
+			Audio.loop("waterfall", pool, HEARD, 0.94 + i % 4 * 0.04) -- slightly different, so they aren't all alike
+		end
+	end
 	for _, part in nature:GetDescendants() do
 		if part.Name == "FallFoam" and part:IsA("BasePart") then
 			table.insert(foams, {
