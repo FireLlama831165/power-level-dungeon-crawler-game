@@ -865,7 +865,7 @@ local function rewardBoard(city: Instance, frame: CFrame, color: Color3): any
 		return label
 	end
 	local INK = Color3.fromRGB(56, 30, 24)
-	words(gui, "Title", 0.02, 0.15, INK).Text = "Daily Rewards"
+	local title = words(gui, "Title", 0.02, 0.15, INK)
 	local clock = words(gui, "Clock", 0.87, 0.1, INK)
 	local tiles: { any } = {}
 	for i, item in Config.Daily do
@@ -895,11 +895,13 @@ local function rewardBoard(city: Instance, frame: CFrame, color: Color3): any
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = face
 	model.Parent = city
-	return { clock = clock, tiles = tiles }
+	return { title = title, clock = clock, tiles = tiles }
 end
 
--- `seconds` is how long the city's player has played today, or nil if nobody lives there.
-function World.showBoard(board: any, seconds: number?)
+-- `seconds` is how long the city's player has played today, or nil if nobody lives there. `streak` is their day of the
+-- 7-Day Bonus, or 0.
+function World.showBoard(board: any, seconds: number?, streak: number)
+	board.title.Text = if streak > 0 then "Daily Rewards: Day " .. streak else "Daily Rewards"
 	local done = (seconds or 0) // Config.DAILY_EVERY
 	local text = if not seconds
 		then "Play to fill this board"

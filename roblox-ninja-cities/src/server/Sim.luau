@@ -53,6 +53,8 @@ export type City = {
 	played: number, -- seconds towards the next token
 	day: number, -- the day `today` belongs to
 	today: number, -- seconds played that day, up to the last daily reward
+	streak: number, -- the last day of the 7-Day Bonus they got, 0 if none yet
+	streakDay: number, -- the day they got it
 	boosts: { [string]: number }, -- seconds left
 	passes: { [string]: boolean }, -- owned from the Robux store
 	mergerOff: boolean, -- Auto Merge switched off by its owner
@@ -449,6 +451,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			played = data.played or 0,
 			day = data.day or 0,
 			today = data.today or 0,
+			streak = data.streak or 0,
+			streakDay = data.streakDay or 0,
 			boosts = data.boosts or {},
 			passes = {},
 			mergerOff = data.mergerOff == true,
@@ -518,6 +522,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			played = math.floor(city.played),
 			day = city.day,
 			today = math.floor(city.today),
+			streak = city.streak,
+			streakDay = city.streakDay,
 			boosts = table.clone(city.boosts),
 			mergerOff = city.mergerOff,
 			receipts = table.clone(city.receipts),
@@ -1135,20 +1141,31 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 
 	---------------------------------------------------------------- Daily Rewards
 
-	local function giveDaily(lane: number, number: number)
-		local city, item = Sim.cities[lane], Config.Daily[number]
-		local amount, level = 0, 0
-		if item.seconds then
-			amount = Config.packCoins(city.best, item.seconds)
-			city.coins += amount
-		elseif item.tokens then
-			amount = item.tokens
-			city.tokens += amount
-		else
+	-- Hands over everything in a reward. Returns the gold, the shards and the level of the fighter, 0 for what isn't in it.
+	local function handOver(lane: number, item: any): (number, number, number)
+		local city = Sim.cities[lane]
+		local coins = if item.seconds then Config.packCoins(city.best, item.seconds) else 0
+		local tokens = item.tokens or 0
+		local level = 0
+		city.coins += coins
+		city.tokens += tokens
+		if item.kind then
 			level = Config.dailyLevel(item, city.best, city.startLevel)
 			award(lane, level, item.kind)
 		end
-		emit("daily", lane, number, amount, level)
+		return coins, tokens, level
+	end
+
+	-- The 7-Day Bonus, for the first moment of play each day.
+	local function stepStreak(lane: number, city: City)
+		local day = Sim.today()
+		if day <= city.streakDay then
+			return
+		end
+		local missed = day - city.streakDay - 1
+		city.streak = if missed <= Config.STREAK_GRACE then city.streak % #Config.Streak + 1 else 1
+		city.streakDay = day
+		emit("streak", lane, city.streak, handOver(lane, Config.Streak[city.streak]))
 	end
 
 	local function stepDaily(lane: number, city: City, dt: number)
@@ -1160,7 +1177,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		local before = city.today // Config.DAILY_EVERY
 		city.today = math.min(city.today + dt, Config.DAILY_EVERY * #Config.Daily)
 		for number = before + 1, city.today // Config.DAILY_EVERY do
-			giveDaily(lane, number)
+			emit("daily", lane, number, handOver(lane, Config.Daily[number]))
 		end
 	end
 
@@ -1187,6 +1204,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				city.played -= Config.TOKEN_TIME
 				city.tokens += 1
 			end
+			stepStreak(lane, city)
 			stepDaily(lane, city, dt)
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)

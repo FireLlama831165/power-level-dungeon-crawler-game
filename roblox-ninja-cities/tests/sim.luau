@@ -25,6 +25,7 @@ local function fresh(...)
 	for _, lane in { ... } do
 		sim.join(lane)
 		sim.cities[lane].spawnAt = math.huge
+		sim.cities[lane].streakDay = math.huge -- no 7-Day Bonus, so gold is easy to check
 	end
 	return sim
 end
@@ -481,11 +482,12 @@ local function daily()
 end
 sim = daily()
 local got = {}
-local hooked = newSim(Config, { daily = function(lane, number, amount, level) table.insert(got, { number, amount, level }) end })
+local hooked = newSim(Config, { daily = function(lane, number, coins, tokens, level) table.insert(got, { number, coins + tokens, level }) end })
 hooked.start()
 hooked.today = function() return day end
 hooked.join(1)
 hooked.cities[1].best = 12
+hooked.cities[1].streakDay = math.huge
 hooked.cities[1].spawnAt = math.huge
 local EVERY, ALL = Config.DAILY_EVERY, Config.DAILY_EVERY * #Config.Daily
 check("the daily rewards cover three hours", ALL == 3 * 3600)
@@ -512,12 +514,13 @@ for _, unit in hooked.units do
 	end
 end
 check("each fighter beats the best ninja so far by more", kinds.ronin == 12 and kinds.oni == 13 and kinds.master == 15)
+local function worthOf(item)
+	local worth = (item.seconds or 0) / 30 + (item.tokens or 0)
+	return if item.kind then worth + Config.Market[item.kind].cost * 2 ^ (Config.Fighters[item.kind].below + item.above) else worth
+end
 local rising, last = true, 0
 for _, item in Config.Daily do
-	local worth = if item.seconds
-		then item.seconds / 30
-		elseif item.tokens then item.tokens
-		else Config.Market[item.kind].cost * 2 ^ (Config.Fighters[item.kind].below + item.above)
+	local worth = worthOf(item)
 	rising = rising and worth > last
 	last = worth
 end
@@ -528,6 +531,7 @@ end
 check("nothing more after three hours", #got == #Config.Daily and hooked.cities[1].today == ALL)
 local kept = hooked.save(1)
 hooked.leave(1)
+kept.streakDay = math.huge
 hooked.join(1, kept)
 hooked.step(1)
 check("rejoining gives nothing twice", #got == #Config.Daily)
@@ -536,7 +540,7 @@ hooked.step(1)
 hooked.cities[1].today = EVERY - 0.5
 hooked.step(1)
 check("a new day starts over", #got == #Config.Daily + 1 and got[#got][1] == 1)
-sim.join(1, { best = 40 })
+sim.join(1, { best = 40, streakDay = math.huge })
 sim.step(1)
 sim.cities[1].today = ALL - 0.5
 for pad = 1, Config.PADS do
@@ -550,5 +554,57 @@ for _, unit in sim.units do
 	end
 end
 check("a full city still gets its fighter, never above the top level", master ~= nil and master.level == Config.MAX_LEVEL)
+
+-- 7-Day Bonus
+local bonus = {}
+sim = newSim(Config, { streak = function(lane, number, coins, tokens, level) table.insert(bonus, { number, coins, tokens, level }) end })
+sim.start()
+day = 500
+sim.today = function() return day end
+local function visit() -- one short visit, saved and loaded again
+	local saved = sim.cities[1] and sim.save(1)
+	if saved then
+		sim.leave(1)
+	end
+	sim.join(1, saved)
+	sim.cities[1].spawnAt = math.huge
+	sim.step(0.1)
+	sim.step(0.1)
+end
+visit()
+check("the first visit gets day 1", #bonus == 1 and bonus[1][1] == 1 and bonus[1][2] == Config.packCoins(1, Config.Streak[1].seconds))
+visit()
+check("one bonus a day", #bonus == 1)
+for _ = 2, 6 do
+	day += 1
+	visit()
+end
+sim.cities[1].best = 10
+local purse7, tokens7 = sim.cities[1].coins, sim.cities[1].tokens
+day += 1
+sim.step(0.1)
+local prize = Config.Streak[7]
+check("day 7 gives gold, shards and a fighter together", #bonus == 7 and bonus[7][1] == 7 and sim.cities[1].coins >= purse7 + Config.packCoins(10, prize.seconds) and sim.cities[1].tokens == tokens7 + prize.tokens and bonus[7][4] == 13 and sim.cities[1].best == 13)
+day += 1
+visit()
+check("then a new week starts", bonus[8][1] == 1)
+day += 2
+visit()
+check("missing one day is forgiven", bonus[9][1] == 2)
+day += 3
+visit()
+check("missing two starts over", bonus[10][1] == 1)
+day -= 1
+visit()
+check("a clock that goes back gives nothing", #bonus == 10)
+local climbing, total, before7 = true, 0, 0
+for i = 1, 6 do
+	local worth = worthOf(Config.Streak[i])
+	climbing = climbing and worth > before7
+	before7 = worth
+	total += worth
+end
+check("each day is worth more than the last", climbing)
+check("day 7 is worth more than the other six together", worthOf(prize) > total)
 
 print(passed .. " checks passed")

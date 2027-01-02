@@ -119,6 +119,21 @@ Config.Daily = {
 	{ seconds = 1200 }, { tokens = 50 }, { seconds = 1800 }, { kind = "master", above = 2 },
 } :: { any }
 
+-- The 7-Day Bonus: one for the first visit of each day. After day 7 it starts again at day 1. Missing STREAK_GRACE
+-- days in a row is forgiven (days turn over at midnight UTC, so someone who plays every evening can skip one without
+-- knowing it); missing more starts over. Counted in shards as above, the days are worth
+-- 20, 30, 32, 50, 60 and 64, and day 7 is worth 380: more than the other six together.
+Config.STREAK_GRACE = 1
+Config.Streak = {
+	{ seconds = 600 },
+	{ tokens = 30 },
+	{ kind = "ronin", above = 1 },
+	{ seconds = 1500 },
+	{ tokens = 60 },
+	{ kind = "oni", above = 2 },
+	{ seconds = 3600, tokens = 100, kind = "master", above = 3 },
+} :: { any }
+
 -- The Black Market is a stall in every player's home city. Its dealer comes and goes with the Bonus Cities,
 -- and players can only buy while standing at their own stall.
 Config.STALL_RANGE = 16 -- how close they must be
@@ -250,7 +265,7 @@ function Config.packCoins(level: number, seconds: number): number
 	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end
 
--- The level of a fighter on the Daily Rewards board.
+-- The level of a fighter from the Daily Rewards or the 7-Day Bonus.
 function Config.dailyLevel(item: any, best: number, startLevel: number): number
 	return math.min(Config.MAX_LEVEL, math.max(best, startLevel + 1) + item.above)
 end

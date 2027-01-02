@@ -441,94 +441,200 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		goods[key] = b
 	end
 
-	-- Daily Rewards, opened from a button under Home or at the board in your city. They are handed over by themselves.
+	-- Daily Rewards, opened from a button under Home or at the board in your city: one tab for today's play time, one for
+	-- the 7-Day Bonus. Everything is handed over by itself.
 	local dailyHolder = panel("DailyButton", Vector2.new(1, 0), UDim2.new(0.5, -208, 0, 76), 116, 62)
 	local openDaily = button(dailyHolder, "OpenDaily", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(214, 92, 52), "", 20)
 	text(openDaily, "Title", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 24), 20, WHITE, true).Text = "DAILY"
 	local dailyNext = text(openDaily, "Next", UDim2.fromOffset(0, 28), UDim2.new(1, 0, 0, 16), 13, WHITE)
-	local daily = panel("Daily", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 520)
+	local daily = panel("Daily", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 26), 500, 532)
 	table.insert(windows, daily)
 	daily.Visible = false
 	daily.ZIndex = 6
-	text(daily, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Daily Rewards"
-	local dailyHint = text(daily, "Hint", UDim2.fromOffset(10, 40), UDim2.new(1, -20, 0, 18), 13, SOFT)
-	local closeDaily = button(daily, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	text(daily, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Daily Rewards"
+	local dailyHint = text(daily, "Hint", UDim2.fromOffset(10, 76), UDim2.new(1, -20, 0, 18), 13, SOFT)
+	local closeDaily = button(daily, "Close", UDim2.new(1, -46, 0, 6), UDim2.fromOffset(34, 34), RED, "X", 18)
 	closeDaily.Activated:Connect(function()
 		daily.Visible = false
 	end)
-	local dailyBar = make("Frame", daily, { Name = "Bar", Position = UDim2.fromOffset(14, 64), Size = UDim2.new(1, -28, 0, 20), BackgroundColor3 = INK, BorderSizePixel = 0 })
+	local dailyTabs: { [string]: TextButton } = {
+		play = button(daily, "PlayTab", UDim2.fromOffset(14, 42), UDim2.fromOffset(232, 32), OFF, "Play Time", 17),
+		streak = button(daily, "StreakTab", UDim2.fromOffset(254, 42), UDim2.fromOffset(232, 32), OFF, "7-Day Bonus", 17),
+	}
+	local dailyTab = "play"
+	local function page(name: string): Frame
+		return make("Frame", daily, { Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 })
+	end
+	local pages: { [string]: Frame } = { play = page("PlayPage"), streak = page("StreakPage") }
+
+	type Reward = { card: Card, detail: TextLabel }
+	local function rewardCard(parent: Instance, name: string, x: number, y: number, width: number, title: string, scene: string): Reward
+		local frame = make("Frame", parent, {
+			Name = name,
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(width, 129),
+			BorderSizePixel = 0,
+		})
+		round(frame, 10)
+		text(frame, "Time", UDim2.fromOffset(4, 5), UDim2.new(1, -8, 0, 24), 16, WHITE, true).Text = title
+		return {
+			card = pictureCard(frame, scene, 73, SCENE_FOR[scene][1], SCENE_FOR[scene][2]),
+			detail = text(frame, "Detail", UDim2.fromOffset(2, 107), UDim2.new(1, -4, 0, 20), 13, WHITE),
+		}
+	end
+	-- Packs smaller than these amounts are drawn as a pouch or a few crystals instead of a chest.
+	local function sceneFor(item: any, seconds: number, shards: number): string
+		if item.seconds then
+			return if item.seconds < seconds then "coins_small" else "coins_large"
+		elseif item.tokens then
+			return if item.tokens < shards then "tokens_small" else "tokens_large"
+		end
+		return item.kind
+	end
+
+	local playPage = pages.play
+	local dailyBar = make("Frame", playPage, { Name = "Bar", Position = UDim2.fromOffset(14, 98), Size = UDim2.new(1, -28, 0, 20), BackgroundColor3 = INK, BorderSizePixel = 0 })
 	round(dailyBar, 8)
 	local dailyFill = make("Frame", dailyBar, { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = GREEN, BorderSizePixel = 0 })
 	round(dailyFill, 8)
 	local dailyPlayed = text(dailyBar, "Played", UDim2.new(), UDim2.fromScale(1, 1), 13, WHITE)
 	dailyPlayed.ZIndex = 2
-	type Reward = { card: Card, detail: TextLabel }
 	local rewards: { Reward } = {}
 	for i, item in Config.Daily do
-		local frame = make("Frame", daily, {
-			Name = "Reward" .. i,
-			Position = UDim2.fromOffset(14 + (i - 1) % 4 * 119, 94 + (i - 1) // 4 * 141),
-			Size = UDim2.fromOffset(113, 134),
-			BorderSizePixel = 0,
-		})
-		round(frame, 10)
-		text(frame, "Time", UDim2.fromOffset(4, 6), UDim2.new(1, -8, 0, 24), 16, WHITE, true).Text = Config.playTime(i * Config.DAILY_EVERY)
-		local scene = if item.seconds
-			then (if item.seconds < 600 then "coins_small" else "coins_large")
-			elseif item.tokens then (if item.tokens < 15 then "tokens_small" else "tokens_large")
-			else item.kind
-		rewards[i] = {
-			card = pictureCard(frame, scene, 76, SCENE_FOR[scene][1], SCENE_FOR[scene][2]),
-			detail = text(frame, "Detail", UDim2.fromOffset(2, 110), UDim2.new(1, -4, 0, 20), 13, WHITE),
-		}
+		rewards[i] = rewardCard(playPage, "Reward" .. i, 14 + (i - 1) % 4 * 119, 125 + (i - 1) // 4 * 134, 113, Config.playTime(i * Config.DAILY_EVERY), sceneFor(item, 600, 15))
 	end
+
+	local streakPage = pages.streak
+	local LAST = #Config.Streak
+	local streakCards: { Reward } = {}
+	for i = 1, LAST - 1 do
+		streakCards[i] = rewardCard(streakPage, "Day" .. i, 14 + (i - 1) % 3 * 160, 102 + (i - 1) // 3 * 135, 152, "Day " .. i, sceneFor(Config.Streak[i], 1000, 50))
+	end
+	-- Day 7 is a wide card with a picture of each thing in it.
+	local grand = make("Frame", streakPage, { Name = "Day" .. LAST, Position = UDim2.fromOffset(14, 372), Size = UDim2.fromOffset(472, 148), BackgroundColor3 = INK, BorderSizePixel = 0 })
+	round(grand, 10)
+	local grandStroke = make("UIStroke", grand, { Color = GOLD, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	local grandPrize = Config.Streak[LAST]
+	local grandItems: { { item: any, card: Card } } = {}
+	for i, item in { { seconds = grandPrize.seconds }, { kind = grandPrize.kind, above = grandPrize.above }, { tokens = grandPrize.tokens } } :: { any } do
+		local frame = make("Frame", grand, { Name = "Part" .. i, Position = UDim2.fromOffset(2 + (i - 1) * 156, 0), Size = UDim2.fromOffset(156, 126), BorderSizePixel = 0 })
+		round(frame, 10)
+		local scene = sceneFor(item, 0, 0)
+		local card = pictureCard(frame, scene, 90, SCENE_FOR[scene][1], SCENE_FOR[scene][2])
+		card.stroke.Enabled = false
+		grandItems[i] = { item = item, card = card }
+	end
+	local grandTitle = text(grand, "Time", UDim2.fromOffset(4, 4), UDim2.new(1, -8, 0, 26), 20, GOLD, true)
+	grandTitle.Text = "Day " .. LAST .. " Grand Prize"
+	grandTitle.ZIndex = 2
+	local grandDetail = text(grand, "Detail", UDim2.fromOffset(4, 125), UDim2.new(1, -8, 0, 20), 14, WHITE)
+	grandDetail.ZIndex = 2
+
 	local dailyState: any = nil
-	local function drawDaily()
-		local state = dailyState
-		if not state then
-			return
+	-- Brings one picture up to date. What a player already has is dimmed and stays as it was.
+	local function showReward(card: Card, item: any, collected: boolean, dim: boolean)
+		local level = if item.kind then Config.dailyLevel(item, dailyState.best, dailyState.startLevel) else 1
+		if not collected or not card.picture.model then
+			Pictures.draw(card.picture, level, lane)
 		end
+		card.picture.frame.ImageTransparency = if dim then 0.55 else 0
+		card.tag.Text = if collected
+			then ""
+			elseif item.seconds then "+" .. Config.short(Config.packCoins(dailyState.best, item.seconds))
+			elseif item.tokens then "+" .. item.tokens
+			else "Lv " .. level
+	end
+	local function nameFor(item: any): string
+		return if item.seconds then "Gold" elseif item.tokens then "Shadow Shards" else Config.Market[item.kind].name
+	end
+
+	local function drawPlay(state: any)
 		local done = state.today // Config.DAILY_EVERY
 		dailyHint.Text = "They arrive as you play and keep getting better. Resets in " .. Config.clock(state.untilReset)
 		dailyFill.Size = UDim2.fromScale(state.today / (Config.DAILY_EVERY * #Config.Daily), 1)
 		dailyPlayed.Text = "Played today: " .. Config.clock(state.today) .. " of " .. Config.playTime(Config.DAILY_EVERY * #Config.Daily)
 		for i, reward in rewards do
-			local item = Config.Daily[i]
-			local level = if item.kind then Config.dailyLevel(item, state.best, state.startLevel) else 1
-			local collected = i <= done
-			if not collected or not reward.card.picture.model then -- what you already have stays as it was
-				Pictures.draw(reward.card.picture, level, lane)
-			end
-			reward.card.picture.frame.ImageTransparency = if collected then 0.55 else 0
-			reward.card.stroke.Color = if collected then GREEN elseif i == done + 1 then GOLD else OFF
-			reward.card.tag.Text = if collected
-				then ""
-				elseif item.seconds then "+" .. Config.short(Config.packCoins(state.best, item.seconds))
-				elseif item.tokens then "+" .. item.tokens
-				else "Lv " .. level
-			reward.detail.TextColor3 = if collected then GREEN elseif i == done + 1 then GOLD else WHITE
+			local collected, isNext = i <= done, i == done + 1
+			showReward(reward.card, Config.Daily[i], collected, collected)
+			local color = if collected then GREEN elseif isNext then GOLD else nil
+			reward.card.stroke.Color = color or OFF
+			reward.detail.TextColor3 = color or WHITE
 			reward.detail.Text = if collected
 				then "Collected"
-				elseif i == done + 1 then "In " .. Config.clock(i * Config.DAILY_EVERY - state.today)
-				elseif item.seconds then "Gold"
-				elseif item.tokens then "Shadow Shards"
-				else Config.Market[item.kind].name
+				elseif isNext then "In " .. Config.clock(i * Config.DAILY_EVERY - state.today)
+				else nameFor(Config.Daily[i])
 		end
 	end
-	-- state: today (seconds played), best, startLevel, untilReset (seconds)
-	local setDaily = function(state: any)
-		dailyState = state
-		local done = state.today // Config.DAILY_EVERY
-		dailyNext.Text = if done >= #Config.Daily then "All done" else "next " .. Config.clock((done + 1) * Config.DAILY_EVERY - state.today)
-		if daily.Visible then
-			drawDaily()
+
+	local function drawStreak(state: any)
+		local streak = state.streak
+		dailyHint.Text = if streak >= LAST
+			then "You did it! A new week starts in " .. Config.clock(state.untilReset)
+			else "Come back every day. Missing one day is fine, but two in a row starts over."
+		for i, reward in streakCards do
+			local collected, isNext = i <= streak, i == streak + 1
+			showReward(reward.card, Config.Streak[i], collected, i < streak)
+			local color = if i == streak then GREEN elseif isNext then GOLD else nil
+			reward.card.stroke.Color = color or OFF
+			reward.detail.TextColor3 = if collected then GREEN else color or WHITE
+			reward.detail.Text = if i == streak
+				then "You got this today!"
+				elseif collected then "Collected"
+				elseif isNext then "In " .. Config.clock(state.untilReset)
+				else nameFor(Config.Streak[i])
 		end
+		local won = streak >= LAST
+		for _, thing in grandItems do
+			showReward(thing.card, thing.item, won, false)
+		end
+		grandStroke.Color = if won then GREEN else GOLD
+		grandDetail.TextColor3 = if won then GREEN else WHITE
+		grandDetail.Text = if won
+			then "You got all of this today!"
+			elseif streak == LAST - 1 then "All three, in " .. Config.clock(state.untilReset) .. "!"
+			else "All three at once: gold, a " .. Config.Market[grandPrize.kind].name .. " and Shadow Shards"
+	end
+
+	local function drawDaily()
+		if not dailyState then
+			return
+		end
+		for key, tab in dailyTabs do
+			tab.BackgroundColor3 = if key == dailyTab then GREEN else OFF
+			pages[key].Visible = key == dailyTab
+		end
+		if dailyTab == "play" then
+			drawPlay(dailyState)
+		else
+			drawStreak(dailyState)
+		end
+	end
+	for key, tab in dailyTabs do
+		tab.Activated:Connect(function()
+			dailyTab = key
+			drawDaily()
+		end)
 	end
 	local function showDaily(open: boolean)
 		openOnly(daily, open)
 		if open then
 			drawDaily()
 			Pictures.watch(daily)
+		end
+	end
+	local welcomed = false
+	-- state: today (seconds played), streak (day of the 7-Day Bonus), welcome (back for a new day), best, startLevel,
+	-- untilReset (seconds)
+	local setDaily = function(state: any)
+		dailyState = state
+		local done = state.today // Config.DAILY_EVERY
+		dailyNext.Text = if done >= #Config.Daily then "All done" else "next " .. Config.clock((done + 1) * Config.DAILY_EVERY - state.today)
+		if state.welcome and state.streak > 0 and not welcomed then -- show a returning player what they just got
+			welcomed = true
+			dailyTab = "streak"
+			showDaily(true)
+		elseif daily.Visible then
+			drawDaily()
 		end
 	end
 	openDaily.Activated:Connect(function()

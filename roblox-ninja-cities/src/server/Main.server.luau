@@ -138,15 +138,34 @@ function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: numb
 	end
 end
 
-function hooks.daily(lane: number, number: number, amount: number, level: number)
+-- "4.0K gold, 12 Shadow Shards and a Lv 6 Ronin"
+local function prizeText(item: any, coins: number, tokens: number, level: number): string
+	local list: { string } = {}
+	if item.seconds then
+		table.insert(list, Config.short(coins) .. " gold")
+	end
+	if item.tokens then
+		table.insert(list, tokens .. " Shadow Shards")
+	end
+	if item.kind then
+		table.insert(list, "a Lv " .. level .. " " .. Config.Market[item.kind].name)
+	end
+	local last = table.remove(list) :: string
+	return if #list > 0 then table.concat(list, ", ") .. " and " .. last else last
+end
+
+function hooks.daily(lane: number, number: number, coins: number, tokens: number, level: number)
 	local player = seats[lane]
 	if player then
-		local item = Config.Daily[number]
-		local prize = if item.seconds
-			then Config.short(amount) .. " gold"
-			elseif item.tokens then amount .. " Shadow Shards"
-			else "a Lv " .. level .. " " .. Config.Market[item.kind].name
-		notice:FireClient(player, "Daily Reward " .. number .. " of " .. #Config.Daily .. ": you got " .. prize .. "!", GOOD, "upgrade")
+		notice:FireClient(player, "Daily Reward " .. number .. " of " .. #Config.Daily .. ": you got " .. prizeText(Config.Daily[number], coins, tokens, level) .. "!", GOOD, "upgrade")
+	end
+end
+
+function hooks.streak(lane: number, day: number, coins: number, tokens: number, level: number)
+	local player = seats[lane]
+	if player then
+		local title = if day == #Config.Streak then "Day " .. day .. " Grand Prize" else "Day " .. day .. " Bonus"
+		notice:FireClient(player, title .. ": you got " .. prizeText(Config.Streak[day], coins, tokens, level) .. "!", GOOD, if day == #Config.Streak then "king" else "upgrade")
 	end
 end
 
@@ -281,7 +300,7 @@ end
 local function showBoards()
 	for lane, view in views.cities do
 		local city = sim.cities[lane]
-		World.showBoard(view.board, if city then math.floor(city.today) else nil)
+		World.showBoard(view.board, if city then math.floor(city.today) else nil, if city then city.streak else 0)
 	end
 end
 
@@ -318,6 +337,7 @@ local function showPlayers()
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("Today", math.floor(city.today))
+			player:SetAttribute("Streak", if city.streakDay == sim.today() then city.streak else nil)
 			player:SetAttribute("HomeWait", math.max(0, math.ceil((homeReady[player] or 0) - sim.now)))
 			for key, item in Config.Market do
 				if item.type == "boost" then
@@ -381,6 +401,7 @@ local function onJoin(player: Player)
 	stats.Parent = player
 
 	sim.join(lane, data)
+	player:SetAttribute("Welcome", data ~= nil and (data.streakDay or 0) < sim.today()) -- back for a new day
 	views.cities[lane].label.Text = Config.CityNames[lane] .. " City\n" .. player.DisplayName
 	player.RespawnLocation = views.cities[lane].spawn
 	player:SetAttribute("Lane", lane)

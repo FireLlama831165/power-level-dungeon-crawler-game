@@ -647,6 +647,8 @@ while true do
 		today = player:GetAttribute("Today") or 0,
 		best = player:GetAttribute("Best") or 1,
 		startLevel = player:GetAttribute("StartLevel") or 0,
+		streak = player:GetAttribute("Streak") or 0,
+		welcome = player:GetAttribute("Welcome") or false,
 		untilReset = 86400 - math.floor(workspace:GetServerTimeNow()) % 86400,
 	})
 	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)

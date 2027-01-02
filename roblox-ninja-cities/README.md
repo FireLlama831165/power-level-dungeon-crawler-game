@@ -35,6 +35,10 @@ two bases on the way and hold the Main City in the middle.
   an Oni and, at three hours, a Shadow Master two levels above your best ninja. Each reward is worth more than the last. Gold and fighters grow with your level.
   Rewards arrive by themselves, play time adds up over several visits, and the board starts over at midnight UTC.
   Change them in `Config.Daily`.
+- **7-Day Bonus**, the second tab of Daily: the first visit of each day gives a prize, and they grow from day to day.
+  Day 7 is gold, 100 Shadow Shards and a Shadow Master three levels above your best ninja, all at once, and is worth
+  more than the other six days together. Then the week starts again. Missing one day is forgiven; missing two in a row
+  starts over. Change it in `Config.Streak`.
 - The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
 - Ninjas have 40 levels, each with its own look: armour, weapons and auras build up from a wooden stick to
   a dragon. They are drawn in full detail close to the camera and more simply far away.
