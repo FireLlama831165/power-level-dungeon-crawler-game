@@ -1,11 +1,11 @@
-# Ninja Cities (Roblox)
+# Ninja Conquest (Roblox)
 
 Eight players, eight ninja cities in a ring. Merge ninjas, march them down your road, take the
 two bases on the way and hold the Main City in the middle.
 
 ## Play it
 
-1. Open `NinjaCities.rbxlx` in Roblox Studio and press **Play**. The map is built when the game
+1. Open `NinjaConquest.rbxlx` in Roblox Studio and press **Play**. The map is built when the game
    starts, so the editor looks empty until then.
 2. To try it with several players, use the **Test** tab and start a local server with 2 or more.
 3. To put it online, use **File > Publish to Roblox**, then check that the maximum server size is 8.
@@ -94,9 +94,10 @@ Checked against Roblox's published rules on 2 January 2027. Rules change, and th
    | Standard Key | `NinjaCities_v1` | `player_{UserId}` | `global` |
    | Ordered Key | `NinjaCities_Power_v1` | `player_{UserId}` | `global` |
 
+   (These keep the game's earlier name on purpose: changing them would leave every saved game behind.)
    Roblox also messages you each time. Read those messages and check that the data is gone.
 5. Give the game a name, description, genre, icon and thumbnail. They must show what the game is really like.
-   For example: "Build a city of ninjas! Merge them into stronger fighters, march on enemy bases and battle up to
+   For example: "Conquer every road to the throne! Merge ninjas into stronger fighters, capture enemy bases and battle up to
    seven other players to become King of the Main City."
 6. Set the maximum server size to 8, and make the Robux items (see below).
 7. Play the published game yourself with a second account: leave and come back to check that it saved, buy the cheapest item,
@@ -180,6 +181,6 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
 | `src/client/` | Ninja models, merging controls and the screen |
 
-After editing, rebuild with `rojo build -o NinjaCities.rbxlx`, or use `rojo serve` for live syncing.
+After editing, rebuild with `rojo build -o NinjaConquest.rbxlx`, or use `rojo serve` for live syncing.
 Test the rules with `lune run tests/sim.luau`, `lune run tests/match.luau` and `lune run tests/pace.luau`, and saving
 with `lune run tests/saves.luau`.
