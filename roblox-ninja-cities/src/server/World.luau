@@ -1270,6 +1270,9 @@ function World.build(bases: { [string]: any }): any
 	-- Sits just under the terrain, in case any gap shows through.
 	part(map, "Earth", Vector3.new(size, 8, size), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
 	plantGrass(size)
+	for side = 0, 3 do -- unseen walls, so nobody walks off the edge of the world
+		part(map, "Edge", Vector3.new(size, 400, 4), CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.new(0, 190, size / 2), Color3.new(1, 1, 1)).Transparency = 1
+	end
 
 	local roads = Instance.new("Folder")
 	roads.Name = "Roads"

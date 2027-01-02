@@ -3,11 +3,14 @@
 -- A purchase is only confirmed to Roblox once it is safely in the player's save. Until then Roblox keeps asking,
 -- and each receipt's ID is saved with the player, so nobody can lose a purchase or be given it twice.
 local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config) :: any
 
 local Store = {}
+
+local PASS_CHECK = 90 -- seconds
 
 type Hooks = {
 	sim: any,
@@ -58,34 +61,52 @@ local function givePass(player: Player, id: number)
 	end
 end
 
+-- Asks Roblox whether a player has a pass, and if so hands it over. A cheater's game can claim to have bought one, so
+-- only Roblox's own answer counts. Free trials, if you turn them on, count as having it, and last for one visit.
+local function checkPass(player: Player, id: number): boolean
+	for attempt = 1, 4 do
+		local lane = hooks.laneOf(player)
+		if not lane then
+			return false
+		elseif hooks.sim.cities[lane].passes[passes[id]] then
+			return true
+		end
+		local ok, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
+		end)
+		if ok then
+			if owns then
+				givePass(player, id)
+			end
+			return owns
+		end
+		task.wait(attempt * 2)
+	end
+	return false
+end
+
 function Store.start(given: Hooks)
 	hooks = given
 	MarketplaceService.ProcessReceipt = onReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, id: number, bought: boolean)
-		if bought and passes[id] then
-			givePass(player, id)
-			hooks.thank(player, Config.Store[passes[id]].name .. " is yours for good. Thank you!")
+		if bought and passes[id] and checkPass(player, id) then
+			hooks.thank(player, Config.Store[passes[id]].name .. " is active. Thank you!")
+		end
+	end)
+	task.spawn(function() -- passes can also be bought on the game's page while playing
+		while true do
+			task.wait(PASS_CHECK)
+			for _, player in Players:GetPlayers() do
+				Store.join(player)
+			end
 		end
 	end)
 end
 
--- Gives a player who just joined the passes they own.
+-- Gives a player the passes they own.
 function Store.join(player: Player)
 	for id in passes do
-		task.spawn(function()
-			for attempt = 1, 4 do
-				local ok, owns = pcall(function()
-					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
-				end)
-				if ok then
-					if owns then
-						givePass(player, id)
-					end
-					return
-				end
-				task.wait(attempt * 2)
-			end
-		end)
+		task.spawn(checkPass, player, id)
 	end
 end
 

@@ -716,6 +716,7 @@ air.Parent = Lighting
 
 local seats: { [number]: Player } = {} -- lane -> player, reserved as soon as they join
 local canSave: { [Player]: boolean } = {}
+local claims: { [Player]: string } = {} -- each player's claim on their save, see Saves
 local views: any = nil
 local sim: any = nil
 
@@ -1053,11 +1054,19 @@ local function onJoin(player: Player)
 	end
 	seats[lane] = player
 
-	local loaded, data = Saves.load(player.UserId)
-	if seats[lane] ~= player then
-		return -- left while loading
+	local loaded, data, claim = Saves.load(player.UserId, function()
+		return seats[lane] == player
+	end)
+	if seats[lane] ~= player then -- left while loading
+		if loaded then
+			Saves.save(player.UserId, claim, function()
+				return data or {}
+			end, true)
+		end
+		return
 	end
 	canSave[player] = loaded
+	claims[player] = claim
 
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
@@ -1109,20 +1118,21 @@ local function onLeave(player: Player)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
 			task.spawn(Ranks.submit, player.UserId, data.record)
-			Saves.save(player.UserId, function()
+			Saves.save(player.UserId, claims[player], function()
 				return data
-			end)
+			end, true)
 		end
 	end
 	canSave[player] = nil
+	claims[player] = nil
 	homeReady[player] = nil
 end
 
 -- Saves a player who is still here. Returns whether it worked.
-local function saveNow(lane: number, player: Player): boolean
-	return Saves.save(player.UserId, function()
+local function saveNow(lane: number, player: Player, leaving: boolean?): boolean
+	return Saves.save(player.UserId, claims[player], function()
 		return if seats[lane] == player and sim.cities[lane] then sim.save(lane) else nil
-	end)
+	end, leaving)
 end
 
 local function laneOf(player: Player): number?
@@ -1163,13 +1173,13 @@ for _, player in Players:GetPlayers() do
 	task.spawn(onJoin, player)
 end
 
-local function saveEveryone()
+local function saveEveryone(leaving: boolean?)
 	local waiting = 0
 	for lane, player in seats do
 		if canSave[player] and sim.cities[lane] then
 			waiting += 1
 			task.spawn(function()
-				saveNow(lane, player)
+				saveNow(lane, player, leaving)
 				waiting -= 1
 			end)
 			waiting += 1
@@ -1191,7 +1201,7 @@ task.spawn(function()
 	end
 end)
 game:BindToClose(function()
-	saveEveryone()
+	saveEveryone(true)
 	Saves.finish() -- players who are leaving right now
 end)
 
@@ -1422,6 +1432,7 @@ return Ranks
 -- Loads and saves each player. If a load fails, that player is not saved either, so a
 -- Roblox outage can never overwrite good progress with an empty start.
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 
 local Saves = {}
 
@@ -1430,20 +1441,52 @@ pcall(function()
 	store = DataStoreService:GetDataStore("NinjaCities_v1")
 end)
 
-function Saves.load(userId: number): (boolean, any?)
-	if not store then
-		return false, nil
-	end
-	for attempt = 1, 3 do
-		local ok, data = pcall(function()
-			return store:GetAsync("player_" .. userId)
+-- Each visit claims the save, so the server a player has just left can't write over the one they are on now.
+-- A claim is given up when they leave. If that server crashed, it is taken over after CLAIM_WAIT seconds.
+local CLAIM_WAIT = 20
+local CLAIM_LIFE = 300 -- an older claim than this is dead: a working server renews it with every autosave
+
+-- Roblox lists which player a save belongs to, which helps with requests to delete their data.
+-- Studio's pretend players have IDs below zero, which it doesn't accept.
+local function tag(userId: number): { number }?
+	return if userId > 0 then { userId } else nil
+end
+
+-- Returns whether it worked, their save (nil for a new player), and the claim to save with.
+function Saves.load(userId: number, isHere: () -> boolean): (boolean, any?, string)
+	local claim = HttpService:GenerateGUID(false)
+	local deadline = os.clock() + CLAIM_WAIT
+	local failures = 0
+	while store and isHere() do
+		local found: any = nil
+		local busy = false
+		local ok, problem = pcall(function()
+			store:UpdateAsync("player_" .. userId, function(old: any)
+				found = old
+				local other = old and old.session
+				busy = other ~= nil and os.time() - other.at < CLAIM_LIFE and os.clock() < deadline
+				if busy then
+					return nil -- leaves it as it is
+				end
+				local new = if old then table.clone(old) else {}
+				new.session = { id = claim, at = os.time() }
+				return new, tag(userId)
+			end)
 		end)
-		if ok then
-			return true, data
+		if not ok then
+			failures += 1
+			warn("Could not load player " .. userId .. ": " .. tostring(problem))
+			if failures >= 3 then
+				break
+			end
+			task.wait(failures)
+		elseif busy then
+			task.wait(2)
+		else
+			return true, if found and found.coins then found else nil, claim
 		end
-		task.wait(attempt)
 	end
-	return false, nil
+	return false, nil, claim
 end
 
 -- Saves of one player are written strictly in turn, so an older one can never land on top of a newer one.
@@ -1451,8 +1494,8 @@ local lines: { [number]: { last: number, turn: number } } = {}
 local writing = 0
 
 -- `getData` is called when it is this save's turn; if it returns nil there is nothing to save any more.
--- Returns whether the save was written.
-function Saves.save(userId: number, getData: () -> any?): boolean
+-- `leaving` gives up the claim. Returns whether the save was written.
+function Saves.save(userId: number, claim: string, getData: () -> any?, leaving: boolean?): boolean
 	local line = lines[userId] or { last = 0, turn = 1 }
 	lines[userId] = line
 	line.last += 1
@@ -1467,11 +1510,20 @@ function Saves.save(userId: number, getData: () -> any?): boolean
 		if data == nil then
 			break
 		end
+		local lost = false -- another server has this player now, and its save is the newer one
 		local ok, problem = pcall(function()
-			store:SetAsync("player_" .. userId, data)
+			store:UpdateAsync("player_" .. userId, function(old: any)
+				local other = old and old.session
+				lost = other ~= nil and other.id ~= claim
+				if lost then
+					return nil
+				end
+				data.session = if leaving then nil else { id = claim, at = os.time() }
+				return data, tag(userId)
+			end)
 		end)
 		if ok then
-			done = true
+			done = not lost
 			break
 		end
 		warn("Could not save player " .. userId .. ": " .. tostring(problem))
@@ -2794,11 +2846,14 @@ end
 -- A purchase is only confirmed to Roblox once it is safely in the player's save. Until then Roblox keeps asking,
 -- and each receipt's ID is saved with the player, so nobody can lose a purchase or be given it twice.
 local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config) :: any
 
 local Store = {}
+
+local PASS_CHECK = 90 -- seconds
 
 type Hooks = {
 	sim: any,
@@ -2849,34 +2904,52 @@ local function givePass(player: Player, id: number)
 	end
 end
 
+-- Asks Roblox whether a player has a pass, and if so hands it over. A cheater's game can claim to have bought one, so
+-- only Roblox's own answer counts. Free trials, if you turn them on, count as having it, and last for one visit.
+local function checkPass(player: Player, id: number): boolean
+	for attempt = 1, 4 do
+		local lane = hooks.laneOf(player)
+		if not lane then
+			return false
+		elseif hooks.sim.cities[lane].passes[passes[id]] then
+			return true
+		end
+		local ok, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
+		end)
+		if ok then
+			if owns then
+				givePass(player, id)
+			end
+			return owns
+		end
+		task.wait(attempt * 2)
+	end
+	return false
+end
+
 function Store.start(given: Hooks)
 	hooks = given
 	MarketplaceService.ProcessReceipt = onReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, id: number, bought: boolean)
-		if bought and passes[id] then
-			givePass(player, id)
-			hooks.thank(player, Config.Store[passes[id]].name .. " is yours for good. Thank you!")
+		if bought and passes[id] and checkPass(player, id) then
+			hooks.thank(player, Config.Store[passes[id]].name .. " is active. Thank you!")
+		end
+	end)
+	task.spawn(function() -- passes can also be bought on the game's page while playing
+		while true do
+			task.wait(PASS_CHECK)
+			for _, player in Players:GetPlayers() do
+				Store.join(player)
+			end
 		end
 	end)
 end
 
--- Gives a player who just joined the passes they own.
+-- Gives a player the passes they own.
 function Store.join(player: Player)
 	for id in passes do
-		task.spawn(function()
-			for attempt = 1, 4 do
-				local ok, owns = pcall(function()
-					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
-				end)
-				if ok then
-					if owns then
-						givePass(player, id)
-					end
-					return
-				end
-				task.wait(attempt * 2)
-			end
-		end)
+		task.spawn(checkPass, player, id)
 	end
 end
 
@@ -4184,6 +4257,9 @@ function World.build(bases: { [string]: any }): any
 	-- Sits just under the terrain, in case any gap shows through.
 	part(map, "Earth", Vector3.new(size, 8, size), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
 	plantGrass(size)
+	for side = 0, 3 do -- unseen walls, so nobody walks off the edge of the world
+		part(map, "Edge", Vector3.new(size, 400, 4), CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.new(0, 190, size / 2), Color3.new(1, 1, 1)).Transparency = 1
+	end
 
 	local roads = Instance.new("Folder")
 	roads.Name = "Roads"
@@ -4526,7 +4602,32 @@ local function swapGrass(from: Enum.Material, to: Enum.Material)
 	end
 end
 
+-- Forgets pieces of towers and Bonus Cities that are gone for good, which would otherwise pile up in memory. Fallen
+-- towers come back after a while, so a piece is only let go if it was already gone at the last look.
+local goneBefore: { [Instance]: boolean } = {}
+local function tidy(map: Instance)
+	local gone: { [Instance]: boolean } = {}
+	for list, home in { [stored] = true, [materials] = false } :: { [any]: boolean } do
+		for part, value in list do
+			local owner: Instance = if home then value else part
+			if not owner:IsDescendantOf(map) then
+				gone[part] = true
+				if goneBefore[part] then
+					list[part] = nil
+				end
+			end
+		end
+	end
+	goneBefore = gone
+end
+
 function Detail.start(map: Instance)
+	task.spawn(function()
+		while true do
+			task.wait(60)
+			tidy(map)
+		end
+	end)
 	map.DescendantAdded:Connect(function(thing)
 		task.defer(simplify, thing) -- towers and Bonus Cities are built later
 	end)

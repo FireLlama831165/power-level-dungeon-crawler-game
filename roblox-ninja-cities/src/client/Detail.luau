@@ -49,7 +49,32 @@ local function swapGrass(from: Enum.Material, to: Enum.Material)
 	end
 end
 
+-- Forgets pieces of towers and Bonus Cities that are gone for good, which would otherwise pile up in memory. Fallen
+-- towers come back after a while, so a piece is only let go if it was already gone at the last look.
+local goneBefore: { [Instance]: boolean } = {}
+local function tidy(map: Instance)
+	local gone: { [Instance]: boolean } = {}
+	for list, home in { [stored] = true, [materials] = false } :: { [any]: boolean } do
+		for part, value in list do
+			local owner: Instance = if home then value else part
+			if not owner:IsDescendantOf(map) then
+				gone[part] = true
+				if goneBefore[part] then
+					list[part] = nil
+				end
+			end
+		end
+	end
+	goneBefore = gone
+end
+
 function Detail.start(map: Instance)
+	task.spawn(function()
+		while true do
+			task.wait(60)
+			tidy(map)
+		end
+	end)
 	map.DescendantAdded:Connect(function(thing)
 		task.defer(simplify, thing) -- towers and Bonus Cities are built later
 	end)

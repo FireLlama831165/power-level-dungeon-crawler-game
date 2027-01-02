@@ -49,6 +49,7 @@ air.Parent = Lighting
 
 local seats: { [number]: Player } = {} -- lane -> player, reserved as soon as they join
 local canSave: { [Player]: boolean } = {}
+local claims: { [Player]: string } = {} -- each player's claim on their save, see Saves
 local views: any = nil
 local sim: any = nil
 
@@ -386,11 +387,19 @@ local function onJoin(player: Player)
 	end
 	seats[lane] = player
 
-	local loaded, data = Saves.load(player.UserId)
-	if seats[lane] ~= player then
-		return -- left while loading
+	local loaded, data, claim = Saves.load(player.UserId, function()
+		return seats[lane] == player
+	end)
+	if seats[lane] ~= player then -- left while loading
+		if loaded then
+			Saves.save(player.UserId, claim, function()
+				return data or {}
+			end, true)
+		end
+		return
 	end
 	canSave[player] = loaded
+	claims[player] = claim
 
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
@@ -442,20 +451,21 @@ local function onLeave(player: Player)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
 			task.spawn(Ranks.submit, player.UserId, data.record)
-			Saves.save(player.UserId, function()
+			Saves.save(player.UserId, claims[player], function()
 				return data
-			end)
+			end, true)
 		end
 	end
 	canSave[player] = nil
+	claims[player] = nil
 	homeReady[player] = nil
 end
 
 -- Saves a player who is still here. Returns whether it worked.
-local function saveNow(lane: number, player: Player): boolean
-	return Saves.save(player.UserId, function()
+local function saveNow(lane: number, player: Player, leaving: boolean?): boolean
+	return Saves.save(player.UserId, claims[player], function()
 		return if seats[lane] == player and sim.cities[lane] then sim.save(lane) else nil
-	end)
+	end, leaving)
 end
 
 local function laneOf(player: Player): number?
@@ -496,13 +506,13 @@ for _, player in Players:GetPlayers() do
 	task.spawn(onJoin, player)
 end
 
-local function saveEveryone()
+local function saveEveryone(leaving: boolean?)
 	local waiting = 0
 	for lane, player in seats do
 		if canSave[player] and sim.cities[lane] then
 			waiting += 1
 			task.spawn(function()
-				saveNow(lane, player)
+				saveNow(lane, player, leaving)
 				waiting -= 1
 			end)
 			waiting += 1
@@ -524,7 +534,7 @@ task.spawn(function()
 	end
 end)
 game:BindToClose(function()
-	saveEveryone()
+	saveEveryone(true)
 	Saves.finish() -- players who are leaving right now
 end)
 

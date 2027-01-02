@@ -60,6 +60,48 @@ minutes, level 20 in about half an hour and level 30 in about three and a half h
 through for several kinds of player. To make the whole game faster or slower, change `growth` of Starting Level in
 `Config.Upgrades`, then run it again.
 
+## Launch checklist
+
+Checked against Roblox's published rules on 2 January 2027. Rules change, and this is not legal advice.
+
+**What the game already does**
+
+- Nothing bought with Robux, or with Shadow Shards, is random, so the
+  [paid random item rules](https://create.roblox.com/docs/en-us/production/monetization/paid-random-items) (showing
+  odds, blocking some countries) don't apply. Adding anything like a prize wheel or mystery box would change that.
+- There is no blood, gambling, trading between players, outside links or text typed by players. Names come from Roblox.
+- All music and effects are free for use on Roblox, from Roblox's own partners. Don't assume you may use them outside Roblox, such as in a
+  trailer posted elsewhere; the originals in `sounds/` can be used for that.
+- It saves only a player's progress, recent purchase numbers and best ninja, under their Roblox ID.
+
+**What you need to do**
+
+1. Check your age on your Roblox account. Without more, a game is open to players aged 16 and over, and Trusted Friends.
+2. To reach younger players, meet the rules for
+   [Roblox Kids and Select](https://create.roblox.com/docs/en-us/production/publishing/kids-and-select): verify your
+   account (government ID if you are 18 or over), turn on 2-Step Verification, pay the refundable fee or have had Plus or Premium for
+   two months, fill in the whole content questionnaire, and get 100 plays from highly engaged players aged 16 and over within 60 days.
+3. Fill in the [content questionnaire](https://create.roblox.com/docs/en-us/production/promotion/content-ratings)
+   truthfully. The game has: frequent fantasy fighting between ninjas with swords, fire, ice and lightning; no blood
+   or gore (beaten ninjas vanish in a puff of smoke); mildly spooky demon-masked fighters and a hooded dealer; no gambling;
+   in-game purchases. Answer again after any update that changes this.
+4. Set up [deletion of player data](https://create.roblox.com/docs/en-us/cloud-services/data-stores/right-to-be-forgotten).
+   Privacy laws require it when a player asks. On the Creator Dashboard, open the game, then **Configurations > Data
+   stores manager > RTBF Deletion > Create Template**, and add these two exactly:
+
+   | Type | Data store | Key pattern | Scope |
+   | --- | --- | --- | --- |
+   | Standard Key | `NinjaCities_v1` | `player_{UserId}` | `global` |
+   | Ordered Key | `NinjaCities_Power_v1` | `player_{UserId}` | `global` |
+
+   Roblox also messages you each time. Read those messages and check that the data is gone.
+5. Give the game a name, description, genre, icon and thumbnail. They must show what the game is really like.
+   For example: "Build a city of ninjas! Merge them into stronger fighters, march on enemy bases and battle up to
+   seven other players to become King of the Main City."
+6. Set the maximum server size to 8, and make the Robux items (see below).
+7. Play the published game yourself with a second account: leave and come back to check that it saved, buy the cheapest item,
+   and listen to the sounds. None of this can be tested outside Roblox.
+
 ## Xbox and PlayStation
 
 Everything can be done with a controller, on a console or plugged into a computer or phone. The screen shows Roblox's
@@ -132,10 +174,12 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/server/Sim.luau` | The rules: merging, money, marching, fighting, capturing |
 | `src/server/World.luau` | Builds the map |
 | `src/server/Flags.luau` | The eight city flags and emblems |
+| `src/server/Saves.luau` | Loading and saving. Each player's save is held by one server at a time |
 | `src/server/Ranks.luau` | The leaderboard of all players |
 | `src/server/Store.luau` | Robux purchases |
 | `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
 | `src/client/` | Ninja models, merging controls and the screen |
 
 After editing, rebuild with `rojo build -o NinjaCities.rbxlx`, or use `rojo serve` for live syncing.
-Test the rules with `lune run tests/sim.luau`, `lune run tests/match.luau` and `lune run tests/pace.luau`.
+Test the rules with `lune run tests/sim.luau`, `lune run tests/match.luau` and `lune run tests/pace.luau`, and saving
+with `lune run tests/saves.luau`.
