@@ -178,13 +178,13 @@ Config.WAR_BOOST = 1.5 -- damage
 -- the store shows that one.
 -- A "pass" is kept for good. A "product" can be bought again and again.
 Config.Store = {
-	riches = { order = 1, type = "pass", name = "Double Gold", storeId = 0, price = 499 },
-	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 0, price = 399 },
-	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 0, price = 99 },
-	coins_small = { order = 4, type = "product", name = "Gold Pouch", storeId = 0, price = 49, seconds = 900 }, -- see packCoins
-	coins_large = { order = 5, type = "product", name = "Gold Chest", storeId = 0, price = 249, seconds = 7200 },
-	tokens_small = { order = 6, type = "product", name = "Shard Pouch", storeId = 0, price = 35, tokens = 15 },
-	tokens_large = { order = 7, type = "product", name = "Shard Chest", storeId = 0, price = 125, tokens = 60 },
+	riches = { order = 1, type = "pass", name = "Double Gold", storeId = 2136449625, price = 499 },
+	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 2136771460, price = 399 },
+	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 2136775314, price = 99 },
+	coins_small = { order = 4, type = "product", name = "Gold Pouch", storeId = 3758915271, price = 49, seconds = 900 }, -- see packCoins
+	coins_large = { order = 5, type = "product", name = "Gold Chest", storeId = 3758915514, price = 249, seconds = 7200 },
+	tokens_small = { order = 6, type = "product", name = "Shard Pouch", storeId = 3758915665, price = 35, tokens = 15 },
+	tokens_large = { order = 7, type = "product", name = "Shard Chest", storeId = 3758915840, price = 125, tokens = 60 },
 }
 Config.PACK_NINJAS = 4 -- gold packs are worth `seconds` of what this many of the buyer's best ninja would make
 Config.PASS_MONEY = 2

@@ -166,7 +166,8 @@ Before release:
 
 The **Store** button sells three passes that are kept for good (Double Gold, Swift Spawning, Auto Merge) and four
 packs that can be bought again (two sizes of gold, and 15 or 60 Shadow Shards).
-Gold packs grow with the level of the buyer's best ninja. Nothing is random. To put them on sale:
+Gold packs grow with the level of the buyer's best ninja. Nothing is random. All seven are set up on Roblox and their IDs are in the
+game. If you ever move to a new game, make them again there:
 
 1. Publish the game, then open it on the [Creator Dashboard](https://create.roblox.com/dashboard/creations).
 2. Make each item there: the passes under **Passes**, the packs under **Developer Products**. Use the prices below.
