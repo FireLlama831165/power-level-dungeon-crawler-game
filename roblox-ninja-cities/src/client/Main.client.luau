@@ -18,6 +18,7 @@ local Koi = require(script.Parent.Koi) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 local Pad = require(script.Parent.Pad) :: any
 local Pictures = require(script.Parent.Pictures) :: any
+local Sky = require(script.Parent.Sky) :: any
 local Strikes = require(script.Parent.Strikes) :: any
 
 local player = Players.LocalPlayer
@@ -36,10 +37,12 @@ local lane = player:GetAttribute("Lane") :: number
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
 Koi.start(map:WaitForChild("Nature")) -- before Low Detail puts any pieces away
+Sky.start(map)
 Detail.start(map)
 Detail.set(map, onPhone) -- phones start in Low Detail
 NinjaModel.low = onPhone
 Strikes.low = onPhone
+Sky.low = onPhone
 Pictures.low = onPhone
 
 local effects = Instance.new("Folder")
@@ -453,6 +456,7 @@ RunService.RenderStepped:Connect(function(dt)
 	clock += dt
 	crown:PivotTo(crown:GetPivot() * CFrame.Angles(0, dt * 0.6, 0))
 	Badge.update(clock)
+	Sky.update(workspace:GetServerTimeNow())
 
 	local camera = workspace.CurrentCamera
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
@@ -547,6 +551,7 @@ end, Audio.setMusic, Audio.setEffects, function(low: boolean)
 	Detail.set(map, low)
 	NinjaModel.low = low
 	Strikes.low = low
+	Sky.low = low
 	Pictures.low = low
 	for root, view in views do
 		view.full = isNear(view.position, false)

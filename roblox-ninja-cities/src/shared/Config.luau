@@ -13,6 +13,9 @@ Config.INNER_DISTANCE = 165
 Config.BASE_RADIUS = 30
 Config.MAIN_RADIUS = 52
 
+-- Seconds each of sunrise, day, sunset and night lasts, so the whole cycle is four times this
+Config.SKY_PHASE = 300
+
 Config.RING_DISTANCE = 372 -- the ring road, just outside every city gate
 
 -- Merging

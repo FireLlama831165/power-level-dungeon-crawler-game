@@ -59,6 +59,8 @@ two bases on the way and hold the Main City in the middle.
 - A badge by your name shows your rebirths: over your head, on both leaderboards and on your city's sign. It has twelve styles,
   richer each time up to 10, then at 15 and 25. The ten players in the world with the most also get a **World #1** to
   **World #10** plate: gold, silver and bronze for the first three, and crimson for the rest. If two have as many, the one who got there first leads. It updates every minute.
+- The sky goes through sunrise, day, sunset and night, five minutes each, with lanterns lighting up as it gets dark. Everyone
+  sees the same sky at the same time. Change `SKY_PHASE` in `Config.luau` to make it faster or slower.
 - Sixteen little koi ponds line the ring road, with bridges, stone lanterns and fish that swim.
 - Leaving gives up your bases. Gold, Shadow Shards, upgrades, rebirths, boosts and your 20 best ninjas are saved.
 
@@ -194,6 +196,7 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/server/Ranks.luau` | The leaderboard of all players, and the world's top ten for rebirths |
 | `src/client/Badge.luau` | Rebirth badges, the gold World plate and name tags |
 | `src/client/Koi.luau` | Makes the koi swim |
+| `src/client/Sky.luau` | The day and night cycle |
 | `src/server/Store.luau` | Robux purchases |
 | `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
 | `src/client/` | Ninja models, merging controls and the screen |
