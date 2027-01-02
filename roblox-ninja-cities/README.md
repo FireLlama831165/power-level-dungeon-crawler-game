@@ -201,18 +201,32 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 
 | File | What it does |
 | --- | --- |
+| `src/shared/Config.luau` | Every price, speed, strength, distance and sound |
+| `src/server/Main.server.luau` | Runs the server: players, saving, and showing the rules in the world |
 | `src/server/Sim.luau` | The rules: merging, money, marching, fighting, capturing |
-| `src/server/World.luau` | Builds the map |
+| `src/server/World.luau` | Lays out the map: cities, bases, roads, towers and defenses |
+| `src/server/Shapes.luau` | The colors and basic shapes everything on the map is made from |
+| `src/server/Props.luau` | Pagodas, roofs, lanterns, crates, tents and other props |
+| `src/server/Nature.luau` | Trees, flowers, ponds, waterfalls, cliffs and mountains |
+| `src/server/Stall.luau` | The Black Market stall and its dealer |
+| `src/server/Board.luau` | The Daily Rewards board in each city |
 | `src/server/Flags.luau` | The eight city flags and emblems |
 | `src/server/Saves.luau` | Loading and saving. Each player's save is held by one server at a time |
 | `src/server/Ranks.luau` | The leaderboard of all players, and the world's top ten for rebirths |
-| `src/client/Badge.luau` | Rebirth badges, the gold World plate and name tags |
-| `src/client/Koi.luau` | Makes the koi swim |
-| `src/client/Falls.luau` | Makes the waterfalls flow |
-| `src/client/Sky.luau` | The day and night cycle |
 | `src/server/Store.luau` | Robux purchases |
-| `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
-| `src/client/` | Ninja models, merging controls and the screen |
+| `src/client/Main.client.luau` | Runs the player's side: merging, orders, the camera and updates from the server |
+| `src/client/Hud.luau` | Everything on the screen |
+| `src/client/Widgets.luau` | The buttons, text, icons and cards the screen is made from |
+| `src/client/Pictures.luau` | The pictures on shop items and rewards |
+| `src/client/NinjaModel.luau` | The ninja for each level, and the special fighters |
+| `src/client/Strikes.luau` | Attack animations and effects |
+| `src/client/Badge.luau` | Rebirth badges, the gold World plate and name tags |
+| `src/client/Pad.luau` | Xbox and PlayStation controllers |
+| `src/client/Audio.luau` | Music and sound effects |
+| `src/client/Detail.luau` | Low Detail mode, and the swaying grass |
+| `src/client/Sky.luau` | The day and night cycle, and the Blood Moon |
+| `src/client/Koi.luau` | Makes the koi swim |
+| `src/client/Falls.luau` | Makes the waterfalls flow and roar |
 
 After editing, rebuild with `rojo build -o NinjaConquest.rbxlx`, or use `rojo serve` for live syncing.
 Test the rules with `lune run tests/sim.luau`, `lune run tests/match.luau` and `lune run tests/pace.luau`, and saving

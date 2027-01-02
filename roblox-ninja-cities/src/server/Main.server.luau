@@ -9,6 +9,8 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config) :: any
 local newSim = require(script.Parent.Sim) :: any
 local World = require(script.Parent.World) :: any
+local Board = require(script.Parent.Board)
+local Stall = require(script.Parent.Stall)
 local Saves = require(script.Parent.Saves) :: any
 local Ranks = require(script.Parent.Ranks) :: any
 local Store = require(script.Parent.Store) :: any
@@ -323,7 +325,7 @@ local function showDealers()
 		local wanted = sim.eventEnds > 0 and sim.cities[lane] ~= nil
 		local dealer = dealers[lane]
 		if wanted and not dealer then
-			dealers[lane] = World.dealer(view)
+			dealers[lane] = Stall.dealer(view)
 		elseif dealer and not wanted then
 			dealer:Destroy()
 			dealers[lane] = nil
@@ -335,7 +337,7 @@ end
 local function showBoards()
 	for lane, view in views.cities do
 		local city = sim.cities[lane]
-		World.showBoard(view.board, if city then math.floor(city.today) else nil, if city then city.streak else 0)
+		Board.show(view.board, if city then math.floor(city.today) else nil, if city then city.streak else 0)
 	end
 end
 
