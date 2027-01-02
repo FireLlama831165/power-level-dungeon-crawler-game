@@ -14,6 +14,7 @@ local Audio = require(script.Parent.Audio) :: any
 local Badge = require(script.Parent.Badge) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
+local Falls = require(script.Parent.Falls) :: any
 local Koi = require(script.Parent.Koi) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 local Pad = require(script.Parent.Pad) :: any
@@ -36,6 +37,7 @@ local lane = player:GetAttribute("Lane") :: number
 
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
+Falls.start(map:WaitForChild("Nature"))
 Koi.start(map:WaitForChild("Nature")) -- before Low Detail puts any pieces away
 Sky.start(map)
 Detail.start(map)
@@ -463,6 +465,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
 	Koi.swim(clock, eye, parts, frames)
+	Falls.flow(clock, eye, parts, frames)
 	local battling = false
 	local redraws = 4 -- at most this many a frame, to keep things smooth
 	for root, view in views do

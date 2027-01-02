@@ -3751,9 +3751,38 @@ local function lilies(parent: Instance, x: number, z: number, y: number, radius:
 	end
 end
 
+local RED = Color3.fromRGB(196, 48, 38)
+
+-- A red arched bridge along Z of `frame`, reaching `half` studs either way.
+local function bridge(parent: Instance, frame: CFrame, half: number, rise: number)
+	local function arch(t: number): Vector3 -- t from -1 to 1
+		return Vector3.new(0, 0.5 + rise * (1 - t * t), t * half)
+	end
+	local steps = 10
+	for i = 1, steps do
+		local a, b = arch((i - 1) / steps * 2 - 1), arch(i / steps * 2 - 1)
+		beam(parent, "BridgeDeck", frame, a, b, 4.2, 0.35, if i % 2 == 0 then Color3.fromRGB(150, 62, 44) else Color3.fromRGB(168, 74, 52), M.WoodPlanks).CanCollide = true
+		for _, side in { -2.1, 2.1 } do
+			local out = Vector3.new(side, 0, 0)
+			beam(parent, "BridgeSide", frame, a + out, b + out, 0.35, 0.7, RED, M.Wood)
+			beam(parent, "BridgeRail", frame, a + out + Vector3.new(0, 2.1, 0), b + out + Vector3.new(0, 2.1, 0), 0.32, 0.32, RED, M.Wood)
+			if i % 2 == 1 then
+				deco(parent, "BridgePost", Vector3.new(0.4, 2.5, 0.4), frame * CFrame.new(a + out + Vector3.new(0, 1.1, 0)), RED, M.Wood)
+				ball(parent, "BridgeKnob", 0.6, frame * (a + out + Vector3.new(0, 2.6, 0)), GOLD, M.Metal)
+			end
+		end
+	end
+	for _, side in { -1, 1 } do
+		for _, x in { -2.1, 2.1 } do
+			local post = frame * CFrame.new(x, 0, side * half)
+			deco(parent, "BridgeEnd", Vector3.new(0.7, 3.4, 0.7), post * CFrame.new(0, 1.7, 0), RED, M.Wood)
+			ball(parent, "BridgeKnob", 0.9, post * Vector3.new(0, 3.7, 0), GOLD, M.Metal)
+		end
+	end
+end
+
 -- A little Japanese garden: two pools joined under a red arched bridge, with koi, lilies, a stone lantern, a bamboo
 -- spout and a tree leaning over. About 34 studs long, along X of `frame`.
-local RED = Color3.fromRGB(196, 48, 38)
 local function koiPond(parent: Instance, frame: CFrame, kind: number)
 	local garden = Instance.new("Model")
 	garden.Name = "KoiPond"
@@ -3786,29 +3815,8 @@ local function koiPond(parent: Instance, frame: CFrame, kind: number)
 	end
 
 	-- The bridge, over the narrows, and the stones that lead to it
-	local function arch(t: number): Vector3 -- t from -1 to 1
-		return Vector3.new(2, 0.5 + 2.7 * (1 - t * t), t * 8.4)
-	end
-	local steps = 10
-	for i = 1, steps do
-		local a, b = arch((i - 1) / steps * 2 - 1), arch(i / steps * 2 - 1)
-		beam(garden, "BridgeDeck", frame, a, b, 4.2, 0.35, if i % 2 == 0 then Color3.fromRGB(150, 62, 44) else Color3.fromRGB(168, 74, 52), M.WoodPlanks).CanCollide = true
-		for _, side in { -2.1, 2.1 } do
-			local out = Vector3.new(side, 0, 0)
-			beam(garden, "BridgeSide", frame, a + out, b + out, 0.35, 0.7, RED, M.Wood)
-			beam(garden, "BridgeRail", frame, a + out + Vector3.new(0, 2.1, 0), b + out + Vector3.new(0, 2.1, 0), 0.32, 0.32, RED, M.Wood)
-			if i % 2 == 1 then
-				deco(garden, "BridgePost", Vector3.new(0.4, 2.5, 0.4), frame * CFrame.new(a + out + Vector3.new(0, 1.1, 0)), RED, M.Wood)
-				ball(garden, "BridgeKnob", 0.6, frame * (a + out + Vector3.new(0, 2.6, 0)), GOLD, M.Metal)
-			end
-		end
-	end
+	bridge(garden, frame * CFrame.new(2, 0, 0), 8.4, 2.7)
 	for _, side in { -1, 1 } do
-		for _, x in { -2.1, 2.1 } do
-			local post = frame * CFrame.new(2 + x, 0, side * 8.4)
-			deco(garden, "BridgeEnd", Vector3.new(0.7, 3.4, 0.7), post * CFrame.new(0, 1.7, 0), RED, M.Wood)
-			ball(garden, "BridgeKnob", 0.9, post * Vector3.new(0, 3.7, 0), GOLD, M.Metal)
-		end
 		for i = 1, 2 do
 			column(garden, "GardenStep", 2.6 - i * 0.3, 0.3, frame * CFrame.new(2 + random:NextNumber(-0.5, 0.5), 0, side * (8.6 + i * 2.1)), shade(STONE, 1.1), M.Slate)
 		end
@@ -3896,6 +3904,167 @@ local function mountain(parent: Instance, x: number, z: number, height: number)
 	end
 end
 
+---------------------------------------------------------------- waterfalls
+
+local FALL_STEPS = { 30, 74 } -- how high the two rows of cliffs are where a waterfall comes down them
+-- Flat bands of color, like water in an old woodblock print
+local INDIGO, AZURE, PALE, FOAM = Color3.fromRGB(34, 78, 138), Color3.fromRGB(66, 138, 190), Color3.fromRGB(150, 208, 228), Color3.fromRGB(246, 250, 250)
+local BANDS = { AZURE, PALE, INDIGO, AZURE, FOAM, AZURE, INDIGO, PALE }
+
+-- One drop, its middle at `lip`, which looks the way the water falls.
+local function cascade(parent: Instance, lip: CFrame, width: number, drop: number)
+	local strips = math.max(5, math.floor(width / 1.6))
+	local each = width / strips
+	for i = 1, strips do
+		local x = (i - 0.5) * each - width / 2
+		local out = 0.35 * (i % 3)
+		local long = drop + 1.4 - (if i == 1 or i == strips then drop * 0.12 else 0)
+		deco(parent, "FallWater", Vector3.new(each + 0.05, long, 1 + out), lip * CFrame.new(x, 0.7 - long / 2, -out / 2), BANDS[i % #BANDS + 1])
+	end
+	local roll = deco(parent, "FallLip", Vector3.new(width, 2.4, 2.4), lip * CFrame.new(0, 0.1, 0.4), PALE) -- where it rolls over the edge
+	roll.Shape = Enum.PartType.Cylinder
+	for i = 1, math.floor(width / 2.2) + 1 do
+		local long = random:NextNumber(2.4, 5)
+		local foam = deco(parent, "FallFoam", Vector3.new(random:NextNumber(0.35, 0.8), long, 0.3), lip * CFrame.new(random:NextNumber(-0.45, 0.45) * width, -long / 2, -1.4), FOAM)
+		foam:SetAttribute("Drop", drop - long)
+		foam:SetAttribute("Speed", random:NextNumber(0.9, 1.25) * 22 / drop)
+		foam:SetAttribute("Phase", random:NextNumber(0, 1))
+	end
+	for i = 0, math.floor(width / 2) do -- where it lands
+		local size = random:NextNumber(2, 3.6)
+		ball(parent, "FallSplash", size, lip * Vector3.new(i * 2 - width / 2, -drop + size * 0.15, -1.6 - i % 2 * 0.9), if i % 3 == 0 then PALE else FOAM)
+	end
+	for _, side in { -1, 1 } do -- mossy rocks hold it in
+		local tall = drop * 0.8
+		deco(parent, "FallRock", Vector3.new(4.6, tall, 5), lip * CFrame.new(side * (width / 2 + 2), -drop + tall / 2 - 0.5, 0.6) * CFrame.Angles(0.05, side * 0.3, side * 0.05), Color3.fromRGB(92, 98, 102), M.Rock)
+		deco(parent, "FallRock", Vector3.new(6, drop * 0.4, 6), lip * CFrame.new(side * (width / 2 + 4.6), -drop + drop * 0.2 - 0.5, 0) * CFrame.Angles(0, side * 0.7, side * 0.1), Color3.fromRGB(78, 84, 90), M.Rock)
+		deco(parent, "FallMoss", Vector3.new(5, 0.9, 5.4), lip * CFrame.new(side * (width / 2 + 2), -drop + tall - 0.3, 0.5) * CFrame.Angles(0.05, side * 0.3, side * 0.05), GREENS[2], M.LeafyGrass)
+	end
+end
+
+-- A flat-bottomed cloud of long rounded bars, as painted on folding screens.
+local function screenCloud(parent: Instance, at: CFrame, size: number)
+	for i, bar in { { 0, 0, 15 }, { 4, 2.3, 9 }, { -3.5, -2.3, 10 }, { -2, 4.4, 4.5 } } do
+		local color = if i == 1 then Color3.fromRGB(255, 232, 190) else Color3.fromRGB(252, 246, 238)
+		local spot = at * CFrame.new(bar[1] * size, bar[2] * size, i % 2 * 0.5)
+		local p = deco(parent, "ScreenCloud", Vector3.new(bar[3], 2.4, 2.4) * size, spot, color)
+		p.Shape = Enum.PartType.Cylinder
+		for _, side in { -1, 1 } do
+			ball(parent, "ScreenCloud", 2.4 * size, spot * Vector3.new(side * bar[3] / 2 * size, 0, 0), color)
+		end
+	end
+end
+
+-- A wave curling over, with foam fingers at its tip. It curls towards +X of `at`.
+local function curl(parent: Instance, at: CFrame, size: number)
+	for i = 0, 6 do
+		local a = math.pi - i * 0.5 -- up one side and over the top
+		local thick = (1.5 - i * 0.15) * size
+		local spot = at * CFrame.new(math.cos(a) * 2.3 * size, math.sin(a) * 2.8 * size + 0.3, 0) * CFrame.Angles(0, 0, a)
+		deco(parent, "Wave", Vector3.new(thick, 1.75 * size, 1.9 * size), spot, if i % 2 == 0 then INDIGO else AZURE)
+		deco(parent, "WaveFoam", Vector3.new(0.35, 1.8 * size, 2 * size), spot * CFrame.new(thick / 2, 0, 0), FOAM)
+	end
+	for i = -1, 1 do
+		ball(parent, "WaveFoam", 0.8 * size, at * Vector3.new((2.5 - math.abs(i) * 0.3) * size, 0.9 * size, i * 0.8 * size), FOAM)
+		ball(parent, "WaveFoam", 0.5 * size, at * Vector3.new(1.8 * size, (0.5 + i * 0.3) * size, i * 0.6 * size), FOAM)
+	end
+end
+
+-- Four drops from a snowy peak down to a pool in the field. `frame` stands where the field ends and looks into it.
+local function waterfall(nature: Instance, frame: CFrame, kind: number)
+	local model = Instance.new("Model")
+	model.Name = "Waterfall"
+	local low, high = FALL_STEPS[1] + 1.8, FALL_STEPS[2] + 1.8
+
+	-- the peak it springs from
+	local stone = Color3.fromRGB(112, 122, 128)
+	for i, block in { { 84, 126, 44, 90 }, { 60, 170, 44, 120 }, { 40, 206, 36, 132 }, { 20, 232, 24, 140 } } do
+		local at = frame * CFrame.new(if i > 2 then (i - 2) * 3 else 0, block[2] / 2 - 2, block[4] + block[3] / 2)
+		deco(model, "Mountain", Vector3.new(block[1], block[2], block[3]), at, shade(stone, 0.86 + i * 0.07), if i == 4 then M.Snow else M.Rock).CastShadow = false
+		deco(model, "Mountain", Vector3.new(block[1] + 1.5, if i == 1 then 3 else 7, block[3] + 1.5), at * CFrame.new(0, block[2] / 2 - 1, 0), if i == 1 then GREENS[3] else Color3.fromRGB(240, 246, 250), if i == 1 then M.LeafyGrass else M.Snow)
+		for _, side in { -1, 1 } do -- leaning shoulders
+			deco(model, "Mountain", Vector3.new(20, block[2] * 0.72, block[3] * 0.7), at * CFrame.new(side * block[1] * 0.46, -block[2] * 0.14, -4) * CFrame.Angles(0, side * 0.4, side * 0.09), shade(stone, 0.8 + i * 0.07), M.Rock)
+		end
+	end
+
+	for _, drop in { { 117.5, 173, 128, 7 }, { 87.5, 128, high, 10 }, { 46, high, low, 14 }, { 4, low, 0.4, 19 } } do
+		cascade(model, frame * CFrame.new(0, drop[2], drop[1]), drop[4], drop[2] - drop[3])
+	end
+	for _, run in { { 88, 117, 128, 10 }, { 46.5, 87, high, 14 }, { 4.5, 45.5, low, 19 } } do -- the streams between the drops
+		local long, middle = run[2] - run[1], (run[1] + run[2]) / 2
+		deco(model, "Stream", Vector3.new(run[4], 0.8, long), frame * CFrame.new(0, run[3] + 0.2, middle), AZURE)
+		for i = -1, 1 do
+			deco(model, "StreamBand", Vector3.new(0.9, 0.2, long * 0.8), frame * CFrame.new(i * run[4] * 0.3, run[3] + 0.65, middle + i * 2), if i == 0 then FOAM else PALE)
+		end
+	end
+	for _, side in { -1, 1 } do -- pines and blossom on the steps
+		for _, spot in { { 17, 18, low }, { 20, 62, high }, { 27, 102, 128 } } do
+			local at = frame * Vector3.new(side * (spot[1] + random:NextNumber(0, 5)), spot[3] - 0.8, spot[2])
+			pine(model, at.X, at.Z, random:NextNumber(1.5, 2.3), at.Y)
+		end
+		screenCloud(model, frame * CFrame.new(side * 41, 56 + side * 8, 38), 1.5)
+		screenCloud(model, frame * CFrame.new(-side * 46, 108 + side * 13, 78), 2)
+	end
+
+	-- the pool, with great curling waves where the water lands
+	local r = 15
+	local pool = frame * CFrame.new(0, 0, -11)
+	workspace.Terrain:FillCylinder(CFrame.new(pool.X, -4, pool.Z), 8, r + 3, M.Ground)
+	disc(model, "PondBank", r + 2.4, 0.16, pool.X, pool.Z, Color3.fromRGB(196, 186, 164), M.Pebble)
+	disc(model, "PondBed", r, 0.24, pool.X, pool.Z, Color3.fromRGB(26, 74, 112), M.Slate)
+	local water = disc(model, "Water", r, 0.56, pool.X, pool.Z, Color3.fromRGB(66, 150, 190), M.Glass)
+	water.Transparency = 0.5
+	water.CanCollide = false
+	water.CastShadow = false
+	for i = 1, 4 do
+		koi(model, Vector3.new(pool.X, 0.66 + i * 0.03, pool.Z), r * (0.3 + i * 0.1), kind + i)
+	end
+	lilies(model, pool.X, pool.Z, 0.58, r, 5)
+	for i = 1, 3 do -- rings spreading over the pool
+		for k = -3, 3 do
+			local a = k * 0.34
+			deco(model, "PoolRing", Vector3.new((3.5 + i * 3.6) * 0.3, 0.08, 0.4), frame * CFrame.new(0, 0.6, 0.5) * CFrame.Angles(0, a, 0) * CFrame.new(0, 0, -3.5 - i * 3.6), if i % 2 == 0 then PALE else FOAM)
+		end
+	end
+	for _, side in { -1, 1 } do
+		curl(model, frame * CFrame.new(side * 10.5, 0, -2.5) * CFrame.Angles(0, if side > 0 then math.pi else 0, 0), 1.35)
+		curl(model, frame * CFrame.new(side * 6.4, 0, -4.6) * CFrame.Angles(0, if side > 0 then math.pi - 0.3 else 0.3, 0), 0.85)
+	end
+	for i = 1, 34 do
+		local a = i / 34 * math.pi * 2
+		local spot = CFrame.new(math.cos(a) * (r + 0.6), 0.4, math.sin(a) * (r + 0.6))
+		if spot.Z < 9 and not (math.abs(spot.X) > 11 and math.abs(spot.Z + 5) < 3.4) then -- open at the falls and the bridge
+			local size = random:NextNumber(2, 3.6)
+			deco(model, "PondStone", Vector3.new(size, size * 0.65, size * 0.85), pool * spot * CFrame.Angles(0.15, i * 1.3, 0.1), shade(STONE, random:NextNumber(0.72, 1.05)), M.Slate)
+		end
+	end
+	bridge(model, pool * CFrame.new(0, 0, -5) * CFrame.Angles(0, math.pi / 2, 0), 16, 4.4)
+	for _, side in { -1, 1 } do
+		local lamp = pool * Vector3.new(side * 20, 0, -9)
+		lantern(model, lamp.X, lamp.Z)
+		local blossom = pool * Vector3.new(side * 23, 0, 2)
+		tree(model, blossom.X, blossom.Z, 1.5, true)
+		local green = pool * Vector3.new(side * 17.5, 0, -14)
+		bush(model, green.X, green.Z)
+	end
+	local stand = pool * Vector3.new(if kind % 2 == 0 then 18.5 else -18.5, 0, 8)
+	bamboo(model, stand.X, stand.Z)
+
+	local mist = deco(model, "FallMist", Vector3.new(18, 1, 3), frame * CFrame.new(0, 1.5, -1), FOAM)
+	mist.Transparency = 1
+	local spray = Instance.new("ParticleEmitter")
+	spray.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	spray.Color = ColorSequence.new(FOAM)
+	spray.Transparency = NumberSequence.new(0.8, 1)
+	spray.Size = NumberSequence.new(4, 10)
+	spray.Lifetime = NumberRange.new(2, 3.5)
+	spray.Speed = NumberRange.new(2, 5)
+	spray.SpreadAngle = Vector2.new(30, 30)
+	spray.Rate = 7
+	spray.Parent = mist
+	model.Parent = nature
+end
+
 -- The edge of the field: two rows of cliffs all the way around, each piece wider than its share so no gap is left,
 -- then two rows of mountains behind them. Players can't get through the cliffs, nor the unseen wall just in front.
 local function valley(map: Instance, nature: Instance)
@@ -3913,17 +4082,23 @@ local function valley(map: Instance, nature: Instance)
 	local rock = Color3.fromRGB(138, 134, 124)
 	for row = 0, 1 do
 		for i = 1, count do
-			local out = edge + 5 + row * 42 + random:NextNumber(0, 4)
-			local height = if row == 0 then random:NextNumber(20, 36) else random:NextNumber(50, 84)
+			local turn = CFrame.Angles(0, (i + row / 2) / count * math.pi * 2, 0)
+			local plain = false -- a flat face of a known height, for a waterfall to come down
+			for lane = 1, Config.MAX_PLAYERS do
+				local x, z = Config.place(lane + 0.5, 1, 0)
+				plain = plain or turn.LookVector:Dot(Vector3.new(x, 0, z)) > math.cos(math.rad(4.7))
+			end
+			local out = edge + 5 + row * 42 + (if plain then 2 else random:NextNumber(0, 4))
+			local height = if plain then FALL_STEPS[row + 1] elseif row == 0 then random:NextNumber(20, 36) else random:NextNumber(50, 84)
 			local deep = 66
 			local width = 2 * (out + deep) * math.tan(math.pi / count) + 6
-			local frame = CFrame.Angles(0, (i + row / 2) / count * math.pi * 2, 0) * CFrame.new(0, 0, -out - deep / 2) * CFrame.Angles(0, random:NextNumber(-0.05, 0.05), 0)
+			local frame = turn * CFrame.new(0, 0, -out - deep / 2) * CFrame.Angles(0, if plain then 0 else random:NextNumber(-0.05, 0.05), 0)
 			local color = shade(rock, random:NextNumber(0.84, 1.08))
 			local face = part(nature, "Cliff", Vector3.new(width, height + 6, deep), frame * CFrame.new(0, height / 2 - 3, 0), color, M.Rock)
 			face.CastShadow = false
 			deco(nature, "CliffTop", Vector3.new(width + 1, 2.4, deep + 2), frame * CFrame.new(0, height + 0.6, 0), shade(GREENS[i % #GREENS + 1], random:NextNumber(0.85, 1)), M.LeafyGrass)
 			-- buttresses, leaning boulders and bands of other stone break up the face
-			for _ = 1, if row == 0 then 5 else 3 do
+			for _ = 1, if plain then 0 elseif row == 0 then 5 else 3 do
 				local tall = height * random:NextNumber(0.3, 0.92)
 				local size = Vector3.new(random:NextNumber(9, 21), tall + 8, random:NextNumber(7, 9))
 				local at = CFrame.new(random:NextNumber(-0.5, 0.5) * width, tall / 2 - 5, deep / 2 - 0.5)
@@ -3933,13 +4108,17 @@ local function valley(map: Instance, nature: Instance)
 			for _, up in { 0.34, 0.68 } do
 				deco(nature, "CliffBand", Vector3.new(width, height * 0.07, 2), frame * CFrame.new(0, height * up, deep / 2) * CFrame.Angles(0, 0, random:NextNumber(-0.04, 0.04)), shade(color, 0.82), M.Slate)
 			end
-			if row == 0 then
+			if row == 0 and not plain then
 				for _ = 1, 2 do -- pines along the top
 					local spot = frame * Vector3.new(random:NextNumber(-0.45, 0.45) * width, height + 1, deep / 2 - random:NextNumber(6, 24))
 					pine(nature, spot.X, spot.Z, random:NextNumber(1.3, 2.3), spot.Y)
 				end
 			end
 		end
+	end
+	for lane = 1, Config.MAX_PLAYERS do
+		local x, z = Config.place(lane + 0.5, edge, 0)
+		waterfall(nature, CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero), lane)
 	end
 	-- The foot of a mountain reaches about as far out as it is high
 	for i = 1, 40 do
@@ -4825,6 +5004,12 @@ function World.build(bases: { [string]: any }): any
 			table.insert(ponds, Vector3.new(x, 0, z))
 		end
 	end
+	for lane = 1, Config.MAX_PLAYERS do -- the pools under the waterfalls, and what stands beside them
+		for _, side in { -14, 14 } do
+			local x, z = Config.place(lane + 0.5, Config.EDGE_DISTANCE - 11, side)
+			table.insert(ponds, Vector3.new(x, 0, z))
+		end
+	end
 	-- A random clear spot at least `margin` studs from any road.
 	local function spot(margin: number): (number, number)
 		while true do
@@ -5400,7 +5585,7 @@ for _, name in {
 	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
 	"Crenel", "RampartBand", "SpikeTip", "CannonHub", "CannonBall", "Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
-	"Reed", "BridgeKnob", "BridgePost", "CliffBand",
+	"Reed", "BridgeKnob", "BridgePost", "CliffBand", "FallFoam", "FallMist", "FallMoss", "StreamBand", "PoolRing",
 } do
 	tiny[name] = true
 end
@@ -5502,6 +5687,47 @@ return Detail
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="19">
+          <Properties>
+            <string name="Name">Falls</string>
+            <string name="Source"><![CDATA[--!strict
+-- Makes white foam slide down the waterfalls. Only on this player's screen, and only for waterfalls near enough to see.
+local Falls = {}
+
+local NEAR = 480
+
+type Foam = { part: BasePart, top: CFrame, drop: number, speed: number, phase: number }
+local foams: { Foam } = {}
+
+function Falls.start(nature: Instance)
+	for _, part in nature:GetDescendants() do
+		if part.Name == "FallFoam" and part:IsA("BasePart") then
+			table.insert(foams, {
+				part = part,
+				top = part.CFrame,
+				drop = part:GetAttribute("Drop") :: number,
+				speed = part:GetAttribute("Speed") :: number,
+				phase = part:GetAttribute("Phase") :: number,
+			})
+		end
+	end
+end
+
+-- Adds every piece that should move, and where to, to the two lists.
+function Falls.flow(now: number, eye: Vector3, parts: { BasePart }, frames: { CFrame })
+	for _, foam in foams do
+		if foam.part.Parent and (foam.top.Position - eye).Magnitude < NEAR then
+			local along = (now * foam.speed + foam.phase) % 1
+			table.insert(parts, foam.part)
+			table.insert(frames, foam.top * CFrame.new(0, -foam.drop * (0.55 * along + 0.45 * along * along), 0)) -- it speeds up on the way
+		end
+	end
+end
+
+return Falls
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
@@ -7007,7 +7233,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">Koi</string>
             <string name="Source"><![CDATA[--!strict
@@ -7069,7 +7295,7 @@ return Koi
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="21">
+        <Item class="LocalScript" referent="22">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -7088,6 +7314,7 @@ local Audio = require(script.Parent.Audio) :: any
 local Badge = require(script.Parent.Badge) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
+local Falls = require(script.Parent.Falls) :: any
 local Koi = require(script.Parent.Koi) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 local Pad = require(script.Parent.Pad) :: any
@@ -7110,6 +7337,7 @@ local lane = player:GetAttribute("Lane") :: number
 
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
+Falls.start(map:WaitForChild("Nature"))
 Koi.start(map:WaitForChild("Nature")) -- before Low Detail puts any pieces away
 Sky.start(map)
 Detail.start(map)
@@ -7537,6 +7765,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
 	Koi.swim(clock, eye, parts, frames)
+	Falls.flow(clock, eye, parts, frames)
 	local battling = false
 	local redraws = 4 -- at most this many a frame, to keep things smooth
 	for root, view in views do
@@ -7864,7 +8093,7 @@ end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
@@ -8624,7 +8853,7 @@ return NinjaModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">Pad</string>
             <string name="Source"><![CDATA[--!strict
@@ -8821,7 +9050,7 @@ return Pad
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="24">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">Pictures</string>
             <string name="Source"><![CDATA[--!strict
@@ -9125,7 +9354,7 @@ return Pictures
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">Sky</string>
             <string name="Source"><![CDATA[--!strict
@@ -9330,7 +9559,7 @@ return Sky
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">Strikes</string>
             <string name="Source"><![CDATA[--!strict
@@ -9804,13 +10033,13 @@ return Strikes
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="27">
+  <Item class="Workspace" referent="28">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="28">
+    <Item class="Terrain" referent="29">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>
