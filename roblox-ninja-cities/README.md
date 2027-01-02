@@ -28,15 +28,15 @@ two bases on the way and hold the Main City in the middle.
   longest wins its prize: gold (the coin) or three ninjas (+3), scaled to the winner's own level.
   They don't count towards the money multiplier.
 - You earn 1 Shadow Shard for each minute you play. Every home city has a Black Market stall. A hooded
-  dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters at about your level.
-  Fighters keep their powers when merged with an ordinary ninja. Merge All never merges two fighters.
+  dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters two or three levels below your best ninja.
+  Fighters keep their powers when merged with an ordinary ninja. Merge All only merges two fighters of the same kind.
 - **Daily Rewards**: a board in every city, and the **Daily** button, show twelve rewards, one for each 15 minutes of
   your first three hours of play each day. Each hour brings gold, Shadow Shards, more gold and then a fighter: a Ronin,
-  an Oni and, at three hours, a Shadow Master two levels above your best ninja. Each reward is worth more than the last. Gold and fighters grow with your level.
+  an Oni and, at three hours, a Shadow Master one level below your best ninja, with double damage and health. Each reward is worth more than the last. Gold and fighters grow with your level.
   Rewards arrive by themselves, play time adds up over several visits, and the board starts over at midnight UTC.
   Change them in `Config.Daily`.
 - **7-Day Bonus**, the second tab of Daily: the first visit of each day gives a prize, and they grow from day to day.
-  Day 7 is gold, 100 Shadow Shards and a Shadow Master three levels above your best ninja, all at once, and is worth
+  Day 7 is gold, 100 Shadow Shards and a Shadow Master of the same level as your best ninja, all at once, and is worth
   more than the other six days together. Then the week starts again. Missing one day is forgiven; missing two in a row
   starts over. Change it in `Config.Streak`.
 - The **Home** button at the top takes you back to your own city from anywhere, once every 15 seconds.
@@ -53,6 +53,13 @@ two bases on the way and hold the Main City in the middle.
   strongest ninja each has ever had, and updates every minute. It works once the game is published, like saving.
 - Leaving gives up your bases. Gold, Shadow Shards, upgrades, boosts and your 20 best ninjas are saved.
 
+## Pace
+
+Reaching level 40 takes about 15 to 20 hours of play, or two to three weeks at an hour a day. Level 10 comes in a few
+minutes, level 20 in about half an hour and level 30 in about three and a half hours. `tests/pace.luau` plays it
+through for several kinds of player. To make the whole game faster or slower, change `growth` of Starting Level in
+`Config.Upgrades`, then run it again.
+
 ## Robux store
 
 The **Store** button sells three passes that are kept for good (Double Gold, Swift Spawning, Auto Merge) and four
@@ -66,13 +73,13 @@ Gold packs grow with the level of the buyer's best ninja. Nothing is random. To 
 
 | Item | Robux | Time it saved in a simulated game |
 | --- | --- | --- |
-| Double Gold | 499 | about 24% of the time to reach level 20 |
-| Swift Spawning | 399 | about 19% of the time to reach level 20 |
+| Double Gold | 499 | about 15% of the time to reach level 40 |
+| Swift Spawning | 399 | about 14% of the time to reach level 40 |
 | Auto Merge | 99 | none for a player who merges often |
-| Gold Pouch | 65 | 5 to 8 minutes |
-| Gold Chest | 129 | 9 to 15 minutes |
-| Shard Pouch | 35 | 3 minutes |
-| Shard Chest | 125 | about 12 minutes, if spent on Double Money |
+| Gold Pouch | 49 | 2 to 9 minutes |
+| Gold Chest | 249 | 7 minutes early on, about an hour at level 30 |
+| Shard Pouch | 35 | a few minutes |
+| Shard Chest | 125 | up to about 12 minutes, if spent on Double Money |
 
 Items with no ID are hidden from players; in Studio they show with a grey border. Purchases made while testing in
 Studio are free. A purchase is confirmed to Roblox only after it is saved, and is never given twice.
@@ -101,4 +108,4 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/client/` | Ninja models, merging controls and the screen |
 
 After editing, rebuild with `rojo build -o NinjaCities.rbxlx`, or use `rojo serve` for live syncing.
-Test the rules with `lune run tests/sim.luau` and `lune run tests/match.luau`.
+Test the rules with `lune run tests/sim.luau`, `lune run tests/match.luau` and `lune run tests/pace.luau`.

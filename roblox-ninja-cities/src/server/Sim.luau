@@ -619,8 +619,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return true
 	end
 
-	-- Merges pairs, weakest first, until nothing in the city matches. Two fighters are never paired
-	-- up, because one of them would lose its powers; players can still choose to do that by hand.
+	-- Merges pairs, weakest first, until nothing in the city matches. Two fighters are only paired up if they
+	-- are the same kind, because otherwise one would lose its powers; players can still choose to do that by hand.
 	function Sim.mergeAll(lane: number): number
 		local city = Sim.cities[lane]
 		local merges = 0
@@ -637,6 +637,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				local into = (table.remove(fighters) or table.remove(plain)) :: Unit
 				Sim.merge(lane, from.id, into.id)
 				merges += 1
+			end
+			local waiting: { [string]: Unit } = {}
+			for _, unit in fighters do
+				local kind = unit.kind :: string
+				local twin = waiting[kind]
+				if unit.level == level and Sim.units[unit.id] then
+					if twin then
+						Sim.merge(lane, unit.id, twin.id)
+						merges += 1
+						waiting[kind] = nil :: any
+					else
+						waiting[kind] = unit
+					end
+				end
 			end
 		end
 		return merges
@@ -674,7 +688,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			return false, "That upgrade is maxed out!"
 		end
 		if city.coins < cost then
-			return false, "You need " .. Config.short(cost - city.coins) .. " more coins."
+			return false, "You need " .. Config.short(cost - city.coins) .. " more gold."
 		end
 		city.coins -= cost
 		if key == "speed" then

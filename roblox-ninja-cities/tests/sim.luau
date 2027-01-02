@@ -158,12 +158,12 @@ check("everyone walks home afterwards", sim.fieldCount(5) == 0 and padCount(sim,
 for _, unit in sim.units do
 	assert(not (unit.owner == 0 and string.find(unit.baseId, "bonus")), "leftover defender")
 end
-sim.cities[1].best = 5
+sim.cities[1].best = 8
 local _, lowLevel = sim.prize(1, "ninjas")
 local lowCoins = sim.prize(1, "coins")
 sim.cities[1].best = 15
 local _, highLevel = sim.prize(1, "ninjas")
-check("prizes grow with the player", lowLevel == 4 and highLevel == 14 and sim.prize(1, "coins") > lowCoins * 100)
+check("prizes grow with the player", lowLevel == 8 - Config.PRIZE_NINJAS_BELOW and highLevel == 15 - Config.PRIZE_NINJAS_BELOW and sim.prize(1, "coins") > lowCoins * 50)
 
 -- bonus ninjas with a full city, and moving between every kind of stop
 sim = fresh(3)
@@ -222,7 +222,8 @@ check("the market opens with the Bonus Cities", sim.eventEnds > 0 and sim.buyMar
 check("double money", math.abs(sim.income(1) - plainIncome * 2) < 0.01)
 sim.buyMarket(1, "money")
 check("boosts stack in time, not strength", city.boosts.money > 590 and math.abs(sim.income(1) - plainIncome * 2) < 0.01)
-city.best = 9
+city.best = 11
+city.tokens += 100
 check("fighters match the buyer's level", sim.buyMarket(1, "ronin") and city.pads[1].kind == "ronin" and city.pads[1].level == 8)
 check("one of each fighter per market", not sim.buyMarket(1, "ronin") and sim.buyMarket(1, "oni") and sim.buyMarket(1, "master"))
 local oni, master
@@ -230,7 +231,17 @@ for _, unit in city.pads do
 	if unit.kind == "oni" then oni = unit elseif unit.kind == "master" then master = unit end
 end
 check("fighter powers", oni.maxHp == Config.hp(8) * 2.5 and master.level == 9)
-check("merge all keeps fighters apart", sim.mergeAll(1) == 0)
+check("merge all keeps different fighters apart", sim.mergeAll(1) == 0)
+local twinA, twinB = sim.spawnOnPad(1, 3, "oni"), sim.spawnOnPad(1, 3, "oni")
+check("but joins two of the same kind", sim.mergeAll(1) == 1 and (sim.units[twinA.id] == nil) ~= (sim.units[twinB.id] == nil))
+for _, twin in { twinA, twinB } do
+	local left = sim.units[twin.id]
+	if left then
+		check("which keeps its powers", left.kind == "oni" and left.level == 4)
+		sim.units[left.id] = nil
+		city.pads[left.pad] = nil
+	end
+end
 local helper = sim.spawnOnPad(1, 8)
 check("a fighter keeps its powers when merged", sim.merge(1, oni.id, helper.id) and helper.kind == "oni" and helper.level == 9 and helper.maxHp == Config.hp(9) * 2.5)
 city.tokens = 3
@@ -513,7 +524,7 @@ for _, unit in hooked.units do
 		kinds[unit.kind] = unit.level
 	end
 end
-check("each fighter beats the best ninja so far by more", kinds.ronin == 12 and kinds.oni == 13 and kinds.master == 15)
+check("each fighter is closer to the best ninja", kinds.ronin == 9 and kinds.oni == 10 and kinds.master == 11)
 local function worthOf(item)
 	local worth = (item.seconds or 0) / 30 + (item.tokens or 0)
 	return if item.kind then worth + Config.Market[item.kind].cost * 2 ^ (Config.Fighters[item.kind].below + item.above) else worth
@@ -553,7 +564,8 @@ for _, unit in sim.units do
 		master = unit
 	end
 end
-check("a full city still gets its fighter, never above the top level", master ~= nil and master.level == Config.MAX_LEVEL)
+check("a full city still gets its fighter", master ~= nil and master.level == Config.MAX_LEVEL - 1)
+check("a prize fighter never passes the top level or falls below the starting one", Config.dailyLevel({ above = 3 }, Config.MAX_LEVEL, 0) == Config.MAX_LEVEL and Config.dailyLevel({ above = -3 }, 5, 4) == 5)
 
 -- 7-Day Bonus
 local bonus = {}
@@ -584,7 +596,7 @@ local purse7, tokens7 = sim.cities[1].coins, sim.cities[1].tokens
 day += 1
 sim.step(0.1)
 local prize = Config.Streak[7]
-check("day 7 gives gold, shards and a fighter together", #bonus == 7 and bonus[7][1] == 7 and sim.cities[1].coins >= purse7 + Config.packCoins(10, prize.seconds) and sim.cities[1].tokens == tokens7 + prize.tokens and bonus[7][4] == 13 and sim.cities[1].best == 13)
+check("day 7 gives gold, shards and a fighter together", #bonus == 7 and bonus[7][1] == 7 and sim.cities[1].coins >= purse7 + Config.packCoins(10, prize.seconds) and sim.cities[1].tokens == tokens7 + prize.tokens and bonus[7][4] == 10)
 day += 1
 visit()
 check("then a new week starts", bonus[8][1] == 1)

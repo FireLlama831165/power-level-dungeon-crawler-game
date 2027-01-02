@@ -65,13 +65,14 @@ Config.NINJA_INCOME_GROWTH = 2.1
 Config.BASE_MULTIPLIER = 0.5 -- added for each base you own
 Config.MAIN_MULTIPLIER = 2 -- added for holding the Main City
 
--- Upgrades
+-- Upgrades. The price of Starting Level sets the pace of the whole game: level 40 takes 15 to 20 hours of play.
+-- Check it with tests/pace.luau after changing anything about gold, spawning, prizes or fighters.
 Config.SPAWN_TIME = 5
 Config.SPAWN_TIME_FACTOR = 0.93
 Config.SPAWN_TIME_MIN = 0.8
 Config.Upgrades = {
 	speed = { name = "Spawn Speed", baseCost = 60, growth = 1.9, max = 25 },
-	level = { name = "Starting Level", baseCost = 300, growth = 4, max = 29, softenAfter = 8, softGrowth = 2.6 }, -- gentler once 8 are bought
+	level = { name = "Starting Level", baseCost = 300, growth = 4.8, max = 29, softenAfter = 16, softGrowth = 2.8 }, -- gentler once 16 are bought
 }
 
 -- Defenders waiting in unclaimed bases
@@ -118,7 +119,7 @@ Config.EVENT_GUARD_BELOW = 2 -- defenders are this far below the weakest player'
 Config.PRIZE_INCOME_SECONDS = 90 -- a gold prize is worth this much of the winner's income...
 Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's income, if that is more
 Config.PRIZE_NINJAS = 3
-Config.PRIZE_NINJAS_BELOW = 1 -- levels below the winner's best ninja
+Config.PRIZE_NINJAS_BELOW = 5 -- levels below the winner's best ninja
 
 Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
 
@@ -131,27 +132,27 @@ Config.TOKEN_TIME = 60 -- seconds of play for each shard
 -- at the level of the player's best ninja plus `above`, so every reward grows with the player.
 -- Each reward is worth more than the one before. Counted in shards: 30 seconds of gold is about 1, and a fighter is its
 -- Black Market price, doubled for each level it arrives above the one sold there. That makes them worth
--- 10, 12, 14, 16, then 20, 24, 28, 32, then 40, 50, 60 and 80.
+-- 10, 12, 14, 20, then 24, 28, 32, 40, then 45, 50, 60 and 100.
 Config.DAILY_EVERY = 900
 Config.Daily = {
-	{ seconds = 300 }, { tokens = 12 }, { seconds = 420 }, { kind = "ronin", above = 0 },
-	{ seconds = 600 }, { tokens = 24 }, { seconds = 840 }, { kind = "oni", above = 1 },
-	{ seconds = 1200 }, { tokens = 50 }, { seconds = 1800 }, { kind = "master", above = 2 },
+	{ seconds = 300 }, { tokens = 12 }, { seconds = 420 }, { kind = "ronin", above = -3 },
+	{ seconds = 720 }, { tokens = 28 }, { seconds = 960 }, { kind = "oni", above = -2 },
+	{ seconds = 1350 }, { tokens = 50 }, { seconds = 1800 }, { kind = "master", above = -1 },
 } :: { any }
 
 -- The 7-Day Bonus: one for the first visit of each day. After day 7 it starts again at day 1. Missing STREAK_GRACE
 -- days in a row is forgiven (days turn over at midnight UTC, so someone who plays every evening can skip one without
 -- knowing it); missing more starts over. Counted in shards as above, the days are worth
--- 20, 30, 32, 50, 60 and 64, and day 7 is worth 380: more than the other six together.
+-- 20, 30, 40, 50, 60 and 80, and day 7 is worth 420: more than the other six together.
 Config.STREAK_GRACE = 1
 Config.Streak = {
 	{ seconds = 600 },
 	{ tokens = 30 },
-	{ kind = "ronin", above = 1 },
+	{ kind = "ronin", above = -2 },
 	{ seconds = 1500 },
 	{ tokens = 60 },
-	{ kind = "oni", above = 2 },
-	{ seconds = 3600, tokens = 100, kind = "master", above = 3 },
+	{ kind = "oni", above = -1 },
+	{ seconds = 3600, tokens = 100, kind = "master", above = 0 },
 } :: { any }
 
 -- The Black Market is a stall in every player's home city. Its dealer comes and goes with the Bonus Cities,
@@ -162,9 +163,9 @@ Config.Market = {
 	money = { order = 1, type = "boost", name = "Double Money", cost = 6, seconds = 300 },
 	spawn = { order = 2, type = "boost", name = "Double Spawning", cost = 6, seconds = 300 },
 	war = { order = 3, type = "boost", name = "War Drums", cost = 8, seconds = 180 },
-	ronin = { order = 4, type = "fighter", name = "Ronin", cost = 8 },
-	oni = { order = 5, type = "fighter", name = "Oni", cost = 8 },
-	master = { order = 6, type = "fighter", name = "Shadow Master", cost = 20 },
+	ronin = { order = 4, type = "fighter", name = "Ronin", cost = 20 },
+	oni = { order = 5, type = "fighter", name = "Oni", cost = 20 },
+	master = { order = 6, type = "fighter", name = "Shadow Master", cost = 50 },
 }
 Config.MONEY_BOOST = 2
 Config.SPAWN_BOOST = 2
@@ -172,7 +173,7 @@ Config.WAR_BOOST = 1.5 -- damage
 
 -- The Robux store. Make each item on the Creator Dashboard (create.roblox.com), set its price there, and paste
 -- its ID here as storeId. An item whose ID is 0 is not on sale, and players don't see it.
--- `price` is the Robux price to set there: about 10 for each minute of play the item saved in a simulated game, at most
+-- `price` is the Robux price to set there: about 10 for each minute of play the item saved in a simulated game (see tests/pace.luau), at most
 -- 500. (Auto Merge saves time only for players who forget to merge.) Roblox charges the price on the dashboard, and
 -- the store shows that one.
 -- A "pass" is kept for good. A "product" can be bought again and again.
@@ -180,8 +181,8 @@ Config.Store = {
 	riches = { order = 1, type = "pass", name = "Double Gold", storeId = 0, price = 499 },
 	swift = { order = 2, type = "pass", name = "Swift Spawning", storeId = 0, price = 399 },
 	merger = { order = 3, type = "pass", name = "Auto Merge", storeId = 0, price = 99 },
-	coins_small = { order = 4, type = "product", name = "Gold Pouch", storeId = 0, price = 65, seconds = 900 }, -- see packCoins
-	coins_large = { order = 5, type = "product", name = "Gold Chest", storeId = 0, price = 129, seconds = 7200 },
+	coins_small = { order = 4, type = "product", name = "Gold Pouch", storeId = 0, price = 49, seconds = 900 }, -- see packCoins
+	coins_large = { order = 5, type = "product", name = "Gold Chest", storeId = 0, price = 249, seconds = 7200 },
 	tokens_small = { order = 6, type = "product", name = "Shard Pouch", storeId = 0, price = 35, tokens = 15 },
 	tokens_large = { order = 7, type = "product", name = "Shard Chest", storeId = 0, price = 125, tokens = 60 },
 }
@@ -193,9 +194,9 @@ Config.PASS_MERGE_EVERY = 3 -- seconds
 -- Black market fighters. `below` is how many levels under the buyer's best ninja they arrive.
 -- They keep their powers when merged with an ordinary ninja.
 Config.Fighters = {
-	ronin = { hp = 1, damage = 2, below = 1, color = Color3.fromRGB(255, 170, 90) },
-	oni = { hp = 2.5, damage = 1, below = 1, color = Color3.fromRGB(255, 95, 85) },
-	master = { hp = 2, damage = 2, below = 0, color = Color3.fromRGB(205, 130, 255) },
+	ronin = { hp = 1, damage = 2, below = 3, color = Color3.fromRGB(255, 170, 90) },
+	oni = { hp = 2.5, damage = 1, below = 3, color = Color3.fromRGB(255, 95, 85) },
+	master = { hp = 2, damage = 2, below = 2, color = Color3.fromRGB(205, 130, 255) },
 }
 
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
@@ -287,7 +288,7 @@ end
 
 -- The level of a fighter from the Daily Rewards or the 7-Day Bonus.
 function Config.dailyLevel(item: any, best: number, startLevel: number): number
-	return math.min(Config.MAX_LEVEL, math.max(best, startLevel + 1) + item.above)
+	return math.min(Config.MAX_LEVEL, math.max(best + item.above, startLevel + 1))
 end
 
 -- The level Strengthen brings a base to.
@@ -2119,8 +2120,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		return true
 	end
 
-	-- Merges pairs, weakest first, until nothing in the city matches. Two fighters are never paired
-	-- up, because one of them would lose its powers; players can still choose to do that by hand.
+	-- Merges pairs, weakest first, until nothing in the city matches. Two fighters are only paired up if they
+	-- are the same kind, because otherwise one would lose its powers; players can still choose to do that by hand.
 	function Sim.mergeAll(lane: number): number
 		local city = Sim.cities[lane]
 		local merges = 0
@@ -2137,6 +2138,20 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				local into = (table.remove(fighters) or table.remove(plain)) :: Unit
 				Sim.merge(lane, from.id, into.id)
 				merges += 1
+			end
+			local waiting: { [string]: Unit } = {}
+			for _, unit in fighters do
+				local kind = unit.kind :: string
+				local twin = waiting[kind]
+				if unit.level == level and Sim.units[unit.id] then
+					if twin then
+						Sim.merge(lane, unit.id, twin.id)
+						merges += 1
+						waiting[kind] = nil :: any
+					else
+						waiting[kind] = unit
+					end
+				end
 			end
 		end
 		return merges
@@ -2174,7 +2189,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			return false, "That upgrade is maxed out!"
 		end
 		if city.coins < cost then
-			return false, "You need " .. Config.short(cost - city.coins) .. " more coins."
+			return false, "You need " .. Config.short(cost - city.coins) .. " more gold."
 		end
 		city.coins -= cost
 		if key == "speed" then
