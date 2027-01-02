@@ -51,7 +51,12 @@ two bases on the way and hold the Main City in the middle.
 - The **Ranks** button at the top opens two leaderboards, both ranked by each player's strongest single ninja.
   **This Server** shows everyone playing here, live. **All Players** shows the top 50 from every server, by the
   strongest ninja each has ever had, and updates every minute. It works once the game is published, like saving.
-- Leaving gives up your bases. Gold, Shadow Shards, upgrades, boosts and your 20 best ninjas are saved.
+- **Rebirth** (in the Upgrades panel) starts you again with no ninjas, gold or upgrades, and you grow back faster for
+  good: each one adds +50% gold and +10% spawning speed. The first needs a level 22 ninja and each one after needs two
+  levels more, so the tenth and last needs level 40. You keep Shadow Shards, boosts, bases, passes, daily rewards and your
+  All Players rank. The crown and the This Server list follow the ninjas you have now. It takes two presses, and your road is
+  shielded for three minutes while you rebuild. Change it with the `REBIRTH_` numbers in `Config.luau`.
+- Leaving gives up your bases. Gold, Shadow Shards, upgrades, rebirths, boosts and your 20 best ninjas are saved.
 
 ## Pace
 
@@ -59,6 +64,8 @@ Reaching level 40 takes about 15 to 20 hours of play, or two to three weeks at a
 minutes, level 20 in about half an hour and level 30 in about three and a half hours. `tests/pace.luau` plays it
 through for several kinds of player. To make the whole game faster or slower, change `growth` of Starting Level in
 `Config.Upgrades`, then run it again.
+
+Up to five rebirths on the way bring level 40 a little sooner, at about 15 to 16 hours. All ten take about 33 hours.
 
 ## Launch checklist
 
@@ -97,6 +104,8 @@ Checked against Roblox's published rules on 2 January 2027. Rules change, and th
    (These keep the game's earlier name on purpose: changing them would leave every saved game behind.)
    Roblox also messages you each time. Read those messages and check that the data is gone.
 5. Give the game a name, description, genre, icon and thumbnail. They must show what the game is really like.
+   `icon.png` (512 x 512) and `thumbnail.png` (1920 x 1080) are ready to use. In the Creator Dashboard, open your game, then
+   **Configurations > Places**, choose the start place, and upload them under **Icon** and **Thumbnails**.
    For example: "Conquer every road to the throne! Merge ninjas into stronger fighters, capture enemy bases and battle up to
    seven other players to become King of the Main City."
 6. Set the maximum server size to 8, and make the Robux items (see below).

@@ -709,7 +709,9 @@ while true do
 		multiplier = player:GetAttribute("Multiplier") or 1,
 		speed = player:GetAttribute("Speed") or 0,
 		startLevel = player:GetAttribute("StartLevel") or 0,
+		rebirths = player:GetAttribute("Rebirths") or 0,
 	})
+	hud.setRebirth(player:GetAttribute("Rebirths") or 0, player:GetAttribute("Best") or 1)
 	hud.setHome(player:GetAttribute("HomeWait") or 0)
 	local owners, levels = {}, {}
 	local prizes, leaders = {}, {}

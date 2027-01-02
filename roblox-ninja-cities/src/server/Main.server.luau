@@ -336,6 +336,7 @@ local function showPlayers()
 			player:SetAttribute("Power", power)
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
+			player:SetAttribute("Rebirths", city.rebirths)
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("Streak", if city.streakDay == sim.today() then city.streak else nil)
@@ -622,12 +623,15 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		end
 		return nil, nil
 	end,
+	rebirth = function(lane)
+		return sim.rebirth(lane)
+	end,
 	recall = function(lane)
 		return sim.recall(lane)
 	end,
 }
 
-local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", defend = "upgrade", send = "march", recall = "march" }
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", rebirth = "king", market = "upgrade", defend = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?

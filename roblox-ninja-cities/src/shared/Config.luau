@@ -55,6 +55,14 @@ Config.Upgrades = {
 	level = { name = "Starting Level", baseCost = 300, growth = 4.8, max = 29, softenAfter = 16, softGrowth = 2.8 }, -- gentler once 16 are bought
 }
 
+-- Rebirth: start again from level 1, and grow back faster for good. The first needs a level REBIRTH_LEVEL ninja, and
+-- each one after that REBIRTH_LEVEL_STEP levels more, so the last needs level 40. tests/pace.luau checks that it doesn't make level 40 too quick.
+Config.REBIRTH_LEVEL = 22
+Config.REBIRTH_LEVEL_STEP = 2
+Config.REBIRTH_MAX = 10
+Config.REBIRTH_MONEY = 0.5 -- extra gold for each rebirth, so two of them double it
+Config.REBIRTH_SPAWN = 0.1 -- extra spawning speed for each rebirth
+
 -- Defenders waiting in unclaimed bases
 Config.Garrison = {
 	outer = { count = 3, level = 2, towers = 2 },
@@ -235,6 +243,16 @@ function Config.fighterLevel(kind: string, best: number, startLevel: number): nu
 	return math.min(Config.MAX_LEVEL, math.max(best - (Config.Fighters :: any)[kind].below, startLevel + 1))
 end
 
+-- How many times as much gold, and how many times as fast spawning, a player with this many rebirths gets.
+function Config.rebirthBonus(rebirths: number): (number, number)
+	return 1 + rebirths * Config.REBIRTH_MONEY, 1 + rebirths * Config.REBIRTH_SPAWN
+end
+
+-- The best ninja a player needs for their next rebirth, or nil if they have had them all.
+function Config.rebirthLevel(rebirths: number): number?
+	return if rebirths < Config.REBIRTH_MAX then Config.REBIRTH_LEVEL + rebirths * Config.REBIRTH_LEVEL_STEP else nil
+end
+
 function Config.spawnTime(upgrade: number): number
 	return math.max(Config.SPAWN_TIME_MIN, Config.SPAWN_TIME * Config.SPAWN_TIME_FACTOR ^ upgrade)
 end
@@ -261,7 +279,7 @@ function Config.baseName(id: string): string
 	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
 end
 
--- Gold in a store pack for a player whose best ninja ever is this level. That level never falls, so neither does this.
+-- Gold in a store pack for a player whose best ninja ever is this level. That level only falls with a rebirth.
 function Config.packCoins(level: number, seconds: number): number
 	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end

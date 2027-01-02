@@ -48,6 +48,7 @@ export type City = {
 	shieldUntil: number,
 	throneTime: number,
 	best: number,
+	rebirths: number,
 	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
@@ -446,6 +447,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
+			rebirths = data.rebirths or 0,
 			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
@@ -517,6 +519,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			startLevel = city.startLevel,
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
+			rebirths = city.rebirths,
 			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
@@ -549,7 +552,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				total += Config.ninjaIncome(unit.level)
 			end
 		end
-		total *= (Sim.multiplier(lane))
+		total *= (Sim.multiplier(lane)) * (Config.rebirthBonus(Sim.cities[lane].rebirths))
 		if Sim.cities[lane].passes.riches then
 			total *= Config.PASS_MONEY
 		end
@@ -670,7 +673,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		if item.type == "boost" then
 			city.boosts[key] = (city.boosts[key] or 0) + item.seconds
 			if key == "spawn" then
-				city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed) / Config.SPAWN_BOOST)
+				city.spawnAt = math.min(city.spawnAt, Sim.now + Sim.spawnTime(lane))
 			end
 			return true, item.name .. " is active!"
 		end
@@ -693,7 +696,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		city.coins -= cost
 		if key == "speed" then
 			city.speed += 1
-			city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed))
+			city.spawnAt = math.min(city.spawnAt, Sim.now + Sim.spawnTime(lane))
 		else
 			city.startLevel += 1
 			-- Lift weaker ninjas too, so they can still merge with the new ones.
@@ -704,6 +707,39 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		return true, Config.Upgrades[key].name .. " upgraded!"
+	end
+
+	-- Seconds between new ninjas, with everything that speeds it up.
+	function Sim.spawnTime(lane: number): number
+		local city = Sim.cities[lane]
+		local _, faster = Config.rebirthBonus(city.rebirths)
+		return Config.spawnTime(city.speed) / faster / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
+	end
+
+	-- Starts a player again with no ninjas, gold or upgrades, but faster growth for good. Shadow Shards, boosts, passes,
+	-- bases, daily rewards and their best-ever record stay. They are shielded while they get going again.
+	function Sim.rebirth(lane: number): (boolean, string)
+		local city = Sim.cities[lane]
+		local needed = Config.rebirthLevel(city.rebirths)
+		if not needed then
+			return false, "You have had all " .. Config.REBIRTH_MAX .. " rebirths!"
+		elseif city.best < needed then
+			return false, "You need a level " .. needed .. " ninja to be reborn."
+		end
+		for _, unit in Sim.units do
+			if unit.owner == lane then
+				removeUnit(unit)
+			end
+		end
+		city.rebirths += 1
+		city.coins = Config.START_COINS
+		city.speed = 0
+		city.startLevel = 0
+		city.best = 1
+		city.spawnAt = Sim.now + 1
+		city.shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD
+		local gold, faster = Config.rebirthBonus(city.rebirths)
+		return true, string.format("Reborn! You now earn x%.1f gold and ninjas appear x%.1f as fast, for good.", gold, faster)
 	end
 
 	---------------------------------------------------------------- armies
@@ -1222,7 +1258,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			stepDaily(lane, city, dt)
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
-				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
+				city.spawnAt = Sim.now + Sim.spawnTime(lane)
 			end
 		end
 

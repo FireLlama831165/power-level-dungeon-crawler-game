@@ -410,7 +410,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	-- Upgrades
-	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 252)
+	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 304)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
 	glyph(shop, "ButtonL1", UDim2.fromOffset(8, 4), 30)
 	local buys: { [string]: TextButton } = {}
@@ -873,6 +873,77 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end
 	end
 
+	-- Rebirth: what you give up, what you keep and what you gain, with a button that must be pressed twice
+	local openRebirth = button(shop, "OpenRebirth", UDim2.fromOffset(10, 248), UDim2.new(1, -20, 0, 46), OFF, "Rebirth", 18)
+	local rebirth = panel("Rebirth", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 430)
+	table.insert(windows, rebirth)
+	rebirth.Visible = false
+	rebirth.ZIndex = 6
+	text(rebirth, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Rebirth"
+	local closeRebirth = button(rebirth, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeRebirth.Activated:Connect(function()
+		rebirth.Visible = false
+	end)
+	local rebirthCount = text(rebirth, "Count", UDim2.fromOffset(10, 44), UDim2.new(1, -20, 0, 22), 15, SOFT)
+	local function rebirthRow(name: string, y: number, height: number, title: string, color: Color3): TextLabel
+		local row = make("Frame", rebirth, { Name = name, Position = UDim2.fromOffset(14, y), Size = UDim2.new(1, -28, 0, height), BackgroundColor3 = INK, BorderSizePixel = 0 })
+		round(row, 10)
+		text(row, "Title", UDim2.fromOffset(8, 0), UDim2.new(0, 112, 1, 0), 18, color, true).Text = title
+		return text(row, "Detail", UDim2.fromOffset(126, 4), UDim2.new(1, -138, 1, -8), 15, WHITE)
+	end
+	rebirthRow("Lose", 74, 62, "You reset", Color3.fromRGB(255, 130, 120)).Text = "All your ninjas (bought ones too), gold, Spawn Speed and Starting Level."
+	rebirthRow("Keep", 144, 62, "You keep", Color3.fromRGB(120, 200, 255)).Text = "Shadow Shards, boosts, bases, passes, daily rewards and your All Players rank."
+	local rebirthGain = rebirthRow("Gain", 214, 92, "You gain", Color3.fromRGB(130, 240, 150))
+	local doRebirth = button(rebirth, "DoRebirth", UDim2.fromOffset(60, 322), UDim2.new(1, -120, 0, 56), OFF, "", 22)
+	local rebirthNote = text(rebirth, "Note", UDim2.fromOffset(10, 388), UDim2.new(1, -20, 0, 32), 13, SOFT)
+	rebirthNote.Text = "Grow back faster every time. Others can't attack your two road bases for the first 3 minutes."
+	local rebirths, bestLevel = 0, 1
+	local sure = 0 -- until when a second press counts
+	local function drawRebirth()
+		local needed = Config.rebirthLevel(rebirths)
+		local ready = needed ~= nil and bestLevel >= needed
+		openRebirth.BackgroundColor3 = if ready then STALL else OFF
+		openRebirth.Text = if ready then "Rebirth ready!" elseif needed then "Rebirth: Lv " .. needed else "Rebirth"
+		local gold, faster = Config.rebirthBonus(rebirths)
+		local now = string.format("x%.1f gold, and ninjas appear x%.1f as fast", gold, faster)
+		rebirthCount.Text = "Reborn " .. rebirths .. " of " .. Config.REBIRTH_MAX .. " times"
+		if needed then
+			local nextGold, nextFaster = Config.rebirthBonus(rebirths + 1)
+			rebirthGain.Text = string.format("x%.1f gold, and ninjas appear x%.1f as fast, for good.\nNow: x%.1f gold, x%.1f as fast.", nextGold, nextFaster, gold, faster)
+		else
+			rebirthGain.Text = "You have every rebirth bonus: " .. now .. "."
+		end
+		doRebirth.BackgroundColor3 = if not ready then OFF elseif os.clock() < sure then RED else STALL
+		doRebirth.Text = if not needed
+			then "All rebirths done!"
+			elseif not ready then "Needs a level " .. needed .. " ninja"
+			elseif os.clock() < sure then "Press again to reset"
+			else "Rebirth"
+	end
+	openRebirth.Activated:Connect(function()
+		sure = 0
+		openOnly(rebirth, not rebirth.Visible)
+		drawRebirth()
+	end)
+	doRebirth.Activated:Connect(function()
+		local needed = Config.rebirthLevel(rebirths)
+		if needed and bestLevel >= needed and os.clock() >= sure then
+			sure = os.clock() + 4
+			drawRebirth()
+			return
+		end
+		local confirmed = os.clock() < sure
+		sure = 0
+		onAction("rebirth") -- the server says why if it isn't possible yet
+		if confirmed then
+			rebirth.Visible = false
+		end
+	end)
+	local setRebirth = function(count: number, best: number)
+		rebirths, bestLevel = count, best
+		drawRebirth()
+	end
+
 	local function toggleRanks()
 		openOnly(board, not board.Visible)
 		drawBoard()
@@ -1107,6 +1178,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			turnText = "Other base",
 		},
 	}
+	menus[rebirth] = { name = "rebirth", roots = { rebirth }, first = function() return doRebirth end }
 	local panes: { [string]: Menu } = {}
 	local pane: string? = nil
 	panes.shop = { name = "shop", roots = { shop, sound }, first = function() return buys.speed end }
@@ -1145,7 +1217,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(marker, 12)
 	make("UIStroke", marker, { Color = GOLD, Thickness = 5 })
 
-	local hud = { gui = gui, marker = marker, buttons = buttons, openPane = openPane, toggleRanks = toggleRanks, toggleDaily = toggleDaily, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily }
+	local hud = { gui = gui, marker = marker, buttons = buttons, openPane = openPane, toggleRanks = toggleRanks, toggleDaily = toggleDaily, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily, setRebirth = setRebirth }
 
 	local function windowOpen(): Frame?
 		for _, window in windows do
@@ -1274,19 +1346,20 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
-	-- state: coins, income, multiplier, speed, startLevel
+	-- state: coins, income, multiplier, speed, startLevel, rebirths
 	function hud.setMoney(state: any)
 		coins.label.Text = Config.short(state.coins) .. " gold"
 		income.Text = string.format("+%s/s  (x%.1f)", Config.short(state.income), state.multiplier)
 		local now: { [string]: number } = { speed = state.speed, level = state.startLevel }
+		local _, faster = Config.rebirthBonus(state.rebirths)
 		for key, b in buys do
 			local owned = now[key]
 			local cost = Config.upgradeCost(key, owned)
 			setAmount(costs[key], cost, "MAX")
 			b.BackgroundColor3 = if cost and state.coins >= cost then GREEN else OFF
 			if key == "speed" then
-				local current = string.format("%.1fs", Config.spawnTime(owned))
-				details[key].Text = if cost then string.format("%s > %.1fs per ninja", current, Config.spawnTime(owned + 1)) else current .. " per ninja"
+				local current = string.format("%.1fs", Config.spawnTime(owned) / faster)
+				details[key].Text = if cost then string.format("%s > %.1fs per ninja", current, Config.spawnTime(owned + 1) / faster) else current .. " per ninja"
 			else
 				local current = "Lv " .. owned + 1
 				details[key].Text = if cost then current .. " > Lv " .. owned + 2 else current

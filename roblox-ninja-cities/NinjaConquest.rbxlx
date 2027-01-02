@@ -75,6 +75,14 @@ Config.Upgrades = {
 	level = { name = "Starting Level", baseCost = 300, growth = 4.8, max = 29, softenAfter = 16, softGrowth = 2.8 }, -- gentler once 16 are bought
 }
 
+-- Rebirth: start again from level 1, and grow back faster for good. The first needs a level REBIRTH_LEVEL ninja, and
+-- each one after that REBIRTH_LEVEL_STEP levels more, so the last needs level 40. tests/pace.luau checks that it doesn't make level 40 too quick.
+Config.REBIRTH_LEVEL = 22
+Config.REBIRTH_LEVEL_STEP = 2
+Config.REBIRTH_MAX = 10
+Config.REBIRTH_MONEY = 0.5 -- extra gold for each rebirth, so two of them double it
+Config.REBIRTH_SPAWN = 0.1 -- extra spawning speed for each rebirth
+
 -- Defenders waiting in unclaimed bases
 Config.Garrison = {
 	outer = { count = 3, level = 2, towers = 2 },
@@ -255,6 +263,16 @@ function Config.fighterLevel(kind: string, best: number, startLevel: number): nu
 	return math.min(Config.MAX_LEVEL, math.max(best - (Config.Fighters :: any)[kind].below, startLevel + 1))
 end
 
+-- How many times as much gold, and how many times as fast spawning, a player with this many rebirths gets.
+function Config.rebirthBonus(rebirths: number): (number, number)
+	return 1 + rebirths * Config.REBIRTH_MONEY, 1 + rebirths * Config.REBIRTH_SPAWN
+end
+
+-- The best ninja a player needs for their next rebirth, or nil if they have had them all.
+function Config.rebirthLevel(rebirths: number): number?
+	return if rebirths < Config.REBIRTH_MAX then Config.REBIRTH_LEVEL + rebirths * Config.REBIRTH_LEVEL_STEP else nil
+end
+
 function Config.spawnTime(upgrade: number): number
 	return math.max(Config.SPAWN_TIME_MIN, Config.SPAWN_TIME * Config.SPAWN_TIME_FACTOR ^ upgrade)
 end
@@ -281,7 +299,7 @@ function Config.baseName(id: string): string
 	return Config.CityNames[tonumber(string.sub(id, 6)) :: number] .. (if kind == "outer" then " Outer Base" else " Inner Base")
 end
 
--- Gold in a store pack for a player whose best ninja ever is this level. That level never falls, so neither does this.
+-- Gold in a store pack for a player whose best ninja ever is this level. That level only falls with a rebirth.
 function Config.packCoins(level: number, seconds: number): number
 	return math.floor((Config.CITY_INCOME + Config.ninjaIncome(level) * Config.PACK_NINJAS) * seconds)
 end
@@ -1003,6 +1021,7 @@ local function showPlayers()
 			player:SetAttribute("Power", power)
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
+			player:SetAttribute("Rebirths", city.rebirths)
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("Streak", if city.streakDay == sim.today() then city.streak else nil)
@@ -1289,12 +1308,15 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		end
 		return nil, nil
 	end,
+	rebirth = function(lane)
+		return sim.rebirth(lane)
+	end,
 	recall = function(lane)
 		return sim.recall(lane)
 	end,
 }
 
-local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", market = "upgrade", defend = "upgrade", send = "march", recall = "march" }
+local SUCCESS_SOUNDS: { [string]: string } = { buy = "upgrade", rebirth = "king", market = "upgrade", defend = "upgrade", send = "march", recall = "march" }
 local budget: { [Player]: number } = {} -- stops anyone flooding the server with requests
 action.OnServerEvent:Connect(function(player: Player, name: any, a: any, b: any)
 	local lane = player:GetAttribute("Lane") :: number?
@@ -1601,6 +1623,7 @@ export type City = {
 	shieldUntil: number,
 	throneTime: number,
 	best: number,
+	rebirths: number,
 	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
@@ -1999,6 +2022,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD,
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
+			rebirths = data.rebirths or 0,
 			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
@@ -2070,6 +2094,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			startLevel = city.startLevel,
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
+			rebirths = city.rebirths,
 			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
@@ -2102,7 +2127,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				total += Config.ninjaIncome(unit.level)
 			end
 		end
-		total *= (Sim.multiplier(lane))
+		total *= (Sim.multiplier(lane)) * (Config.rebirthBonus(Sim.cities[lane].rebirths))
 		if Sim.cities[lane].passes.riches then
 			total *= Config.PASS_MONEY
 		end
@@ -2223,7 +2248,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		if item.type == "boost" then
 			city.boosts[key] = (city.boosts[key] or 0) + item.seconds
 			if key == "spawn" then
-				city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed) / Config.SPAWN_BOOST)
+				city.spawnAt = math.min(city.spawnAt, Sim.now + Sim.spawnTime(lane))
 			end
 			return true, item.name .. " is active!"
 		end
@@ -2246,7 +2271,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		city.coins -= cost
 		if key == "speed" then
 			city.speed += 1
-			city.spawnAt = math.min(city.spawnAt, Sim.now + Config.spawnTime(city.speed))
+			city.spawnAt = math.min(city.spawnAt, Sim.now + Sim.spawnTime(lane))
 		else
 			city.startLevel += 1
 			-- Lift weaker ninjas too, so they can still merge with the new ones.
@@ -2257,6 +2282,39 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		return true, Config.Upgrades[key].name .. " upgraded!"
+	end
+
+	-- Seconds between new ninjas, with everything that speeds it up.
+	function Sim.spawnTime(lane: number): number
+		local city = Sim.cities[lane]
+		local _, faster = Config.rebirthBonus(city.rebirths)
+		return Config.spawnTime(city.speed) / faster / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
+	end
+
+	-- Starts a player again with no ninjas, gold or upgrades, but faster growth for good. Shadow Shards, boosts, passes,
+	-- bases, daily rewards and their best-ever record stay. They are shielded while they get going again.
+	function Sim.rebirth(lane: number): (boolean, string)
+		local city = Sim.cities[lane]
+		local needed = Config.rebirthLevel(city.rebirths)
+		if not needed then
+			return false, "You have had all " .. Config.REBIRTH_MAX .. " rebirths!"
+		elseif city.best < needed then
+			return false, "You need a level " .. needed .. " ninja to be reborn."
+		end
+		for _, unit in Sim.units do
+			if unit.owner == lane then
+				removeUnit(unit)
+			end
+		end
+		city.rebirths += 1
+		city.coins = Config.START_COINS
+		city.speed = 0
+		city.startLevel = 0
+		city.best = 1
+		city.spawnAt = Sim.now + 1
+		city.shieldUntil = Sim.now + Config.NEW_PLAYER_SHIELD
+		local gold, faster = Config.rebirthBonus(city.rebirths)
+		return true, string.format("Reborn! You now earn x%.1f gold and ninjas appear x%.1f as fast, for good.", gold, faster)
 	end
 
 	---------------------------------------------------------------- armies
@@ -2775,7 +2833,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			stepDaily(lane, city, dt)
 			if Sim.now >= city.spawnAt then
 				Sim.spawnOnPad(lane, city.startLevel + 1)
-				city.spawnAt = Sim.now + Config.spawnTime(city.speed) / (if boosted(lane, "spawn") then Config.SPAWN_BOOST else 1) / (if city.passes.swift then Config.PASS_SPAWN else 1)
+				city.spawnAt = Sim.now + Sim.spawnTime(lane)
 			end
 		end
 
@@ -5083,7 +5141,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 
 	-- Upgrades
-	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 252)
+	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 304)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
 	glyph(shop, "ButtonL1", UDim2.fromOffset(8, 4), 30)
 	local buys: { [string]: TextButton } = {}
@@ -5546,6 +5604,77 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end
 	end
 
+	-- Rebirth: what you give up, what you keep and what you gain, with a button that must be pressed twice
+	local openRebirth = button(shop, "OpenRebirth", UDim2.fromOffset(10, 248), UDim2.new(1, -20, 0, 46), OFF, "Rebirth", 18)
+	local rebirth = panel("Rebirth", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 430)
+	table.insert(windows, rebirth)
+	rebirth.Visible = false
+	rebirth.ZIndex = 6
+	text(rebirth, "Title", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 28), 23, GOLD, true).Text = "Rebirth"
+	local closeRebirth = button(rebirth, "Close", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), RED, "X", 18)
+	closeRebirth.Activated:Connect(function()
+		rebirth.Visible = false
+	end)
+	local rebirthCount = text(rebirth, "Count", UDim2.fromOffset(10, 44), UDim2.new(1, -20, 0, 22), 15, SOFT)
+	local function rebirthRow(name: string, y: number, height: number, title: string, color: Color3): TextLabel
+		local row = make("Frame", rebirth, { Name = name, Position = UDim2.fromOffset(14, y), Size = UDim2.new(1, -28, 0, height), BackgroundColor3 = INK, BorderSizePixel = 0 })
+		round(row, 10)
+		text(row, "Title", UDim2.fromOffset(8, 0), UDim2.new(0, 112, 1, 0), 18, color, true).Text = title
+		return text(row, "Detail", UDim2.fromOffset(126, 4), UDim2.new(1, -138, 1, -8), 15, WHITE)
+	end
+	rebirthRow("Lose", 74, 62, "You reset", Color3.fromRGB(255, 130, 120)).Text = "All your ninjas (bought ones too), gold, Spawn Speed and Starting Level."
+	rebirthRow("Keep", 144, 62, "You keep", Color3.fromRGB(120, 200, 255)).Text = "Shadow Shards, boosts, bases, passes, daily rewards and your All Players rank."
+	local rebirthGain = rebirthRow("Gain", 214, 92, "You gain", Color3.fromRGB(130, 240, 150))
+	local doRebirth = button(rebirth, "DoRebirth", UDim2.fromOffset(60, 322), UDim2.new(1, -120, 0, 56), OFF, "", 22)
+	local rebirthNote = text(rebirth, "Note", UDim2.fromOffset(10, 388), UDim2.new(1, -20, 0, 32), 13, SOFT)
+	rebirthNote.Text = "Grow back faster every time. Others can't attack your two road bases for the first 3 minutes."
+	local rebirths, bestLevel = 0, 1
+	local sure = 0 -- until when a second press counts
+	local function drawRebirth()
+		local needed = Config.rebirthLevel(rebirths)
+		local ready = needed ~= nil and bestLevel >= needed
+		openRebirth.BackgroundColor3 = if ready then STALL else OFF
+		openRebirth.Text = if ready then "Rebirth ready!" elseif needed then "Rebirth: Lv " .. needed else "Rebirth"
+		local gold, faster = Config.rebirthBonus(rebirths)
+		local now = string.format("x%.1f gold, and ninjas appear x%.1f as fast", gold, faster)
+		rebirthCount.Text = "Reborn " .. rebirths .. " of " .. Config.REBIRTH_MAX .. " times"
+		if needed then
+			local nextGold, nextFaster = Config.rebirthBonus(rebirths + 1)
+			rebirthGain.Text = string.format("x%.1f gold, and ninjas appear x%.1f as fast, for good.\nNow: x%.1f gold, x%.1f as fast.", nextGold, nextFaster, gold, faster)
+		else
+			rebirthGain.Text = "You have every rebirth bonus: " .. now .. "."
+		end
+		doRebirth.BackgroundColor3 = if not ready then OFF elseif os.clock() < sure then RED else STALL
+		doRebirth.Text = if not needed
+			then "All rebirths done!"
+			elseif not ready then "Needs a level " .. needed .. " ninja"
+			elseif os.clock() < sure then "Press again to reset"
+			else "Rebirth"
+	end
+	openRebirth.Activated:Connect(function()
+		sure = 0
+		openOnly(rebirth, not rebirth.Visible)
+		drawRebirth()
+	end)
+	doRebirth.Activated:Connect(function()
+		local needed = Config.rebirthLevel(rebirths)
+		if needed and bestLevel >= needed and os.clock() >= sure then
+			sure = os.clock() + 4
+			drawRebirth()
+			return
+		end
+		local confirmed = os.clock() < sure
+		sure = 0
+		onAction("rebirth") -- the server says why if it isn't possible yet
+		if confirmed then
+			rebirth.Visible = false
+		end
+	end)
+	local setRebirth = function(count: number, best: number)
+		rebirths, bestLevel = count, best
+		drawRebirth()
+	end
+
 	local function toggleRanks()
 		openOnly(board, not board.Visible)
 		drawBoard()
@@ -5780,6 +5909,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			turnText = "Other base",
 		},
 	}
+	menus[rebirth] = { name = "rebirth", roots = { rebirth }, first = function() return doRebirth end }
 	local panes: { [string]: Menu } = {}
 	local pane: string? = nil
 	panes.shop = { name = "shop", roots = { shop, sound }, first = function() return buys.speed end }
@@ -5818,7 +5948,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(marker, 12)
 	make("UIStroke", marker, { Color = GOLD, Thickness = 5 })
 
-	local hud = { gui = gui, marker = marker, buttons = buttons, openPane = openPane, toggleRanks = toggleRanks, toggleDaily = toggleDaily, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily }
+	local hud = { gui = gui, marker = marker, buttons = buttons, openPane = openPane, toggleRanks = toggleRanks, toggleDaily = toggleDaily, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily, setRebirth = setRebirth }
 
 	local function windowOpen(): Frame?
 		for _, window in windows do
@@ -5947,19 +6077,20 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
-	-- state: coins, income, multiplier, speed, startLevel
+	-- state: coins, income, multiplier, speed, startLevel, rebirths
 	function hud.setMoney(state: any)
 		coins.label.Text = Config.short(state.coins) .. " gold"
 		income.Text = string.format("+%s/s  (x%.1f)", Config.short(state.income), state.multiplier)
 		local now: { [string]: number } = { speed = state.speed, level = state.startLevel }
+		local _, faster = Config.rebirthBonus(state.rebirths)
 		for key, b in buys do
 			local owned = now[key]
 			local cost = Config.upgradeCost(key, owned)
 			setAmount(costs[key], cost, "MAX")
 			b.BackgroundColor3 = if cost and state.coins >= cost then GREEN else OFF
 			if key == "speed" then
-				local current = string.format("%.1fs", Config.spawnTime(owned))
-				details[key].Text = if cost then string.format("%s > %.1fs per ninja", current, Config.spawnTime(owned + 1)) else current .. " per ninja"
+				local current = string.format("%.1fs", Config.spawnTime(owned) / faster)
+				details[key].Text = if cost then string.format("%s > %.1fs per ninja", current, Config.spawnTime(owned + 1) / faster) else current .. " per ninja"
 			else
 				local current = "Lv " .. owned + 1
 				details[key].Text = if cost then current .. " > Lv " .. owned + 2 else current
@@ -6795,7 +6926,9 @@ while true do
 		multiplier = player:GetAttribute("Multiplier") or 1,
 		speed = player:GetAttribute("Speed") or 0,
 		startLevel = player:GetAttribute("StartLevel") or 0,
+		rebirths = player:GetAttribute("Rebirths") or 0,
 	})
+	hud.setRebirth(player:GetAttribute("Rebirths") or 0, player:GetAttribute("Best") or 1)
 	hud.setHome(player:GetAttribute("HomeWait") or 0)
 	local owners, levels = {}, {}
 	local prizes, leaders = {}, {}

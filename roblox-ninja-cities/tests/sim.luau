@@ -619,4 +619,41 @@ end
 check("each day is worth more than the last", climbing)
 check("day 7 is worth more than the other six together", worthOf(prize) > total)
 
+-- Rebirth
+do
+	local sim = fresh(1, 2)
+	local city = sim.cities[1]
+	city.coins, city.speed, city.startLevel, city.tokens, city.best = 5000, 7, 9, 33, Config.REBIRTH_LEVEL - 1
+	check("no rebirth before the level", not sim.rebirth(1) and city.coins == 5000)
+	sim.spawnOnPad(1, Config.REBIRTH_LEVEL)
+	sim.spawnOnPad(1, 5)
+	sim.spawnOnPad(2, 5)
+	sim.send(1, "outer1", "three")
+	sim.bases.inner1.owner = 1
+	city.passes.riches = true
+	local record = city.record
+	check("rebirth works at the level", sim.rebirth(1))
+	local mine, theirs = 0, 0
+	for _, unit in sim.units do
+		if unit.owner == 1 then mine += 1 elseif unit.owner == 2 then theirs += 1 end
+	end
+	check("it clears your ninjas everywhere, and nobody else's", mine == 0 and next(city.pads) == nil and theirs == 1)
+	check("it resets gold and upgrades", city.coins == Config.START_COINS and city.speed == 0 and city.startLevel == 0 and city.best == 1)
+	check("it keeps shards, passes, bases and the record", city.tokens == 33 and city.passes.riches and sim.bases.inner1.owner == 1 and city.record == record)
+	city.passes.riches = nil
+	sim.bases.inner1.owner = 0
+	check("gold comes faster", math.abs(sim.income(1) - Config.CITY_INCOME * 1.5) < 1e-6)
+	check("ninjas come faster", math.abs(sim.spawnTime(1) - Config.SPAWN_TIME / 1.1) < 1e-6)
+	city.spawnAt = sim.now
+	run(sim, 20)
+	check("new ninjas start at level 1", city.best == 1 and #sim.save(1).ninjas >= 4)
+	check("your road is shielded", not sim.send(2, "outer1", "all"))
+	check("the next one needs a higher level", Config.rebirthLevel(1) == Config.REBIRTH_LEVEL + Config.REBIRTH_LEVEL_STEP)
+	local data = sim.save(1)
+	sim.leave(1)
+	check("rebirths are saved", sim.join(1, data).rebirths == 1)
+	sim.cities[1].rebirths, sim.cities[1].best = Config.REBIRTH_MAX, 40
+	check("there is a last one, for level 40", not sim.rebirth(1) and Config.rebirthLevel(Config.REBIRTH_MAX - 1) == 40)
+end
+
 print(passed .. " checks passed")
