@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id), KEY = 'spare-change-save';
-let tab = 'today', openInd = null, qty = 1, autoWait = 0, why = '', saveAt = 0, taken = false;
+let tab = 'today', openInd = null, qty = 1, autoWait = 0, why = '', shown = '', saveAt = 0, taken = false;
 
 const UNITS = ['', '', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No'];
 function money(n) {
@@ -32,12 +32,12 @@ const VIEW = {
     if (d) {
       const inn = d.pay + d.biz + d.tap + d.div;
       h += `<div class="card"><h2>${n ? `Day ${S.day} is done` : 'Working the day'}</h2>${n ? `<p class="big">${money(inn - d.cost)}</p>` : ''}<div class="led">
-        <span>${JOBS[S.job].name}${n ? '' : ', about'}</span><b>${money(n ? d.pay : jobPay(JOBS[S.job]))}</b>${d.biz ? `<span>Businesses</span><b>${money(d.biz)}</b>` : ''}${d.tap ? `<span>Hustle</span><b id="tapsum">${money(d.tap)}</b>` : ''}${d.div ? `<span>Dividends</span><b>${money(d.div)}</b>` : ''}${d.cost ? `<span>Living costs</span><b>-${money(d.cost)}</b>` : ''}</div></div>`;
+        <span>${n ? 'Job pay' : S.jobs.length > 1 ? `${S.jobs.length} jobs, about` : JOBS[S.job].name + ', about'}</span><b>${money(n ? d.pay : allPay())}</b>${d.biz ? `<span>Businesses</span><b>${money(d.biz)}</b>` : ''}${d.tap ? `<span>Hustle</span><b id="tapsum">${money(d.tap)}</b>` : ''}${d.div ? `<span>Dividends</span><b>${money(d.div)}</b>` : ''}${d.cost ? `<span>Living costs</span><b>-${money(d.cost)}</b>` : ''}</div></div>`;
     }
     const o = offers();
     if (n) {
-      const jobs = o.filter(x => x.kind === 'job').sort((a, b) => (b.x.ind === JOBS[S.job].ind) - (a.x.ind === JOBS[S.job].ind) || b.x.pay - a.x.pay), more = jobs.length - 4;
-      if (jobs.length) h += `<h3 class="head">Better jobs on offer</h3><div class="list">${jobs.slice(0, 4).map(({ x }) => row(x.name, `${IND[x.ind].name}, ${money(jobPay(x))} a day`, buy('job:' + x.id, 'Take it', true))).join('')}${more > 0 ? `<p class="s">${more} more in Careers</p>` : ''}</div>`;
+      const jobs = o.filter(x => x.kind === 'job').sort((a, b) => !!from(b.x) - !!from(a.x) || b.x.pay - a.x.pay), more = jobs.length - 4;
+      if (jobs.length) h += `<h3 class="head">Jobs on offer</h3><div class="list">${jobs.slice(0, 4).map(({ x }) => row(x.name, `${from(x) ? `Move up from ${JOBS[from(x)].name}` : IND[x.ind].name}. ${money(jobPay(x))} a day, ${x.energy} energy`, shortBy(x) <= 0 ? buy('job:' + x.id, from(x) ? 'Move up' : 'Take it', true) : buy('node:' + x.id, 'Swap', true))).join('')}${more > 0 ? `<p class="s">${more} more in Careers</p>` : ''}</div>`;
       const b = bestBiz(), rest = o.filter(x => x.kind !== 'job').sort((a, c) => c.x.cost - a.x.cost).slice(0, 4);
       let L2 = rest.map(({ kind, x }) => kind === 'up' ? row(x.name, effect(x) || x.note, buy('up:' + x.id, money(x.cost), true)) : kind === 'home' ? row(x.name, 'New home. ' + x.note, buy('home:' + x.i, money(x.cost), true)) : row(x.name, `${plural(x.days, 'day')} of evening classes`, buy('edu', money(x.cost), true))).join('');
       if (b && bizCost(b) <= S.cash) L2 += row(b.name, `Best value business, +${money(bizEach(b))} a day`, buy('biz:' + b.id + ':1', money(bizCost(b)), true));
@@ -50,10 +50,10 @@ const VIEW = {
   },
   jobs() {
     if (openInd) return careerTree(IND[openInd]);
-    const list = INDUSTRIES.filter(I => !I.secret || indOpen(I)).sort((a, b) => (b.id === JOBS[S.job].ind) - (a.id === JOBS[S.job].ind) || indOpen(b) - indOpen(a));
-    return `<h2>Careers</h2>${closed()}<div class="list" style="padding:0 14px">${list.map(I => {
+    const list = INDUSTRIES.filter(I => !I.secret || indOpen(I)).sort((a, b) => S.jobs.some(x => JOBS[x].ind === b.id) - S.jobs.some(x => JOBS[x].ind === a.id) || indOpen(b) - indOpen(a));
+    return `<h2>Careers</h2>${closed()}${jobsCard()}<h3 class="head">Industries</h3><div class="list" style="padding:0 14px">${list.map(I => {
       const t = best(I.id), ok = indOpen(I), all = I.rows.length, at = t < 0 ? 0 : t - I.s + 1;
-      return `<button class="ind row ${ok ? '' : 'off'}" data-a="ind:${I.id}">${ico(I)}<span class="g"><b>${I.name}</b><span class="s" style="display:block">${S.topped[I.id] ? 'Topped: +20% job pay, +10% business income' : at ? `Rung ${at} of ${all}: ${I.jobs[at - 1].filter(j => S.xp[j.id] || S.job === j.id).map(j => j.name).join(', ')}` : ok ? `Open. Starts as ${I.jobs[0][0].name}` : openText(I)}</span>${at ? bar(at / all) : ''}</span></button>`; }).join('')}</div>`;
+      return `<button class="ind row ${ok ? '' : 'off'}" data-a="ind:${I.id}">${ico(I)}<span class="g"><b>${I.name}</b><span class="s" style="display:block">${S.topped[I.id] ? 'Topped: +20% job pay, +10% business income' : at ? `Rung ${at} of ${all}: ${I.jobs[at - 1].filter(j => S.xp[j.id] || working(j.id)).map(j => j.name).join(', ')}` : ok ? `Open. Starts as ${I.jobs[0][0].name}` : openText(I)}</span>${at ? bar(at / all) : ''}</span></button>`; }).join('')}</div>`;
   },
   biz() {
     const vis = BIZ.filter(bizOpen).sort((a, b) => a.cost - b.cost), g = BIZ.find(b => !b.ind && !bizOpen(b)), lock = BIZ.filter(b => b.ind && !bizOpen(b) && indOpen(IND[b.ind])).sort((a, b) => a.cost - b.cost).slice(0, 4);
@@ -67,7 +67,7 @@ const VIEW = {
   life() {
     const h = HOMES[S.home], next = HOMES.slice(S.home + 1, S.home + 4), e = SCHOOL[S.edu + 1], ups = UPGRADES.filter(u => !S.up[u.id]), show = ups.slice(0, 7);
     return `<h2>Your life</h2>${closed()}<div class="card"><h3>${h.name}</h3><p class="s">${h.note} ${h.upkeep ? `Costs ${money(upkeep())} a day.` : 'Costs nothing.'}</p></div>
-      ${next.length ? `<h3 class="head">Move somewhere better</h3><div class="list">${next.map(x => row(x.name, `${money(x.upkeep * M.cost)} a day. +${8 * (x.i - S.home)}% job pay${x.i < 10 ? ", opens better jobs" : ""}.`, buy('home:' + x.i, money(x.cost), x.cost <= S.cash))).join('')}</div>` : ''}
+      ${next.length ? `<h3 class="head">Move somewhere better</h3><div class="list">${next.map(x => row(x.name, `${money(x.upkeep * M.cost)} a day. +${8 * (x.i - S.home)}% job pay, +${x.i - S.home} energy${x.i < 10 ? ", opens better jobs" : ""}.`, buy('home:' + x.i, money(x.cost), x.cost <= S.cash))).join('')}</div>` : ''}
       <h3 class="head">School</h3><div class="card">${e ? S.study ? `<b>${e.name}</b><p class="s">In evening classes, ${plural(S.study, 'day')} left</p><div style="height:8px"></div>${bar(1 - S.study / e.days)}` : row(e.name, `${plural(e.days, 'day')} of evening classes. You have: ${SCHOOL[S.edu].name.toLowerCase()}.`, buy('edu', money(e.cost), e.cost <= S.cash)) : '<b>Doctorate</b><p class="s">You have learned all they can teach.</p>'}</div>
       <div class="head"><h3>Upgrades</h3><span class="s">${UPGRADES.length - ups.length} of ${UPGRADES.length} owned</span></div>${show.length ? `<div class="list">${show.map(u => row(u.name, `${effect(u) ? `<span class="good">${effect(u)}</span>. ` : ''}${u.note}`, buy('up:' + u.id, money(u.cost), u.cost <= S.cash))).join('')}</div>` : '<div class="card"><p>You own every upgrade.</p></div>'}`;
   },
@@ -83,8 +83,14 @@ const VIEW = {
 };
 const TABS = [['today', 'Today'], ['jobs', 'Careers'], ['biz', 'Business'], ['life', 'Life'], ['market', 'Market']];
 
-function nextGoal() {
-  const j = JOBS[S.job], I = IND[j.ind], up = I.jobs[j.row + 1], u = UPGRADES.find(x => !S.up[x.id]), save = u ? ` Next upgrade: ${u.name.toLowerCase()} at ${money(u.cost)}.` : '';
+const pips = () => { const ends = []; S.jobs.reduce((a, id) => (ends.push(a + JOBS[id].energy), a + JOBS[id].energy), 0); return `<div class="pips" aria-hidden="true">${Array.from({ length:energyMax() }, (_, i) => `<i class="${i < energyUsed() ? 'on' : ''}${ends.includes(i + 1) ? ' end' : ''}"></i>`).join('')}</div>`; };
+function jobsCard() {
+  const nx = (Math.floor(stageOf(S.peak) / 2) + 1) * 2;
+  return `<div class="card"><div class="row"><h3 class="g">Your jobs</h3><b>${energyUsed()} of ${energyMax()} energy</b></div><div style="height:8px"></div>${pips()}<p class="s" style="margin-top:8px">Every job you hold pays and earns experience each day. Each better home adds 1 energy${STAGES[nx] ? `, and so does reaching ${STAGES[nx][1].toLowerCase()} (${money(STAGES[nx][0])})` : ''}.</p></div>
+    <div class="list">${S.jobs.map(id => { const j = JOBS[id]; return `<div class="row">${ico(IND[j.ind])}<div class="g"><b>${j.name}</b><p class="s">${money(jobPay(j))} a day, ${j.energy} energy. ${done(j) ? 'Mastered' : plural(daysLeft(j), 'day') + ' to master'}</p></div><button class="ghost sm" data-a="quit:${id}" aria-label="Quit ${j.name}" ${S.jobs.length > 1 && S.phase === 'night' ? '' : 'disabled'}>Quit</button></div>`; }).join('')}</div>`;
+}
+function nextGoal() { // talks about whichever job is closest to being mastered
+  const j = S.jobs.map(id => JOBS[id]).filter(x => !done(x)).sort((a, b) => daysLeft(a) - daysLeft(b))[0] || JOBS[S.job], I = IND[j.ind], up = I.jobs[j.row + 1], u = UPGRADES.find(x => !S.up[x.id]), save = u ? ` Next upgrade: ${u.name.toLowerCase()} at ${money(u.cost)}.` : '';
   if (!done(j)) return `${plural(daysLeft(j), 'more day')} as ${j.name} ${up ? `towards ${up.filter(x => x.par.includes(j.id)).map(x => x.name).join(' or ')}` : 'and you will have topped this industry'}.` + save;
   if (!up) return `You have topped ${I.name.toLowerCase()}. Pick another industry in Careers.` + save;
   const t = up.find(x => x.par.includes(j.id)), miss = needs(t).filter(n => !n[1]).map(n => n[0]);
@@ -95,8 +101,8 @@ function careerTree(I) {
   const lines = I.jobs.flat().flatMap(j => j.par.map(p => { p = JOBS[p]; const m = (Y(p) + Y(j)) / 2; return `<path class="${done(p) ? 'on' : ''}" d="M${X(p)} ${Y(p)}V${m}H${X(j)}V${Y(j)}"/>`; })).sort((a, b) => a.includes('"on"') - b.includes('"on"')).join('');
   return `<button class="ghost" data-a="back">All careers</button><div class="row">${ico(I)}<div class="g"><h2>${I.name}</h2><p class="s">${S.topped[I.id] ? 'Topped. Its businesses earn double.' : indOpen(I) ? `Reach ${I.top.name} and hold it for ${daysLeft(I.top)} days to top this industry.` : openText(I)}</p></div></div>
     <div class="tree"><svg viewBox="0 0 100 ${n * H}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${rows.map(r => `<div class="tr">${r.map(j => {
-      const now = j.id === S.job, k = now ? 'now' : done(j) ? 'done' : S.xp[j.id] ? '' : canTake(j) ? 'can' : 'lock';
-      return `<div><button class="node ${k}" data-a="node:${j.id}">${j.name}<span>${money(jobPay(j))}${now ? ', you' : k === 'can' ? ', hiring' : k === 'done' ? ', done' : ''}</span></button></div>`; }).join('')}</div>`).join('')}</div>`;
+      const now = working(j.id), k = now ? 'now' : done(j) ? 'done' : S.xp[j.id] ? '' : canTake(j) ? 'can' : 'lock';
+      return `<div><button class="node ${k}" data-a="node:${j.id}" aria-label="${j.name}, ${money(jobPay(j))} a day, ${j.energy} energy, ${{ now:'your job', can:'hiring', done:'mastered', lock:'locked' }[k] || 'worked before'}">${j.name}<span>${money(jobPay(j))}, ${j.energy} energy</span></button></div>`; }).join('')}</div>`).join('')}</div>`;
 }
 
 function render(top) {
@@ -108,14 +114,15 @@ function render(top) {
   frame(true);
 }
 function frame(full) { // cheap per-tick text updates
-  const j = JOBS[S.job], night = S.phase === 'night';
+  const j = shownJob(), night = S.phase === 'night'; if (j.id !== shown) { shown = j.id; full = true; }
   $('cash').textContent = money(S.cash); $('clock').firstElementChild.style.width = (night ? 100 : S.t * 100) + '%';
   paint();
   if (!full) return;
   document.body.classList.toggle('night', night);
-  $('rate').textContent = `about ${money(jobPay(j) + bizTotal() - upkeep())} a day`; $('title').textContent = STAGES[stageOf(netWorth())][1]; $('day').textContent = `Day ${S.day}${night ? ', night' : ''}`;
+  $('rate').textContent = `about ${money(allPay() + bizTotal() - upkeep())} a day`; $('title').textContent = STAGES[stageOf(netWorth())][1]; $('day').textContent = `Day ${S.day}${night ? ', night' : ''}`;
   $('jobname').textContent = j.name; $('jobinfo').textContent = done(j) ? (IND[j.ind].top === j ? 'Top of the industry' : 'Ready to move up') : `${plural(daysLeft(j), 'day')} to master`;
   $('jobfill').style.width = Math.min(100, (S.xp[j.id] || 0) / j.need * 100) + '%';
+  $('energy').innerHTML = `<span>${energyUsed()} of ${energyMax()} energy</span>${pips()}`;
   $('start').textContent = night ? (S.auto && autoWait > 0 ? 'Starting day ' + (S.day + 1) : 'Start day ' + (S.day + 1)) : 'Day in progress'; $('start').disabled = !night;
   for (const x of [2, 4]) $('x' + x).setAttribute('aria-pressed', S.speed === x);
   $('auto').textContent = S.auto ? 'Auto play on' : 'Auto play'; $('auto').setAttribute('aria-pressed', S.auto); $('why').textContent = night ? why : '';
@@ -129,11 +136,13 @@ function sheet(h) { const d = $('sheet'); d.innerHTML = h; if (!d.open) d.showMo
 const close = () => $('sheet').open && $('sheet').close();
 
 function nodeSheet(j) {
-  const n = needs(j), now = j.id === S.job, biz = BIZ.filter(b => b.ind === j.ind && b.tier === j.t && !bizOpen(b)), opens = j.t && !S.topped[j.ind] ? INDUSTRIES.filter(I => !indOpen(I) && I.open.some(([o, t]) => o === j.ind && t <= j.t)) : [];
-  sheet(`<h2>${j.name}</h2><p class="s">${IND[j.ind].name}</p><p><b class="good">${money(jobPay(j))} a day</b>. ${done(j) ? 'You have mastered this.' : `Takes ${plural(daysLeft(j), 'day')} to master at your pace.`}</p>
+  const n = needs(j), now = working(j.id), night = S.phase === 'night', up = from(j), short = now ? 0 : shortBy(j), swaps = !now && canTake(j) && short > 0 ? S.jobs.filter(id => id !== up && shortBy(j, id) <= 0) : [], biz = BIZ.filter(b => b.ind === j.ind && b.tier === j.t && !bizOpen(b)), opens = j.t && !S.topped[j.ind] ? INDUSTRIES.filter(I => !indOpen(I) && I.open.some(([o, t]) => o === j.ind && t <= j.t)) : [];
+  sheet(`<h2>${j.name}</h2><p class="s">${IND[j.ind].name}</p><p><b class="good">${money(jobPay(j))} a day</b> for <b>${j.energy} energy</b>. ${done(j) ? 'You have mastered this.' : `Takes ${plural(daysLeft(j), 'day')} to master at your pace.`}</p>
     ${n.length ? `<ul class="req">${n.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}">${t}<b>${ok ? 'Have it' : 'Needed'}</b></li>`).join('')}</ul>` : ''}
     ${biz.length ? `<p class="s">Taking it opens a business: ${biz.map(b => b.name).join(', ')}.</p>` : ''}${opens.length ? `<p class="s">Mastering it opens: ${opens.map(I => I.name).join(', ')}.</p>` : ''}
-    <button class="main" data-a="job:${j.id}" ${canTake(j) && S.phase === 'night' ? '' : 'disabled'}>${now ? 'Your current job' : !canTake(j) ? 'Not yet' : S.phase === 'day' ? 'Apply tonight' : 'Take this job'}</button><button class="ghost" data-a="close" style="width:100%">Close</button>`);
+    ${!now && canTake(j) && up ? `<p class="s">You move up from ${JOBS[up].name}, which frees its ${JOBS[up].energy} energy.</p>` : ''}${!now && canTake(j) && short > 0 ? `<p>You are ${short} energy short. ${swaps.length ? 'Swap it for a job you hold, or free some up.' : 'Quit some jobs in Careers, or find a better home.'}</p>` : ''}
+    ${swaps.map(id => `<button class="main" data-a="swap:${j.id}:${id}" ${night ? '' : 'disabled'}>Swap with ${JOBS[id].name}</button>`).join('')}
+    ${now ? `<button class="ghost" style="width:100%" data-a="quit:${j.id}" ${night && S.jobs.length > 1 ? '' : 'disabled'}>${S.jobs.length > 1 ? night ? 'Quit this job' : 'You can quit tonight' : 'Your only job'}</button>` : swaps.length ? '' : `<button class="main" data-a="job:${j.id}" ${canTake(j) && night && short <= 0 ? '' : 'disabled'}>${!canTake(j) ? 'Not yet' : short > 0 ? 'Not enough energy' : !night ? 'Apply tonight' : up ? 'Move up' : 'Take this job'}</button>`}<button class="ghost" data-a="close" style="width:100%">Close</button>`);
 }
 function eventSheet() { const e = EVENTS[S.event]; if (e) sheet(`<h2>${e.t}</h2><p>${e.p}</p><div class="btns">${e.a.map((a, i) => `<button class="${i ? 'ghost' : 'main'}" style="min-height:50px" data-a="ans:${i}">${a[0]}</button>`).join('')}</div>`); }
 const secretBit = id => `<div class="card row" style="background:var(--bg)">${ico(IND[id])}<div class="g"><b>Secret career found: ${IND[id].name}</b><p class="s">Starts as ${IND[id].jobs[0][0].name}</p></div></div><button class="ghost" data-a="found:${id}" style="width:100%">See the career tree</button>`;
@@ -152,7 +161,7 @@ const newJobs = () => JOB_LIST.filter(j => !S.xp[j.id] && !S.seen['job:' + j.id]
 function nightfall() {
   save(); tab = tab === 'market' || tab === 'biz' ? tab : 'today'; openInd = null;
   const st = stageOf(netWorth()); if (st > S.stage) { S.stage = st; toast(`New standing: ${STAGES[st][1]}`); }
-  if (S.newTop) { toast(`You topped ${IND[S.newTop].name.toLowerCase()}`); S.newTop = null; }
+  if (S.newTop?.length) { toast(`You topped ${S.newTop.map(id => IND[id].name.toLowerCase()).join(' and ')}`); S.newTop = null; }
   const jobs = newJobs(); // auto play stops for these and for questions, nothing else
   why = !S.auto || S.event != null ? '' : jobs.length === 1 ? `Auto play paused: you can now be ${jobs[0].name}` : jobs.length ? `Auto play paused: ${jobs.length} new jobs are open to you` : '';
   autoWait = S.auto && !jobs.length && S.event == null ? 1.6 : 0;
@@ -164,12 +173,13 @@ const ACT = {
   found:k => { close(); tab = 'jobs'; ACT.ind(k); },
   tab:k => { tab = k; openInd = null; autoWait = 0; render(true); }, ind:k => { openInd = k; render(true); const e = document.querySelector('.node.now,.node.can'); (e || $('page').lastElementChild.lastElementChild).scrollIntoView({ block:'center' }); if (!e) return; },
   back:() => { openInd = null; render(true); }, node:k => nodeSheet(JOBS[k]), close, qty:q => { qty = +q; render(); },
-  job:k => { if (takeJob(k)) { close(); toast(`You start as ${JOBS[k].name} tomorrow`); after(); } }, up:k => { if (buyUp(k)) after(); }, home:k => { if (buyHome(+k)) { toast(`Welcome home: ${HOMES[k].name}`); after(); } },
+  job:k => { if (takeJob(k)) { close(); toast(`You start as ${JOBS[k].name} tomorrow`); after(); } },
+  swap:(k, old) => { if (takeJob(k, old)) { close(); toast(`You start as ${JOBS[k].name} tomorrow`); after(); } }, quit:k => { if (quitJob(k)) { close(); after(); } }, up:k => { if (buyUp(k)) after(); }, home:k => { if (buyHome(+k)) { toast(`Welcome home: ${HOMES[k].name}`); after(); } },
   edu:() => { if (enrol()) after(); }, biz:(k, n) => { if (buyBiz(k, +n)) after(); }, tr:(i, f) => { if (trade(+i, +f)) after(); },
   ans:i => { const r = answer(+i); if (!r) return close(); sheet(`<h2>${r.title ? r.title : r.cash > 0 ? '+' + money(r.cash) : r.cash < 0 ? money(r.cash) : 'So it goes'}</h2><p>${r.say}</p>${r.xp ? `<p class="s">${r.xp > 0 ? 'You gained' : 'You lost'} ${plural(Math.abs(r.xp), 'day')} of experience.</p>` : ''}${r.secret ? secretBit(r.secret) : ''}<button class="main" data-a="close">Carry on</button>`); after(); },
   speed:s => { S.speed = +s; save(); frame(true); settings(); },
   copy:() => { const c = btoa(JSON.stringify(S)); $('code').value = c; $('code').select(); navigator.clipboard?.writeText(c).then(() => toast('Save code copied'), () => toast('Select the code and copy it')); },
-  load:() => { try { const r = JSON.parse(atob($('code').value.trim())); if (!JOBS[r.job]) throw 0; S = loadState(r); S.at = Date.now(); recalc(); close(); drawn = ''; save(); render(true); toast('Save loaded'); } catch { toast('That code does not work'); } },
+  load:() => { try { const r = JSON.parse(atob($('code').value.trim())); if (!JOBS[r.job] && !Array.isArray(r.jobs)) throw 0; S = loadState(r); S.at = Date.now(); recalc(); close(); drawn = ''; save(); render(true); toast('Save loaded'); } catch { toast('That code does not work'); } },
   wipe:() => sheet(`<h2>Start over?</h2><p>This erases ${plural(S.day, 'day')} of progress in this browser.</p><div class="btns"><button class="ghost" data-a="close">Keep playing</button><button class="main" data-a="wiped">Erase and restart</button></div>`),
   wiped:() => { S = newGame(); recalc(); planDay(); drawn = ''; tab = 'today'; openInd = null; close(); save(); render(true); }
 };
@@ -185,7 +195,7 @@ $('hustle').onclick = e => { const c = hustle(), r = $('hustle').getBoundingClie
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close(); });
 
 let lastT = Date.now();
-function welcome(ms) { const r = away(ms); if (!r) return; S.stage = Math.max(S.stage, stageOf(netWorth())); save(); tab = 'today'; render(true); sheet(`<h2>While you were away</h2><p class="big">${r.cash < 0 ? '' : '+'}${money(r.cash)}</p><p>${plural(r.days, 'day')} passed. You kept working as ${JOBS[S.job].name}, and your businesses kept earning.</p><button class="main" data-a="close">Back to it</button>`); }
+function welcome(ms) { const r = away(ms); if (!r) return; S.stage = Math.max(S.stage, stageOf(netWorth())); save(); tab = 'today'; render(true); sheet(`<h2>While you were away</h2><p class="big">${r.cash < 0 ? '' : '+'}${money(r.cash)}</p><p>${plural(r.days, 'day')} passed. You kept working ${S.jobs.length > 1 ? `your ${S.jobs.length} jobs` : 'as ' + JOBS[S.job].name}, and your businesses kept earning.</p><button class="main" data-a="close">Back to it</button>`); }
 function loop() {
   const now = Date.now(), dt = (now - lastT) / 1000; lastT = now;
   if (taken) { if (document.hidden) return; taken = false; let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch {} if (raw) { S = loadState(raw); recalc(); render(true); } return; }

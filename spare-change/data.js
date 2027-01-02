@@ -126,11 +126,14 @@ const TIER_PAY  = [16,46,78,130,220,390,760,1700,4600,16000,75000, 5e5,3e6,2e7,1
 const TIER_DAYS = [3,4,6,9,13,18,24,32,42,55,40, 45,50,55,60,65,70,50];                     // days before the next rung opens
 const TIER_HOME = [0,0,1,2,3,4,5,6,7,8,9, 10,11,12,13,14,15,16];                           // lowest home that rung expects
 
+// Energy: every job you hold uses some, by tier. You start with ENERGY_BASE, plus 1 per home and 1 per two wealth titles.
+const TIER_ENERGY = [1,2,2,3,4,5,6,7,8,9,10, 11,12,13,14,15,16,17], ENERGY_BASE = 3;
+
 const JOBS = {}, JOB_LIST = [];
 for (const I of INDUSTRIES) {
   I.jobs = I.rows.map((r, i) => r.split(' / ').map((name, c, all) => {
     const t = I.s + i, j = { id:`${I.id}-${i}-${c}`, ind:I.id, name, t, row:i, c, n:all.length, edu:+I.edu[i],
-      pay:Math.round(TIER_PAY[t] * I.f * (c ? 1.06 : 1)), need:TIER_DAYS[t], home:TIER_HOME[t], par:[] };
+      pay:Math.round(TIER_PAY[t] * I.f * (c ? 1.06 : 1)), need:TIER_DAYS[t], energy:TIER_ENERGY[t], home:TIER_HOME[t], par:[] };
     JOBS[j.id] = j; JOB_LIST.push(j); return j;
   }));
   I.jobs.forEach((row, i) => row.forEach(j => {

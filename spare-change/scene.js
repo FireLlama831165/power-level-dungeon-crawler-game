@@ -103,9 +103,15 @@ const mix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i
 const SKY = [[0, '#f29a72', '#ffe1ad'], [.2, '#6fbfcf', '#dff3e6'], [.7, '#5bb0c6', '#e9f4dc'], [.92, '#d9624a', '#ffc98a'], [1, '#17323f', '#4c6a70']];
 const skyline = (f, base, set) => P('M0 ' + G + set.map(([x, w, h]) => `V${base - h}H${x + w}`).join('') + `V${G}z`, f);
 const GROUND = { alien:['#7a58b5', '#a586da', '#5f429a'], pirate:['#e3cf96', '#f6e7b8', '#cdb679'], vampire:['#3b2c42', '#5d4867', '#2b1f31'], sea:['#cdbb85', '#ecdca6', '#b3a06b'] };
+// By day the scene moves through your jobs, one shift each, never faster than one every 1.5 seconds
+function shownJob() {
+  if (S.phase === 'night') return JOBS[S.job];
+  const n = S.jobs.length, slots = Math.max(1, Math.min(n, Math.floor(DAY_SECONDS / S.speed / 1.5))), k = Math.min(slots - 1, Math.floor(S.t * slots));
+  return JOBS[S.jobs[slots === n ? k : (S.day * slots + k) % n]];
+}
 let drawn = '';
 function drawScene(el) { // rebuilt only when the place, outfit or time of day changes
-  const n = S.phase === 'night', j = JOBS[S.job], key = [n, n ? S.home : j.ind, j.t].join(); if (key === drawn) return; drawn = key; win = n ? LIT : GLASS;
+  const n = S.phase === 'night', j = shownJob(), key = [n, n ? S.home : j.ind, j.t].join(); if (key === drawn) return; drawn = key; win = n ? LIT : GLASS;
   const water = n && S.home >= 14, c = IND[j.ind].color;
   el.innerHTML = `<defs><linearGradient id="sky" x2="0" y2="1"><stop id="sk1"/><stop id="sk2" offset="1"/></linearGradient></defs><rect width="400" height="260" fill="url(#sky)"/>`
     + (n ? times(34, i => C(i * 97 % 400, i * 53 % 130, i % 3 ? .9 : 1.6, '#fff')) + C(74, 48, 17, '#fdf3cf') + C(68, 43, 4, '#e9dcae') + C(80, 54, 3, '#e9dcae') : `<g id="sun">${C(0, 0, 24, '#fff6')}${C(0, 0, 16, '#fff3c4')}</g><g class="drift">${[[50, 46], [250, 30]].map(([x, y]) => P(`M${x} ${y}a9 9 0 0 1 16-6 13 13 0 0 1 24 2 9 9 0 0 1 2 14H${x + 2}a7 7 0 0 1-2-10z`, '#fffb')).join('')}</g>`)

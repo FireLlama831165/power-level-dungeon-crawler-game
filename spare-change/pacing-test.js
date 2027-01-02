@@ -14,13 +14,16 @@ vm.runInThisContext(code + `
       if (Object.keys(S.topped).length > top) log.push('d' + S.day + ' TOP ' + S.newTop);
       enrol(); if (HOMES[S.home + 1] && HOMES[S.home + 1].cost < S.cash * .6) buyHome(S.home + 1);
       for (const u of UPGRADES) if (u.cost < S.cash * .7) buyUp(u.id);
-      const cur = JOBS[S.job], want = JOB_LIST.filter(j => !S.topped[j.ind] && !done(j) && canTake(j)).sort((a, b) => b.t - a.t || b.pay - a.pay)[0];
-      if (want && (done(cur) || want.t > cur.t)) takeJob(want.id);
+      // fill the day with the best jobs still worth learning, dropping mastered ones to make room
+      for (const j of JOB_LIST.filter(j => !S.topped[j.ind] && !done(j) && canTake(j)).sort((a, b) => b.t - a.t || b.pay - a.pay))
+        if (canTake(j) && !takeJob(j.id)) for (const h of S.jobs) if (done(JOBS[h]) && takeJob(j.id, h)) break;
+      if (energyUsed() > energyMax()) throw Error('over energy'); if (S.day % 100 === 0) log.push('d' + S.day + ' holds ' + S.jobs.length + ' (' + energyUsed() + '/' + energyMax() + ')');
       reinvest(.7); startDay();
       const s = stageOf(netWorth()); while (st < s) log.push('d' + S.day + ' ' + STAGES[++st][1]);
     }
     console.log('run', run, 'day', S.day, 'home', S.home, 'topped', Object.keys(S.topped).length, '\\n ', log.join(' | '));
   }
-  const back = loadState(JSON.parse(JSON.stringify(S))); if (back.job !== S.job || back.cash !== S.cash) throw Error('save round trip');
-  loadState({ cash:'x', stocks:[null, { h:['<b>'] }], own:{ cans:-4 }, job:'nope' });
+  const back = loadState(JSON.parse(JSON.stringify(S))); if (back.jobs.join() !== S.jobs.join() || back.cash !== S.cash) throw Error('save round trip');
+  loadState({ cash:'x', stocks:[null, { h:['<b>'] }], own:{ cans:-4 }, job:'nope', jobs:['x', 4, null] });
+  if (loadState({ job:'food-2-0', home:5 }).jobs.join() !== 'food-2-0') throw Error('old save');
 })()`);

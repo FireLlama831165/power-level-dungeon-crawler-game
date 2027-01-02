@@ -3,7 +3,7 @@ const DAY_SECONDS = 12, TAPS = 10;
 let S, M; // S: saved state, M: multipliers worked out from it
 
 function newGame() {
-  return { v:1, cash:0, day:1, phase:'day', t:0, job:'street-0-0', xp:{}, own:{}, up:{}, home:0, edu:0, study:0, topped:{}, secret:{}, good:0, spent:0,
+  return { v:1, cash:0, day:1, phase:'day', t:0, job:'street-0-0', jobs:['street-0-0'], xp:{}, own:{}, up:{}, home:0, edu:0, study:0, topped:{}, secret:{}, good:0, spent:0,
     peak:0, made:0, taps:0, tapped:0, today:null, last:null, event:null, stocks:STOCKS.map(s => ({ h:[s.p], tr:0, n:0, paid:0 })),
     seen:{}, speed:1, auto:false, reinvest:false, at:Date.now(), stage:0 };
 }
@@ -15,7 +15,8 @@ function loadState(raw) { // accepts any older or hand-edited save and keeps onl
   g.stage = Math.min(STAGES.length - 1, Math.floor(g.stage)); g.t = Math.min(g.t, 1); if (![1, 2, 4].includes(g.speed)) g.speed = 1;
   if (g.edu === SCHOOL.length - 1) g.study = 0;
   g.phase = raw.phase === 'night' ? 'night' : 'day'; g.auto = !!raw.auto; g.reinvest = !!raw.reinvest;
-  if (JOBS[raw.job]) g.job = raw.job;
+  const held = (Array.isArray(raw.jobs) ? raw.jobs : [raw.job]).filter((x, i, a) => typeof x === 'string' && JOBS[x] && a.indexOf(x) === i); // saves from before energy hold one job
+  if (held.length) g.jobs = held;
   for (const j of JOB_LIST) if (raw.xp?.[j.id] > 0) g.xp[j.id] = num(raw.xp[j.id], 0);
   for (const b of BIZ) if (raw.own?.[b.id] > 0) g.own[b.id] = Math.floor(num(raw.own[b.id], 0));
   for (const u of UPGRADES) if (raw.up?.[u.id]) g.up[u.id] = 1;
@@ -28,9 +29,17 @@ function loadState(raw) { // accepts any older or hand-edited save and keeps onl
   const line = o => o && typeof o === 'object' ? { pay:num(o.pay,0), biz:num(o.biz,0), tap:num(o.tap,0), div:num(o.div,0), cost:num(o.cost,0) } : null;
   g.today = line(raw.today); g.last = line(raw.last);
   if (g.phase === 'night' && EVENTS[raw.event]) g.event = +raw.event;
+  while (g.jobs.length > 1 && energyUsed(g) > energyMax(g)) g.jobs.pop();
+  setLead(g);
   return g;
 }
 
+// S.jobs holds every job you work; S.job is the best paid of them
+const working = id => S.jobs.includes(id);
+const setLead = s => s.job = s.jobs.reduce((a, b) => JOBS[b].pay > JOBS[a].pay ? b : a);
+const energyUsed = (s = S) => s.jobs.reduce((a, id) => a + JOBS[id].energy, 0);
+const energyMax = (s = S) => ENERGY_BASE + s.home + Math.floor(stageOf(s.peak) / 2); // from your richest moment, so spending never costs you energy
+const allPay = () => S.jobs.reduce((a, id) => a + jobPay(JOBS[id]), 0);
 function recalc() {
   M = { pay:1, xp:1, biz:1, cost:1, tap:1 };
   for (const u of UPGRADES) if (S.up[u.id]) { if (u.kind === 'cost') M.cost -= u.v; else if (u.kind in M) M[u.kind] *= 1 + u.v; }
@@ -50,7 +59,7 @@ const netWorth = () => S.cash + S.spent * .8 + stockValue();
 const stageOf = w => { let i = 0; while (STAGES[i + 1] && w >= STAGES[i + 1][0]) i++; return i; };
 
 const done = j => (S.xp[j.id] || 0) >= j.need;
-const best = ind => IND[ind].jobs.flat().reduce((a, j) => S.xp[j.id] > 0 || S.job === j.id ? Math.max(a, j.t) : a, -1);
+const best = ind => IND[ind].jobs.flat().reduce((a, j) => S.xp[j.id] > 0 || working(j.id) ? Math.max(a, j.t) : a, -1);
 const indOpen = I => I.secret ? !!(best(I.id) >= 0 || S.secret[I.id] || (I.id === 'alien' && S.topped.science)) : !I.open.length || best(I.id) >= 0 || I.open.some(([o, t]) => JOB_LIST.some(j => j.ind === o && j.t >= t && done(j)));
 function needs(j) { // what a job asks for: [text, met]
   if (S.xp[j.id] > 0) return [];
@@ -62,13 +71,19 @@ function needs(j) { // what a job asks for: [text, met]
   return out;
 }
 const openText = I => I.secret || 'Finish ' + I.open.map(([o, t]) => { const x = IND[o]; return `${x.jobs[t - x.s].map(j => j.name).join(' or ')} (${x.name})`; }).join(', or ');
-const canTake = j => j.id !== S.job && needs(j).every(n => n[1]);
+const canTake = j => !working(j.id) && needs(j).every(n => n[1]);
 const bizOpen = b => S.own[b.id] || (b.ind ? best(b.ind) >= b.tier : S.peak >= b.cost * .35);
 
 // Night-time actions. Each returns true when it happened.
 const night = () => S.phase === 'night';
 function pay(c) { if (!night() || S.cash < c) return false; S.cash -= c; return true; }
-function takeJob(id) { const j = JOBS[id]; if (!night() || !canTake(j)) return false; S.job = id; return true; }
+const from = j => j.par.find(working); // moving up a rung replaces the job below it
+const shortBy = (j, drop) => j.energy + energyUsed() - energyMax() - [...new Set([from(j), drop])].reduce((a, id) => a + (id && working(id) ? JOBS[id].energy : 0), 0);
+function takeJob(id, drop) {
+  const j = JOBS[id]; if (!night() || !canTake(j) || shortBy(j, drop) > 0) return false;
+  const up = from(j); S.jobs = S.jobs.filter(x => x !== up && x !== drop); S.jobs.push(id); setLead(S); return true;
+}
+function quitJob(id) { if (!night() || S.jobs.length < 2 || !working(id)) return false; S.jobs = S.jobs.filter(x => x !== id); setLead(S); return true; }
 function buyUp(id) { const u = UPGRADES.find(x => x.id === id); if (S.up[id] || !pay(u.cost)) return false; S.up[id] = 1; recalc(); return true; }
 function buyHome(i) { if (i <= S.home || !HOMES[i] || !pay(HOMES[i].cost)) return false; S.home = i; S.spent += HOMES[i].cost; recalc(); return true; }
 function enrol() { const s = SCHOOL[S.edu + 1]; if (!s || S.study || !pay(s.cost)) return false; S.study = s.days; return true; }
@@ -80,16 +95,16 @@ function trade(i, frac) { // frac > 0 spends that share of cash, frac < 0 sells 
   return true;
 }
 function answer(k) {
-  const e = EVENTS[S.event]; if (!e || !night()) return ''; const r = e.a[k][1], d = jobPay(JOBS[S.job]) + bizTotal() * .5;
+  const e = EVENTS[S.event]; if (!e || !night()) return ''; const r = e.a[k][1], d = allPay() + bizTotal() * .5;
   const win = r.odds == null || Math.random() < r.odds; S.event = null;
   if (r.good) S.good++;
   if (win && r.secret) S.secret[r.secret] = 1;
   const c = Math.max(-S.cash, d * (win ? r.cash || 0 : r.lose || 0)); S.cash += c; if (c > 0) S.made += c;
-  const x = win ? r.xp || 0 : 0; if (x) S.xp[S.job] = Math.max(.1, (S.xp[S.job] || 0) + x); S.newTop = checkTop()?.id || S.newTop;
+  const x = win ? r.xp || 0 : 0; if (x) for (const id of S.jobs) S.xp[id] = Math.max(.1, (S.xp[id] || 0) + x); S.newTop = [...(S.newTop || []), ...checkTop()];
   return { title:r.title, secret:r.secret, say:win ? r.say : r.bad, cash:c, xp:x };
 }
 
-function planDay() { S.today = { pay:jobPay(JOBS[S.job]) * (.88 + Math.random() * .24), biz:bizTotal(), tap:0, div:0, cost:upkeep() }; S.taps = 0; }
+function planDay() { S.today = { pay:allPay() * (.88 + Math.random() * .24), biz:bizTotal(), tap:0, div:0, cost:upkeep() }; S.taps = 0; }
 function startDay() { if (!night()) return; S.event = null; S.day++; S.phase = 'day'; S.t = 0; planDay(); }
 function tick(sec) { // moves the working day on; returns true when it ends
   if (S.phase !== 'day') return false; if (!S.today) planDay();
@@ -101,7 +116,9 @@ function hustle() {
   if (S.phase !== 'day' || S.taps >= TAPS || !S.today) return 0;
   const c = Math.max(.25, S.today.pay * .02 * M.tap); S.taps++; S.tapped++; S.cash += c; S.made += c; S.today.tap += c; return c;
 }
-function checkTop() { const I = IND[JOBS[S.job].ind]; if (!S.topped[I.id] && done(I.top)) { S.topped[I.id] = 1; recalc(); return I; } return null; }
+function checkTop() { // ids of industries topped just now
+  const t = S.jobs.map(id => IND[JOBS[id].ind]).filter(I => !S.topped[I.id] && done(I.top)).map(I => I.id); for (const id of t) S.topped[id] = 1; if (t.length) recalc(); return t;
+}
 function moveMarket() {
   let div = 0;
   S.stocks.forEach((s, i) => { const d = STOCKS[i];
@@ -127,9 +144,9 @@ const secretEvent = () => EVENTS.findIndex(e => e.secret && !S.secret[e.secret] 
 function endDay() {
   const T = S.today; T.div = moveMarket(); S.cash += T.div; S.made += T.div;
   T.cost = Math.min(T.cost, S.cash); S.cash -= T.cost;
-  S.xp[S.job] = (S.xp[S.job] || 0) + M.xp;
+  for (const id of S.jobs) S.xp[id] = (S.xp[id] || 0) + M.xp;
   if (S.study && --S.study <= 0) { S.study = 0; S.edu++; }
-  S.newTop = checkTop()?.id; recalc(); S.last = T; S.today = null; S.phase = 'night'; S.t = 1;
+  S.newTop = checkTop(); recalc(); S.last = T; S.today = null; S.phase = 'night'; S.t = 1;
   if (S.reinvest && S.up.manager) reinvest(.25);
   S.peak = Math.max(S.peak, netWorth());
   const found = secretEvent(); S.event = found >= 0 ? found : S.day > 3 && Math.random() < .16 ? Math.floor(Math.random() * STRANGER) : null;
@@ -144,8 +161,8 @@ function away(ms) { // one game day per five minutes away, up to eight hours
 }
 // One-off things worth stopping for: promotions, affordable upgrades, homes and courses.
 function offers() {
-  const o = [], j = JOBS[S.job];
-  for (const x of JOB_LIST) if (!S.xp[x.id] && x.t > j.t && canTake(x)) o.push({ k:'job:' + x.id, kind:'job', x });
+  const o = [], lead = JOBS[S.job].t;
+  for (const x of JOB_LIST) if (!S.xp[x.id] && canTake(x) && (x.t > lead || from(x) || shortBy(x) <= 0)) o.push({ k:'job:' + x.id, kind:'job', x });
   for (const u of UPGRADES) if (!S.up[u.id] && u.cost <= S.cash) o.push({ k:'up:' + u.id, kind:'up', x:u });
   const h = HOMES[S.home + 1]; if (h && h.cost <= S.cash) o.push({ k:'home:' + h.i, kind:'home', x:h });
   const s = SCHOOL[S.edu + 1]; if (s && !S.study && s.cost <= S.cash) o.push({ k:'edu:' + (S.edu + 1), kind:'edu', x:s });
