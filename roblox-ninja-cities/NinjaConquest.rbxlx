@@ -3630,37 +3630,107 @@ local function pick(list: { Color3 }): Color3
 	return list[random:NextInteger(1, #list)]
 end
 
+-- A round stick between two points of a frame.
+local function limb(parent: Instance, name: string, frame: CFrame, a: Vector3, b: Vector3, width: number, color: Color3): Part
+	local from, to = frame * a, frame * b
+	local p = deco(parent, name, Vector3.new((to - from).Magnitude + width * 0.35, width, width), CFrame.lookAt((from + to) / 2, to) * CFrame.Angles(0, math.pi / 2, 0), color, M.Wood)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- Roots that grip the ground around a trunk.
+local function roots(parent: Instance, frame: CFrame, scale: number, bark: Color3)
+	for i = 1, 4 do
+		limb(parent, "Root", frame * CFrame.Angles(0, i * 1.57 + random:NextNumber(-0.4, 0.4), 0), Vector3.new(0, 1.3, 0.3) * scale, Vector3.new(0, -0.2, random:NextNumber(2, 2.9)) * scale, 0.75 * scale, bark)
+	end
+end
+
+-- Leaves from the shaded underside to the sunlit top
+local BLOSSOM = { Color3.fromRGB(224, 120, 164), Color3.fromRGB(246, 156, 192), Color3.fromRGB(255, 184, 210), Color3.fromRGB(255, 212, 228) }
+local SUMMER = { Color3.fromRGB(50, 94, 52), Color3.fromRGB(68, 118, 60), Color3.fromRGB(88, 140, 68), Color3.fromRGB(116, 162, 80) }
+local MAPLE = { Color3.fromRGB(140, 32, 32), Color3.fromRGB(186, 46, 36), Color3.fromRGB(216, 72, 40), Color3.fromRGB(238, 112, 52) }
+
+-- A garden tree with a winding trunk: cherry in blossom, or else a green one or a red maple.
 local function tree(parent: Instance, x: number, z: number, scale: number, blossom: boolean)
 	local frame = CFrame.new(x, 0, z) * CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0)
-	local bark = if blossom then Color3.fromRGB(84, 58, 52) else DARK_WOOD
-	local trunk = beam(parent, "Trunk", frame, Vector3.new(0, -0.5, 0), Vector3.new(1, 5.5, 0) * scale, 1.9 * scale, 1.9 * scale, bark, M.Wood)
-	trunk.CanCollide = true
-	beam(parent, "Trunk", frame, Vector3.new(0.9, 5, 0) * scale, Vector3.new(-0.3, 10, 0.5) * scale, 1.3 * scale, 1.3 * scale, bark, M.Wood)
-	beam(parent, "Branch", frame, Vector3.new(0.9, 5.4, 0) * scale, Vector3.new(4.4, 9, 1) * scale, 0.7 * scale, 0.7 * scale, bark, M.Wood)
-	beam(parent, "Branch", frame, Vector3.new(0.3, 7, 0.2) * scale, Vector3.new(-3.6, 9.6, -1.6) * scale, 0.7 * scale, 0.7 * scale, bark, M.Wood)
-	for i = 1, 2 do
-		beam(parent, "Root", frame * CFrame.Angles(0, i * 2.6, 0), Vector3.new(0, 1, 0), Vector3.new(0, -0.3, 2.3) * scale, 0.7 * scale, 0.7 * scale, bark, M.Wood)
+	local leaves = if blossom then BLOSSOM elseif random:NextNumber(0, 1) < 0.4 then MAPLE else SUMMER
+	local bark = if blossom then Color3.fromRGB(84, 58, 52) elseif leaves == MAPLE then Color3.fromRGB(96, 74, 62) else Color3.fromRGB(82, 62, 46)
+	local bend = random:NextNumber(0.7, 1.3)
+	local joints = { Vector3.new(0, -0.5, 0), Vector3.new(1.1 * bend, 3, 0.2), Vector3.new(0.5, 6, 0.9 * bend), Vector3.new(-0.5 * bend, 9.4, 0.3) }
+	for i = 1, 3 do
+		limb(parent, "Trunk", frame, joints[i] * scale, joints[i + 1] * scale, (2.5 - i * 0.48) * scale, if i == 2 then shade(bark, 1.1) else bark).CanCollide = i < 3
 	end
-	local colors = if blossom then PINKS else GREENS
-	for i, leaf in { Vector3.new(0, 12.5, 0.4), Vector3.new(4.8, 10, 1.2), Vector3.new(-4, 10.6, -1.8), Vector3.new(0.6, 10.4, 4), Vector3.new(1, 10.8, -4) } do
-		local clump = ball(parent, "Leaves", (if i == 1 then 9 else 6.6) * scale, frame * (leaf * scale), pick(colors), M.LeafyGrass)
-		clump.CastShadow = i == 1
+	roots(parent, frame, scale, bark)
+	ball(parent, "Knot", 1.1 * scale, frame * (Vector3.new(0.3 + bend, 3.4, 0.9) * scale), shade(bark, 0.72), M.Wood)
+
+	-- clumps: where, how big, and the branch that carries them
+	for i, clump in { { 0, 12.6, 0.3, 8 }, { 5, 9.6, 1.4, 6.2 }, { -4.8, 10.2, -1.6, 6.4 }, { 0.9, 10, 4.9, 5.8 }, { 0.8, 10.6, -4.6, 5.8 } } do
+		local middle = Vector3.new(clump[1], clump[2] + random:NextNumber(-0.7, 0.7), clump[3])
+		local size = clump[4] * random:NextNumber(0.92, 1.1)
+		if i > 1 then
+			limb(parent, "Branch", frame, joints[3] * scale, middle * scale, 0.75 * scale, bark)
+		end
+		-- a core with smaller puffs all over it, darker below and lighter on top, so it reads as one billowing cloud
+		ball(parent, "Leaves", size * 0.84 * scale, frame * (middle * scale), leaves[2], M.LeafyGrass).CastShadow = i == 1
+		for k = 1, 6 do
+			local a = k * 2.1 + i + random:NextNumber(-0.3, 0.3)
+			local up = ({ -0.42, -0.1, 0.1, 0.34, 0.5, 0.78 })[k]
+			local out = math.sqrt(1 - up * up) * size * 0.34
+			local spot = middle + Vector3.new(math.cos(a) * out, up * size * 0.36, math.sin(a) * out)
+			ball(parent, "LeafTuft", size * random:NextNumber(0.5, 0.62) * scale, frame * (spot * scale), leaves[if k == 1 then 1 elseif k < 4 then 2 elseif k < 6 then 3 else 4], M.LeafyGrass)
+		end
 	end
-	if blossom then -- fallen petals
-		for _ = 1, 2 do
-			local spot = frame * Vector3.new(random:NextNumber(-6, 6), 0, random:NextNumber(-6, 6))
-			deco(parent, "Petals", Vector3.new(random:NextNumber(0.8, 1.8), 0.12, random:NextNumber(0.8, 1.8)), CFrame.new(spot + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, random:NextNumber(0, 3), 0), pick(PINKS))
+	if leaves ~= SUMMER then -- fallen petals or leaves
+		for _ = 1, 4 do
+			local spot = frame * Vector3.new(random:NextNumber(-7, 7), 0, random:NextNumber(-7, 7))
+			deco(parent, "Petals", Vector3.new(random:NextNumber(0.5, 1.5), 0.1, random:NextNumber(0.5, 1.2)), CFrame.new(spot + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, random:NextNumber(0, 3), 0), leaves[random:NextInteger(2, 4)])
 		end
 	end
 end
 
+local PINE = { Color3.fromRGB(30, 66, 48), Color3.fromRGB(46, 92, 58), Color3.fromRGB(76, 124, 70) }
+
+-- A pine: either a tall cedar with drooping boughs, or a leaning black pine trimmed into flat green clouds.
 local function pine(parent: Instance, x: number, z: number, scale: number, y: number?)
-	local at = CFrame.new(x, y or 0, z)
-	column(parent, "Trunk", 1.6 * scale, 7 * scale, at, DARK_WOOD, M.Wood).CanCollide = true
-	local green = pick(GREENS)
-	for i = 0, 4 do
-		local width = (9.5 - i * 1.8) * scale
-		column(parent, "Needles", width, 2.3 * scale, at * CFrame.new(0, (3.6 + i * 2.5) * scale, 0) * CFrame.Angles(0.05, i, 0), shade(green, 0.7 + i * 0.09), M.LeafyGrass).CastShadow = i == 0
+	local at = CFrame.new(x, y or 0, z) * CFrame.Angles(0, random:NextNumber(0, math.pi * 2), 0)
+	if random:NextNumber(0, 1) < 0.5 then
+		local bark = Color3.fromRGB(92, 58, 42)
+		limb(parent, "Trunk", at, Vector3.new(0, -0.4, 0) * scale, Vector3.new(0, 7, 0) * scale, 1.5 * scale, bark).CanCollide = true
+		limb(parent, "Trunk", at, Vector3.new(0, 7, 0) * scale, Vector3.new(0, 15.6, 0) * scale, 0.8 * scale, bark)
+		roots(parent, at, scale * 0.75, bark)
+		for i = 0, 4 do
+			local width, high = (9.8 - i * 1.9) * scale, (3.8 + i * 2.55) * scale
+			local boughs = 6 - i // 2
+			local tier = at * CFrame.new(0, high, 0) * CFrame.Angles(0.04, i, 0)
+			column(parent, "Needles", width * 0.78, 2.2 * scale, tier, PINE[2], M.LeafyGrass).CastShadow = i == 0
+			column(parent, "NeedleTop", width * 0.5, 0.9 * scale, tier * CFrame.new(0, 2 * scale, 0), PINE[3], M.LeafyGrass)
+			for k = 1, boughs do -- boughs reaching out and down
+				local bough = tier * CFrame.Angles(0, k / boughs * math.pi * 2, 0) * CFrame.Angles(-0.42, 0, 0)
+				deco(parent, "Bough", Vector3.new(width * 0.26, 0.55 * scale, width * 0.34), bough * CFrame.new(0, 0.7 * scale, -width * 0.36), PINE[if k % 2 == 0 then 1 else 2], M.LeafyGrass)
+			end
+		end
+		ball(parent, "NeedleTop", 1.2 * scale, at * Vector3.new(0, 17 * scale, 0), PINE[3], M.LeafyGrass)
+		return
+	end
+	local bark = Color3.fromRGB(78, 62, 54)
+	local joints = { Vector3.new(0, -0.4, 0), Vector3.new(1.9, 3.6, 0.2), Vector3.new(0.3, 7.4, 0.8), Vector3.new(1.5, 11.2, 0) }
+	for i = 1, 3 do
+		limb(parent, "Trunk", at, joints[i] * scale, joints[i + 1] * scale, (2.1 - i * 0.4) * scale, if i == 2 then shade(bark, 1.12) else bark).CanCollide = i < 3
+	end
+	roots(parent, at, scale * 0.9, bark)
+	for _, pad in { { 1.7, 12, 0, 6.6, 4 }, { -3.6, 9.2, 1.6, 5.4, 3 }, { 4.9, 8.2, -1.4, 5.2, 3 }, { -2.8, 5.8, -2.6, 4.6, 2 }, { 4.4, 5.2, 3, 4.2, 2 } } do
+		local middle, width = Vector3.new(pad[1], pad[2] + random:NextNumber(-0.4, 0.4), pad[3]), pad[4]
+		if pad[5] < 4 then
+			limb(parent, "Trunk", at, joints[pad[5]] * scale, (middle - Vector3.new(0, 0.3, 0)) * scale, 0.6 * scale, bark)
+		end
+		local spot = at * CFrame.new(middle * scale) * CFrame.Angles(random:NextNumber(-0.07, 0.07), 0, random:NextNumber(-0.07, 0.07))
+		column(parent, "Needles", width * 0.9 * scale, 0.7 * scale, spot * CFrame.new(0, -0.4 * scale, 0), PINE[1], M.LeafyGrass)
+		column(parent, "Needles", width * scale, 0.9 * scale, spot * CFrame.new(0, 0.2 * scale, 0), PINE[2], M.LeafyGrass).CastShadow = pad[5] == 4
+		for k = 1, 5 do -- a bumpy, rounded top
+			local a = k / 5 * math.pi * 2
+			ball(parent, "LeafTuft", width * random:NextNumber(0.34, 0.46) * scale, spot * (Vector3.new(math.cos(a) * width * 0.27, 1, math.sin(a) * width * 0.27) * scale), PINE[if k % 2 == 0 then 3 else 2], M.LeafyGrass)
+		end
+		column(parent, "NeedleTop", width * 0.55 * scale, 0.9 * scale, spot * CFrame.new(0, 1 * scale, 0), PINE[3], M.LeafyGrass)
 	end
 end
 
@@ -3701,8 +3771,12 @@ local function bamboo(parent: Instance, x: number, z: number)
 		local h = random:NextNumber(11, 20)
 		local at = CFrame.new(x + random:NextNumber(-3.5, 3.5), 0, z + random:NextNumber(-3.5, 3.5)) * CFrame.Angles(random:NextNumber(-0.08, 0.08), 0, random:NextNumber(-0.08, 0.08))
 		column(parent, "Bamboo", 0.7, h, at, Color3.fromRGB(126, 168, 78))
-		for i = 1, 2 do
-			column(parent, "BambooJoint", 0.9, 0.2, at * CFrame.new(0, h * i / 3, 0), Color3.fromRGB(86, 124, 56))
+		for i = 1, 4 do
+			column(parent, "BambooJoint", 0.9, 0.2, at * CFrame.new(0, h * i / 5, 0), Color3.fromRGB(86, 124, 56))
+		end
+		for i = 1, 3 do -- sprays of narrow leaves that droop from the top
+			local spray = at * CFrame.new(0, h * (0.6 + i * 0.11), 0) * CFrame.Angles(0, i * 1.7 + h, 0) * CFrame.Angles(-0.5, 0, 0)
+			deco(parent, "LeafTuft", Vector3.new(0.5, 0.12, 2.6), spray * CFrame.new(0.3, 0, -1.3) * CFrame.Angles(0, -0.35, 0), GREENS[i % 2 + 1])
 		end
 		deco(parent, "BambooLeaves", Vector3.new(3.4, 0.2, 0.9), at * CFrame.new(0, h * 0.95, 0) * CFrame.Angles(0.4, random:NextNumber(0, 3), 0.3), GREENS[2])
 		deco(parent, "BambooLeaves", Vector3.new(3, 0.2, 0.8), at * CFrame.new(0, h * 0.8, 0) * CFrame.Angles(-0.3, random:NextNumber(0, 3), -0.3), GREENS[1])
@@ -5606,7 +5680,7 @@ for _, name in {
 	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
 	"Crenel", "RampartBand", "SpikeTip", "CannonHub", "CannonBall", "Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
-	"Reed", "BridgeKnob", "BridgePost", "CliffBand", "FallFoam", "FallMist", "FallMoss", "StreamBand", "PoolRing",
+	"Reed", "BridgeKnob", "BridgePost", "CliffBand", "LeafTuft", "LeafShade", "NeedleTop", "Bough", "Knot", "FallFoam", "FallMist", "FallMoss", "StreamBand", "PoolRing",
 } do
 	tiny[name] = true
 end
