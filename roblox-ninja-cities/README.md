@@ -60,6 +60,36 @@ minutes, level 20 in about half an hour and level 30 in about three and a half h
 through for several kinds of player. To make the whole game faster or slower, change `growth` of Starting Level in
 `Config.Upgrades`, then run it again.
 
+## Xbox and PlayStation
+
+Everything can be done with a controller, on a console or plugged into a computer or phone. The screen shows Roblox's
+pictures of the buttons, which match the controller being used, and switches by itself when a player changes to a
+mouse or touch.
+
+| Xbox | PlayStation | While playing | In a menu |
+| --- | --- | --- | --- |
+| Left stick | Left stick | Walk | Move around |
+| A | Cross | Jump | Choose |
+| B | Circle | Let go of the ninja you picked | Back |
+| X | Square | Trade with the dealer, look at the Daily board | |
+| Y | Triangle | Merge All | |
+| RT | R2 | Pick up the nearest ninja, then merge it with the nearest match | |
+| LB | L1 | Upgrades, Base Defenses and sound switches | Previous tab, base or number of ninjas |
+| RB | R1 | War Map | Next tab, base or number of ninjas |
+| D-pad | D-pad | Up Ranks, left Daily, right Store, down Home | Move around |
+| Right stick | Right stick | Look | Scroll the ranks |
+
+On a TV everything is larger and stays clear of the edges. The chat window is hidden on consoles, as Roblox asks.
+The controls are in `src/client/Pad.luau`.
+
+Before release:
+
+1. Fill in the [content rating questionnaire](https://create.roblox.com/docs/en-us/production/promotion/content-ratings).
+   Roblox requires it for console games.
+2. Make sure Console is among the devices the game can be played on, in its settings.
+3. In Studio, play with the [Controller Emulator](https://create.roblox.com/docs/en-us/studio/controller-emulator) set to
+   Xbox and then PS5, together with the Device Simulator set to a TV. Then try it on a real console if you can.
+
 ## Robux store
 
 The **Store** button sells three passes that are kept for good (Double Gold, Swift Spawning, Auto Merge) and four

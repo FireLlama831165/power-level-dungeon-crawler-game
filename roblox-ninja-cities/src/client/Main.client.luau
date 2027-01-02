@@ -4,6 +4,7 @@ local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -13,6 +14,7 @@ local Audio = require(script.Parent.Audio) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
+local Pad = require(script.Parent.Pad) :: any
 local Pictures = require(script.Parent.Pictures) :: any
 local Strikes = require(script.Parent.Strikes) :: any
 
@@ -89,6 +91,10 @@ shot.OnClientEvent:Connect(function(from: Vector3, to: Vector3, cannon: boolean?
 				burst(to, FIRE, Config.CANNON_BLAST * 2)
 				burst(to, Color3.fromRGB(255, 225, 130), Config.CANNON_BLAST)
 				Audio.at("boom", to, 1.2)
+				local camera = workspace.CurrentCamera
+				if camera and (camera.CFrame.Position - to).Magnitude < 60 then
+					Pad.buzz("GameplayExplosion")
+				end
 			end)
 			fall:Play()
 		end)
@@ -266,12 +272,20 @@ for i = 1, 8 do
 	highlights[i] = h
 end
 
+local pointed: BasePart? = nil -- the ninja a controller would pick or merge with
+local pointer = Instance.new("Highlight")
+pointer.FillTransparency = 0.45
+pointer.FillColor = Color3.fromRGB(120, 210, 255)
+pointer.OutlineColor = Color3.fromRGB(255, 220, 90)
+pointer.Enabled = false
+pointer.Parent = effects
+
 -- Lights up the chosen ninja in gold and the ones it can merge with in green.
 local function showSelection()
 	local used = 0
 	local function light(root: BasePart)
 		local view = views[root]
-		if view and used < #highlights then
+		if view and root ~= pointed and used < #highlights then
 			used += 1
 			highlights[used].Adornee = view.drawn.model
 			highlights[used].Enabled = true
@@ -285,6 +299,11 @@ local function showSelection()
 				light(root)
 			end
 		end
+	end
+	local aimed = pointed and views[pointed]
+	pointer.Enabled = aimed ~= nil
+	if aimed then
+		pointer.Adornee = aimed.drawn.model
 	end
 	for i = used + 1, #highlights do
 		highlights[i].Enabled = false
@@ -347,6 +366,62 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 
+-- With a controller, the ninja nearest to you is the one you pick; after that, the nearest one that matches it.
+local PICK_RANGE = 22
+local function findPointed(): BasePart?
+	local body = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not body then
+		return nil
+	end
+	local here = (body.CFrame * CFrame.new(0, 0, -2)).Position -- a step ahead, so turning to one chooses it
+	local level = if selected then selected:GetAttribute("Level") else nil
+	local best: BasePart? = nil
+	local nearest = if selected then math.huge else PICK_RANGE
+	for root, view in views do
+		if root ~= selected and root:GetAttribute("Owner") == lane and root:GetAttribute("InCity") and (not level or root:GetAttribute("Level") == level) then
+			local away = view.position - here
+			local d = Vector2.new(away.X, away.Z).Magnitude - (if root == pointed then 1.5 else 0) -- so it doesn't flicker between two
+			if d < nearest then
+				nearest, best = d, root
+			end
+		end
+	end
+	return best
+end
+
+local function point(root: BasePart?)
+	if root ~= pointed then
+		pointed = root
+		showSelection()
+	end
+end
+
+local function grab()
+	local chosen, target = selected, pointed
+	if chosen and chosen.Parent and target then
+		pointed = nil
+		tryMerge(chosen, target)
+		Pad.buzz("GameplayCollision")
+	elseif target then
+		selected = target
+		pointed = nil
+		showSelection()
+		Pad.buzz("UIClick")
+	elseif chosen then -- nothing to merge it with
+		selected = nil
+		showSelection()
+	end
+end
+
+local function drop(): boolean
+	if not selected then
+		return false
+	end
+	selected = nil
+	showSelection()
+	return true
+end
+
 ninjas.ChildRemoved:Connect(function(child)
 	local root = child :: BasePart
 	local view = views[root]
@@ -360,6 +435,9 @@ ninjas.ChildRemoved:Connect(function(child)
 	views[root] = nil
 	if selected == root then
 		selected = nil
+	end
+	if pointed == root then
+		pointed = nil
 	end
 	showSelection()
 end)
@@ -472,6 +550,29 @@ end, Audio.setMusic, Audio.setEffects, function(low: boolean)
 	showSelection()
 end)
 hud.gui.Parent = player:WaitForChild("PlayerGui")
+
+---------------------------------------------------------------- controllers
+
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+playerGui.SelectionImageObject = hud.marker
+Pad.start(hud, {
+	grab = grab,
+	drop = drop,
+	moved = function()
+		Audio.play("arrow", 1.6, 0.25)
+	end,
+})
+RunService.RenderStepped:Connect(function(dt)
+	Pad.update(dt)
+	local busy = not Pad.on or hud.menu() ~= nil
+	point(if busy then nil else findPointed())
+	local picked = selected ~= nil
+	hud.setHints(
+		if picked then (if pointed then "Merge" else "No match, let go") elseif pointed then "Pick up ninja" else nil,
+		if picked and pointed then "Let go" else nil
+	)
+end)
+
 ---------------------------------------------------------------- the Black Market dealer
 
 local myCity = map:WaitForChild("City" .. lane)
@@ -527,6 +628,7 @@ notice.OnClientEvent:Connect(function(message: string, color: Color3, sound: str
 	hud.notice(message, color)
 	if sound == "denied" then
 		Audio.play("lost", 1.8, 0.35)
+		Pad.buzz("UINotification")
 	elseif sound then
 		Audio.play(sound)
 	end
@@ -599,7 +701,7 @@ while true do
 	})
 	local camera = workspace.CurrentCamera
 	if camera then
-		hud.resize(camera.ViewportSize)
+		hud.resize(camera.ViewportSize, GuiService.ViewportDisplaySize == Enum.DisplaySize.Large, GuiService:GetGuiInset().Y)
 	end
 	hud.setMoney({
 		coins = player:GetAttribute("Coins") or 0,

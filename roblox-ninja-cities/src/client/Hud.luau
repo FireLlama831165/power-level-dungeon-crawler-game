@@ -59,6 +59,7 @@ local function text(parent: Instance, name: string, position: UDim2, size: UDim2
 	})
 end
 
+local buttons: { GuiButton } = {}
 local function button(parent: Instance, name: string, position: UDim2, size: UDim2, color: Color3, label: string, fontSize: number): TextButton
 	local b = make("TextButton", parent, {
 		Name = name,
@@ -72,6 +73,7 @@ local function button(parent: Instance, name: string, position: UDim2, size: UDi
 		Text = label,
 	})
 	round(b, 10)
+	table.insert(buttons, b)
 	return b
 end
 
@@ -223,6 +225,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- so what is inside a raised panel stays on top of it
 	})
 	local scales: { UIScale } = {}
+	local panels: { Frame } = {}
 	local function panel(name: string, anchor: Vector2, position: UDim2, width: number, height: number): Frame
 		local frame = make("Frame", gui, {
 			Name = name,
@@ -236,8 +239,26 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		round(frame, 14)
 		make("UIStroke", frame, { Color = INK, Thickness = 3 })
 		table.insert(scales, make("UIScale", frame, {}))
+		table.insert(panels, frame)
 		return frame
 	end
+
+	-- Controller button pictures, shown only while a controller is in use.
+	local padOn = false
+	local glyphs: { { picture: ImageLabel, key: string } } = {}
+	local function glyph(parent: Instance, key: string, position: UDim2, size: number): ImageLabel
+		local picture = make("ImageLabel", parent, {
+			Name = "Glyph" .. key,
+			Position = position,
+			Size = UDim2.fromOffset(size, size),
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = 4,
+		})
+		table.insert(glyphs, { picture = picture, key = key })
+		return picture
+	end
+	local CORNER = UDim2.fromOffset(-10, -10)
 
 	-- Money and the current goal
 	local top = panel("Money", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 8), 400, 118)
@@ -250,6 +271,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	-- Back to your own city from anywhere. Sits just left of the money; hud.resize places it.
 	local homeHolder = panel("Home", Vector2.new(1, 0), UDim2.new(0.5, -208, 0, 8), 116, 62)
 	local home = button(homeHolder, "GoHome", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(64, 132, 220), "HOME", 21)
+	glyph(homeHolder, "DPadDown", CORNER, 32)
 	home.Activated:Connect(function()
 		onAction("home")
 	end)
@@ -265,6 +287,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	-- The leaderboards, opened from a button just right of the money
 	local ranksHolder = panel("Ranks", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 8), 116, 62)
 	local openRanks = button(ranksHolder, "OpenRanks", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(214, 150, 40), "RANKS", 21)
+	glyph(ranksHolder, "DPadUp", CORNER, 32)
 	local board = panel("Leaderboard", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 476)
 	table.insert(windows, board)
 	board.Visible = false
@@ -389,6 +412,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	-- Upgrades
 	local shop = panel("Upgrades", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), 236, 252)
 	text(shop, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 24), 19, WHITE, true).Text = "Upgrades"
+	glyph(shop, "ButtonL1", UDim2.fromOffset(8, 4), 30)
 	local buys: { [string]: TextButton } = {}
 	local costs: { [string]: Amount } = {}
 	local details: { [string]: TextLabel } = {}
@@ -446,6 +470,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local dailyHolder = panel("DailyButton", Vector2.new(1, 0), UDim2.new(0.5, -208, 0, 76), 116, 62)
 	local openDaily = button(dailyHolder, "OpenDaily", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(214, 92, 52), "", 20)
 	text(openDaily, "Title", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 24), 20, WHITE, true).Text = "DAILY"
+	glyph(dailyHolder, "DPadLeft", CORNER, 32)
 	local dailyNext = text(openDaily, "Next", UDim2.fromOffset(0, 28), UDim2.new(1, 0, 0, 16), 13, WHITE)
 	local daily = panel("Daily", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 26), 500, 532)
 	table.insert(windows, daily)
@@ -637,13 +662,15 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			drawDaily()
 		end
 	end
-	openDaily.Activated:Connect(function()
+	local function toggleDaily()
 		showDaily(not daily.Visible)
-	end)
+	end
+	openDaily.Activated:Connect(toggleDaily)
 
 	-- The Robux store, opened from a button under Ranks. It stays hidden while nothing is on sale.
 	local storeHolder = panel("StoreButton", Vector2.new(0, 0), UDim2.new(0.5, 208, 0, 76), 116, 50)
 	local openStore = button(storeHolder, "OpenStore", UDim2.fromOffset(6, 6), UDim2.new(1, -12, 1, -12), Color3.fromRGB(40, 170, 110), "STORE", 20)
+	glyph(storeHolder, "DPadRight", CORNER, 32)
 	storeHolder.Visible = false
 	local store = panel("Store", Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 20), 500, 504)
 	table.insert(windows, store)
@@ -678,13 +705,14 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 		wares[key] = b
 	end
-	openStore.Activated:Connect(function()
+	local function toggleStore()
 		openOnly(store, not store.Visible)
 		for key, card in wareCards do
 			Pictures.draw(card.picture, 1, lane)
 		end
 		Pictures.watch(store)
-	end)
+	end
+	openStore.Activated:Connect(toggleStore)
 	-- state: testing, prices (from Roblox, by item), owned (by item), best (their level), mergerOff
 	local setStore = function(state: any)
 		local anything = false
@@ -707,7 +735,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 				detail.Text = "Shards for the Black Market"
 			end
 			if owned then
-				cost.Text = if key ~= "merger" then "Owned" elseif state.mergerOff then "Off. Tap: on" else "On. Tap: off"
+				cost.Text = if key ~= "merger" then "Owned" elseif state.mergerOff then "Off. Press: on" else "On. Press: off"
 			elseif item.storeId <= 0 then
 				cost.Text = item.price .. " Robux" -- only seen in Studio
 			else
@@ -845,14 +873,16 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end
 	end
 
-	openRanks.Activated:Connect(function()
+	local function toggleRanks()
 		openOnly(board, not board.Visible)
 		drawBoard()
-	end)
+	end
+	openRanks.Activated:Connect(toggleRanks)
 
 	-- Merge
 	local mergeHolder = panel("Merge", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -12), 250, 64)
 	local merge = button(mergeHolder, "MergeAll", UDim2.fromOffset(7, 7), UDim2.new(1, -14, 1, -14), Color3.fromRGB(150, 84, 220), "MERGE ALL", 24)
+	glyph(mergeHolder, "ButtonY", CORNER, 34)
 	merge.Activated:Connect(function()
 		onAction("mergeAll")
 	end)
@@ -878,7 +908,8 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	-- War map, turned so your own city is always at the bottom
 	local war = panel("WarMap", Vector2.new(1, 1), UDim2.new(1, -10, 1, -12), 312, 436)
 	text(war, "Title", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 22), 19, WHITE, true).Text = "War Map"
-	text(war, "Hint", UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 18), 13, SOFT).Text = "Tap a base to send ninjas there"
+	glyph(war, "ButtonR1", UDim2.fromOffset(8, 4), 30)
+	text(war, "Hint", UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 18), 13, SOFT).Text = "Pick a base to send ninjas there"
 	local map = make("Frame", war, {
 		Name = "Map",
 		Position = UDim2.fromOffset(16, 52),
@@ -932,6 +963,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			city.Size = UDim2.fromOffset(34, 26)
 		end
 		city.Active = false
+		city.Selectable = false
 		city.AutoButtonColor = false
 	end
 	dot("main", 140, 140, 46, 18)
@@ -980,13 +1012,15 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		war.Visible = false
 		war.AnchorPoint = Vector2.new(1, 0.5)
 		war.Position = UDim2.new(1, -10, 0.5, 0)
-		shop.Position = UDim2.new(0, 150, 0.5, 0)
+		shop.Position = UDim2.new(0, 172, 0.5, 0)
 		local menu = panel("Menu", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.62, 0), 124, 120)
 		local openShop = button(menu, "OpenUpgrades", UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 48), GREEN, "Upgrades", 18)
+		glyph(menu, "ButtonL1", UDim2.fromOffset(104, 0), 30)
 		openShop.Activated:Connect(function()
 			shop.Visible = not shop.Visible
 		end)
 		local openMap = button(menu, "OpenMap", UDim2.fromOffset(8, 64), UDim2.new(1, -16, 0, 48), RED, "War Map", 18)
+		glyph(menu, "ButtonR1", UDim2.fromOffset(104, 56), 30)
 		openMap.Activated:Connect(function()
 			war.Visible = not war.Visible
 		end)
@@ -1011,18 +1045,214 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	round(toast, 10)
 	table.insert(scales, make("UIScale", toast, {}))
 
-	local hud = { gui = gui, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily }
+	-- Hints along the bottom for what the controller's buttons do right now
+	local hints = panel("PadHints", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -96), 420, 42)
+	hints.ZIndex = 9
+	hints.Visible = false
+	make("UIListLayout", hints, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 7),
+	})
+	local hintLabels: { [string]: TextLabel } = {}
+	for i, key in { "ButtonR2", "ButtonA", "ButtonB", "ButtonL1", "ButtonR1", "Thumbstick2" } do
+		glyph(hints, key, UDim2.new(), 30).LayoutOrder = i * 2
+		local label = text(hints, "Hint" .. key, UDim2.new(), UDim2.fromScale(0, 1), 17, WHITE)
+		label.TextWrapped = false
+		label.AutomaticSize = Enum.AutomaticSize.X
+		label.LayoutOrder = i * 2 + 1
+		hintLabels[key] = label
+	end
+	local hintGlyphs: { [string]: ImageLabel } = {}
+	for _, g in glyphs do
+		if g.picture.Parent == hints then
+			hintGlyphs[g.key] = g.picture
+		end
+	end
 
-	function hud.resize(viewport: Vector2)
-		local scale = math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
+	---------------------------------------------------------------- what a controller can reach
+
+	-- roots: where its buttons are. first: the button to start on. turn: what L1 and R1 do. scroller: moved by the right stick.
+	type Menu = { name: string, roots: { Instance }, first: () -> GuiObject, turn: ((number) -> ())?, turnText: string?, scroller: ScrollingFrame? }
+	local function firstOf(items: { [string]: GuiObject }, order: { [string]: any }, otherwise: GuiObject): GuiObject
+		local best: string? = nil
+		for key, b in items do
+			if b.Visible and (not best or order[key].order < order[best].order) then
+				best = key
+			end
+		end
+		return if best then items[best] else otherwise
+	end
+	local function turnDaily()
+		dailyTab = if dailyTab == "play" then "streak" else "play"
+		drawDaily()
+	end
+	local function turnBoard()
+		boardTab = if boardTab == "server" then "global" else "server"
+		boardRows.CanvasPosition = Vector2.zero
+		drawBoard()
+	end
+	local menus: { [Frame]: Menu } = {
+		[board] = { name = "ranks", roots = { board }, first = function() return boardTabs[boardTab] end, turn = turnBoard, turnText = "Switch", scroller = boardRows },
+		[market] = { name = "market", roots = { market }, first = function() return firstOf(goods :: any, Config.Market, close) end },
+		[daily] = { name = "daily", roots = { daily }, first = function() return dailyTabs[dailyTab] end, turn = turnDaily, turnText = "Switch" },
+		[store] = { name = "store", roots = { store }, first = function() return firstOf(wares :: any, Config.Store, closeStore) end },
+		[forts] = {
+			name = "forts",
+			roots = { forts },
+			first = function() return if fortEmpty.Visible then closeForts else fortRows.strength.buy end,
+			turn = turnFort,
+			turnText = "Other base",
+		},
+	}
+	local panes: { [string]: Menu } = {}
+	local pane: string? = nil
+	panes.shop = { name = "shop", roots = { shop, sound }, first = function() return buys.speed end }
+	panes.war = {
+		name = "war",
+		roots = { war },
+		first = function() return dots["outer" .. lane] end,
+		turn = function(by: number)
+			for i, option in ipairs(AMOUNTS) do
+				if option[1] == amount then
+					pick(AMOUNTS[(i - 1 + by) % #AMOUNTS + 1][1])
+					return
+				end
+			end
+		end,
+		turnText = "How many",
+	}
+	local function openPane(name: string?)
+		pane = name
+		openOnly(board, false)
+		if touch then
+			shop.Visible = name == "shop"
+			war.Visible = name == "war"
+		end
+		for key, frame in { shop = shop, war = war } :: { [string]: Frame } do
+			local stroke = frame:FindFirstChildOfClass("UIStroke") :: UIStroke
+			stroke.Color = if key == name then GOLD else INK
+		end
+	end
+	panes.shop.turn = function(by: number) -- R1 goes on to the War Map, L1 closes
+		openPane(if by > 0 then "war" else nil)
+	end
+
+	-- A gold frame around whatever a controller has highlighted
+	local marker = make("Frame", nil, { Name = "Marker", Size = UDim2.new(1, 10, 1, 10), Position = UDim2.fromOffset(-5, -5), BackgroundTransparency = 1 })
+	round(marker, 12)
+	make("UIStroke", marker, { Color = GOLD, Thickness = 5 })
+
+	local hud = { gui = gui, marker = marker, buttons = buttons, openPane = openPane, toggleRanks = toggleRanks, toggleDaily = toggleDaily, setRanks = setRanks, setDefenses = setDefenses, setStore = setStore, setDaily = setDaily }
+
+	local function windowOpen(): Frame?
+		for _, window in windows do
+			if window.Visible then
+				return window
+			end
+		end
+		return nil
+	end
+
+	local homes: { [Frame]: UDim2 } = {}
+	for _, frame in panels do
+		homes[frame] = frame.Position
+	end
+	-- tv: seen from across the room, so everything is larger and stays clear of the edges, which some TVs cut off.
+	-- inset: the height of Roblox's own bar at the top, which is above our screen.
+	function hud.resize(viewport: Vector2, tv: boolean, inset: number)
+		local margin = if tv then viewport.Y * 0.035 else 0
+		local height = viewport.Y - inset
+		local scale = if tv
+			then math.max(math.min((viewport.X - margin * 2) / 1180, (height - margin * 2) / 700), 0.5)
+			else math.clamp(math.min(viewport.X / 1180, viewport.Y / 760), 0.5, 1.25)
 		for _, item in scales do
 			item.Scale = scale
 		end
-		toast.Position = UDim2.new(0.5, 0, 0, 16 + 118 * scale)
-		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8)
-		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8)
-		storeHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, 8 + 68 * scale)
-		dailyHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, 8 + 68 * scale)
+		for frame, home in homes do
+			local x = if home.X.Scale == 0 then margin elseif home.X.Scale == 1 then -margin else 0
+			local y = if home.Y.Scale == 0 then margin elseif home.Y.Scale == 1 then -margin else 0
+			frame.Position = home + UDim2.fromOffset(x, y)
+		end
+		if tv then -- windows fill the space above the button hints
+			local room = height - margin * 2 - 42 * scale - 24
+			for _, window in windows do
+				local size = window:FindFirstChildOfClass("UIScale") :: UIScale
+				size.Scale = room / 540
+				window.Position = UDim2.new(0.5, 0, 0, margin + room / 2)
+			end
+		end
+		toast.Position = UDim2.new(0.5, 0, 0, margin + 16 + 118 * scale)
+		homeHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, margin + 8)
+		ranksHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, margin + 8)
+		storeHolder.Position = UDim2.new(0.5, 200 * scale + 8, 0, margin + 8 + 68 * scale)
+		dailyHolder.Position = UDim2.new(0.5, -200 * scale - 8, 0, margin + 8 + 68 * scale)
+		hints.Position = UDim2.new(0.5, 0, 1, -margin - 12 - (if windowOpen() then 0 else 64 * scale + 16))
+	end
+
+	---------------------------------------------------------------- controllers (see Pad)
+
+	function hud.menu(): Menu?
+		local window = windowOpen()
+		return if window then menus[window] elseif pane then panes[pane] else nil
+	end
+
+	function hud.closeMenu()
+		if windowOpen() then
+			openOnly(board, false)
+		else
+			openPane(nil)
+		end
+	end
+
+	function hud.toggleStore()
+		if storeHolder.Visible then
+			toggleStore()
+		end
+	end
+	function hud.mergeAll()
+		onAction("mergeAll")
+	end
+	function hud.goHome()
+		onAction("home")
+	end
+
+	-- picture: gives the image of a controller button
+	function hud.setPad(on: boolean, picture: (string) -> string)
+		padOn = on
+		for _, g in glyphs do
+			g.picture.Image = if on then picture(g.key) else ""
+			g.picture.Visible = on
+		end
+		if not on then
+			openPane(nil)
+		end
+	end
+
+	-- grab and drop: what R2 and B would do to the ninjas right now, if anything
+	function hud.setHints(grab: string?, drop: string?)
+		local menu = if padOn then hud.menu() else nil
+		local say: { [string]: string? } = {}
+		if menu then
+			say = {
+				ButtonA = "Choose",
+				ButtonB = "Back",
+				ButtonL1 = if menu.turn and menu.name ~= "shop" then "" else nil,
+				ButtonR1 = if menu.name == "shop" then "War Map" else menu.turnText,
+				Thumbstick2 = if menu.scroller then "Scroll" else nil,
+			}
+		elseif padOn then
+			say = { ButtonR2 = grab, ButtonB = drop }
+		end
+		for key, label in hintLabels do
+			label.Text = say[key] or ""
+			label.Visible = say[key] ~= nil and say[key] ~= ""
+			hintGlyphs[key].Visible = say[key] ~= nil
+		end
+		hints.Visible = next(say) ~= nil
+		mergeHolder.Visible = not (padOn and windowOpen() ~= nil) -- the hints take its place
 	end
 
 	function hud.setHome(wait: number)
@@ -1139,7 +1369,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		elseif winning > 0 then
 			event.Text = "Bonus Cities: " .. clock .. " left. You lead " .. winning .. "!"
 		else
-			event.Text = "Bonus Cities: " .. clock .. " left. Tap a gold dot!"
+			event.Text = "Bonus Cities: " .. clock .. " left. Pick a gold dot!"
 		end
 	end
 
