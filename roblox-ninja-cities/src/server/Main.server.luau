@@ -68,10 +68,14 @@ local function ownerName(lane: number): string
 	return if player then player.DisplayName else "Unclaimed"
 end
 
+-- The ten players in the world with the most rebirths: their places, by user ID
+local worldPlaces: { [number]: number } = {}
+
 -- The same with their rebirths, for signs.
 local function ownerTitle(lane: number): string
 	local city = sim.cities[lane]
-	return ownerName(lane) .. Config.rebornTag(if city then city.rebirths else 0)
+	local player = seats[lane]
+	return ownerName(lane) .. Config.rebornTag(if city then city.rebirths else 0, if player then worldPlaces[player.UserId] else nil)
 end
 
 ---------------------------------------------------------------- things the simulation tells us about
@@ -343,14 +347,11 @@ local function showPlayers()
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Rebirths", city.rebirths)
-			local sign = Config.CityNames[lane] .. " City\n" .. ownerTitle(lane)
+			local sign = Config.CityNames[lane] .. " City\n" .. ownerName(lane) -- players' own screens add the badge, see Badge.luau
 			if views.cities[lane].label.Text ~= sign then
 				views.cities[lane].label.Text = sign
 			end
-			local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-			if humanoid and humanoid.DisplayName ~= ownerTitle(lane) then
-				humanoid.DisplayName = ownerTitle(lane) -- the name over their head
-			end
+			player:SetAttribute("WorldPlace", worldPlaces[player.UserId])
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("Streak", if city.streakDay == sim.today() then city.streak else nil)
@@ -436,6 +437,7 @@ local function onJoin(player: Player)
 	player.CharacterAdded:Connect(function(character)
 		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 		if humanoid then
+			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- Badge.luau shows a richer name
 			humanoid.Died:Once(function()
 				task.wait(Players.RespawnTime)
 				if player.Parent then
@@ -467,6 +469,7 @@ local function onLeave(player: Player)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
 			task.spawn(Ranks.submit, player.UserId, data.record)
+			task.spawn(Ranks.submitRebirths, player.UserId, data.rebirths, data.rebornAt)
 			Saves.save(player.UserId, claims[player], function()
 				return data
 			end, true)
@@ -562,11 +565,17 @@ task.spawn(function()
 			local player = seats[lane]
 			if player and canSave[player] and sim.cities[lane] then
 				here[player.UserId] = sim.cities[lane].rebirths
-				Ranks.submit(player.UserId, sim.cities[lane].record)
+				local city = sim.cities[lane]
+				Ranks.submit(player.UserId, city.record)
+				Ranks.submitRebirths(player.UserId, city.rebirths, city.rebornAt)
 			end
 		end
+		worldPlaces = Ranks.topRebirths() or worldPlaces
 		local top = Ranks.top(here)
 		if top then
+			for _, entry in top do
+				entry.worldPlace = worldPlaces[entry.id]
+			end
 			ranking.Value = HttpService:JSONEncode(top)
 		elseif ranking.Value == "" then -- otherwise keep showing the last one that worked
 			ranking.Value = "off"

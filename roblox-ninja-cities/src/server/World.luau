@@ -459,7 +459,167 @@ local function bamboo(parent: Instance, x: number, z: number)
 	end
 end
 
+local KOI = {
+	{ Color3.fromRGB(250, 246, 238), Color3.fromRGB(236, 74, 40) }, -- white with red patches
+	{ Color3.fromRGB(255, 128, 40), Color3.fromRGB(255, 236, 214) },
+	{ Color3.fromRGB(255, 190, 60), Color3.fromRGB(255, 226, 150) }, -- gold
+	{ Color3.fromRGB(46, 46, 56), Color3.fromRGB(240, 110, 40) },
+	{ Color3.fromRGB(250, 246, 238), Color3.fromRGB(44, 44, 54) },
+}
+-- One koi, circling `middle`. It swims on players' own screens, see Koi.luau.
+local function koi(parent: Instance, middle: Vector3, reach: number, kind: number)
+	local phase = random:NextNumber(0, math.pi * 2)
+	local colors = KOI[(kind - 1) % #KOI + 1]
+	local model = Instance.new("Model")
+	model.Name = "KoiFish"
+	model:SetAttribute("Middle", middle)
+	model:SetAttribute("Reach", reach)
+	model:SetAttribute("Speed", random:NextNumber(0.22, 0.42) * (if kind % 2 == 0 then 1 else -1))
+	model:SetAttribute("Phase", phase)
+	local at = CFrame.new(middle + Vector3.new(math.cos(phase) * reach, 0, math.sin(phase) * reach * 0.85)) * CFrame.Angles(0, phase, 0) -- nose towards -Z
+	deco(model, "KoiBody", Vector3.new(0.72, 0.14, 1.5), at, colors[1])
+	column(model, "KoiBody2", 0.72, 0.14, at * CFrame.new(0, -0.07, -0.75), colors[1])
+	deco(model, "Koi", Vector3.new(0.56, 0.16, 0.5), at * CFrame.new(0.04, 0.01, -0.35), colors[2])
+	deco(model, "Koi", Vector3.new(0.44, 0.16, 0.36), at * CFrame.new(-0.08, 0.01, 0.4), colors[2])
+	for _, side in { -1, 1 } do
+		deco(model, "Koi", Vector3.new(0.5, 0.06, 0.26), at * CFrame.new(side * 0.5, 0, -0.45) * CFrame.Angles(0, side * -0.6, 0), colors[1])
+		deco(model, "KoiTail", Vector3.new(0.24, 0.1, 0.8), at * CFrame.new(side * 0.16, 0, 1.05) * CFrame.Angles(0, side * 0.35, 0), colors[if side == 1 then 2 else 1]):SetAttribute("Tail", true)
+	end
+	model.Parent = parent
+end
+
+local function lilies(parent: Instance, x: number, z: number, y: number, radius: number, count: number)
+	for i = 1, count do
+		local angle, reach = random:NextNumber(0, 6.28), random:NextNumber(radius * 0.45, radius * 0.85)
+		local at = Vector3.new(x + math.cos(angle) * reach, y, z + math.sin(angle) * reach)
+		column(parent, "LilyPad", random:NextNumber(1.4, 2.4), 0.1, CFrame.new(at), GREENS[i % 2 + 1])
+		if i % 2 == 0 then -- a lotus with open petals
+			for petal = 1, 5 do
+				deco(parent, "Lotus", Vector3.new(0.45, 0.14, 0.9), CFrame.new(at + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, petal / 5 * math.pi * 2, 0) * CFrame.Angles(0.55, 0, 0) * CFrame.new(0, 0, -0.45), if petal % 2 == 0 then PINKS[1] else PINKS[3])
+			end
+			ball(parent, "Lotus", 0.45, at + Vector3.new(0, 0.35, 0), Color3.fromRGB(255, 220, 110))
+		end
+	end
+end
+
+-- A little Japanese garden: two pools joined under a red arched bridge, with koi, lilies, a stone lantern, a bamboo
+-- spout and a tree leaning over. About 34 studs long, along X of `frame`.
+local RED = Color3.fromRGB(196, 48, 38)
+local function koiPond(parent: Instance, frame: CFrame, kind: number)
+	local garden = Instance.new("Model")
+	garden.Name = "KoiPond"
+	local pools = { { x = -5.5, z = 0.6, r = 8.5 }, { x = 7, z = -0.8, r = 6.2 } }
+	for i, pool in pools do
+		local at = frame * Vector3.new(pool.x, 0, pool.z)
+		local lift = i * 0.012 -- so the two don't flicker where they overlap
+		workspace.Terrain:FillCylinder(CFrame.new(at.X, -4, at.Z), 8, pool.r + 3, M.Ground) -- no grass through the water
+		disc(garden, "PondBank", pool.r + 2.4, 0.16 + lift, at.X, at.Z, Color3.fromRGB(196, 186, 164), M.Pebble)
+		disc(garden, "PondBed", pool.r, 0.24 + lift, at.X, at.Z, Color3.fromRGB(26, 74, 92), M.Slate)
+		local water = disc(garden, "Water", pool.r, 0.56 + lift, at.X, at.Z, Color3.fromRGB(72, 168, 186), M.Glass)
+		water.Transparency = 0.55
+		water.Reflectance = 0.12
+		water.CanCollide = false
+		water.CastShadow = false
+		for k = 1, 3 + i % 2 do
+			koi(garden, at + Vector3.new(0, 0.66 + k * 0.03, 0), pool.r * (0.3 + k * 0.13), kind + i * 2 + k)
+		end
+		lilies(garden, at.X, at.Z, 0.58, pool.r, 5 - i)
+		local stones = math.floor(pool.r * 2.4)
+		for k = 1, stones do
+			local angle = k / stones * math.pi * 2
+			local spot = Vector3.new(pool.x + math.cos(angle) * (pool.r + 0.5), 0.4, pool.z + math.sin(angle) * (pool.r + 0.5))
+			local other = pools[3 - i]
+			if (Vector3.new(spot.X - other.x, 0, spot.Z - other.z)).Magnitude > other.r + 0.3 then -- open where they join
+				local size = random:NextNumber(1.7, 2.9)
+				deco(garden, "PondStone", Vector3.new(size, size * 0.65, size * 0.85), frame * CFrame.new(spot) * CFrame.Angles(0.15, k * 1.3, 0.1), shade(STONE, random:NextNumber(0.72, 1.05)), M.Slate)
+			end
+		end
+	end
+
+	-- The bridge, over the narrows, and the stones that lead to it
+	local function arch(t: number): Vector3 -- t from -1 to 1
+		return Vector3.new(2, 0.5 + 2.7 * (1 - t * t), t * 8.4)
+	end
+	local steps = 10
+	for i = 1, steps do
+		local a, b = arch((i - 1) / steps * 2 - 1), arch(i / steps * 2 - 1)
+		beam(garden, "BridgeDeck", frame, a, b, 4.2, 0.35, if i % 2 == 0 then Color3.fromRGB(150, 62, 44) else Color3.fromRGB(168, 74, 52), M.WoodPlanks).CanCollide = true
+		for _, side in { -2.1, 2.1 } do
+			local out = Vector3.new(side, 0, 0)
+			beam(garden, "BridgeSide", frame, a + out, b + out, 0.35, 0.7, RED, M.Wood)
+			beam(garden, "BridgeRail", frame, a + out + Vector3.new(0, 2.1, 0), b + out + Vector3.new(0, 2.1, 0), 0.32, 0.32, RED, M.Wood)
+			if i % 2 == 1 then
+				deco(garden, "BridgePost", Vector3.new(0.4, 2.5, 0.4), frame * CFrame.new(a + out + Vector3.new(0, 1.1, 0)), RED, M.Wood)
+				ball(garden, "BridgeKnob", 0.6, frame * (a + out + Vector3.new(0, 2.6, 0)), GOLD, M.Metal)
+			end
+		end
+	end
+	for _, side in { -1, 1 } do
+		for _, x in { -2.1, 2.1 } do
+			local post = frame * CFrame.new(2 + x, 0, side * 8.4)
+			deco(garden, "BridgeEnd", Vector3.new(0.7, 3.4, 0.7), post * CFrame.new(0, 1.7, 0), RED, M.Wood)
+			ball(garden, "BridgeKnob", 0.9, post * Vector3.new(0, 3.7, 0), GOLD, M.Metal)
+		end
+		for i = 1, 2 do
+			column(garden, "GardenStep", 2.6 - i * 0.3, 0.3, frame * CFrame.new(2 + random:NextNumber(-0.5, 0.5), 0, side * (8.6 + i * 2.1)), shade(STONE, 1.1), M.Slate)
+		end
+	end
+
+	-- A low stone lantern with a wide cap
+	local lamp = frame * CFrame.new(-13.4, 0, 8.6)
+	column(garden, "LampFoot", 2.4, 0.6, lamp, STONE, M.Slate)
+	column(garden, "LampPost", 1, 2.2, lamp * CFrame.new(0, 0.5, 0), STONE, M.Slate)
+	column(garden, "LampShelf", 2.4, 0.4, lamp * CFrame.new(0, 2.6, 0), STONE, M.Slate)
+	column(garden, "LampLight", 1.5, 1.2, lamp * CFrame.new(0, 3, 0), LIGHT, M.Neon)
+	for i = 0, 3 do
+		deco(garden, "LanternCorner", Vector3.new(0.3, 1.2, 0.3), lamp * CFrame.Angles(0, i * math.pi / 2, 0) * CFrame.new(0.75, 3.6, 0), DARK_STONE, M.Slate)
+	end
+	column(garden, "LampCap", 4, 0.4, lamp * CFrame.new(0, 4.2, 0), DARK_STONE, M.Slate)
+	column(garden, "LampCap", 2.6, 0.4, lamp * CFrame.new(0, 4.6, 0), DARK_STONE, M.Slate)
+	ball(garden, "LampKnob", 0.8, lamp * Vector3.new(0, 5.3, 0), DARK_STONE, M.Slate)
+
+	-- A bamboo spout pouring into the smaller pool
+	local BAMBOO = Color3.fromRGB(146, 178, 88)
+	local spout = frame * CFrame.new(14.6, 0, -1)
+	for _, side in { -0.6, 0.6 } do
+		deco(garden, "SpoutPost", Vector3.new(0.35, 3.2, 0.35), spout * CFrame.new(0, 1.6, side), DARK_WOOD, M.Wood)
+	end
+	beam(garden, "SpoutBar", spout, Vector3.new(0, 2.6, -0.9), Vector3.new(0, 2.6, 0.9), 0.3, 0.3, DARK_WOOD, M.Wood)
+	beam(garden, "Spout", spout, Vector3.new(1.6, 3.4, 0), Vector3.new(-2.6, 2.3, 0), 0.6, 0.6, BAMBOO, M.Wood)
+	local fall = deco(garden, "SpoutWater", Vector3.new(0.3, 1.9, 0.3), spout * CFrame.new(-2.7, 1.4, 0), Color3.fromRGB(190, 232, 240), M.Glass)
+	fall.Transparency = 0.35
+	local ripple = column(garden, "Ripple", 2, 0.05, spout * CFrame.new(-2.7, 0.6, 0), Color3.fromRGB(220, 244, 248))
+	ripple.Transparency = 0.5
+
+	-- Planting
+	local lean = frame * Vector3.new(-13.5, 0, -6.5)
+	if kind % 3 == 0 then
+		pine(garden, lean.X, lean.Z, 1.05)
+	else
+		tree(garden, lean.X, lean.Z, 0.95, kind % 3 == 1)
+	end
+	local sticks = frame * Vector3.new(15, 0, -7)
+	if kind % 2 == 0 then
+		bamboo(garden, sticks.X, sticks.Z)
+	end
+	for _, spot in { Vector3.new(11.5, 0, 7.5), Vector3.new(-4, 0, 11.6), Vector3.new(-5, 0, -10.8) } do
+		local at = frame * spot
+		bush(garden, at.X, at.Z)
+	end
+	local bloom = frame * Vector3.new(8.5, 0, -9.5)
+	flowers(garden, bloom.X, bloom.Z)
+	for i = 1, 7 do -- reeds at the water's edge
+		local h = random:NextNumber(1.8, 3.4)
+		deco(garden, "Reed", Vector3.new(0.16, h, 0.16), frame * CFrame.new(-12.4 + i * 0.35, h / 2 + 0.3, 3.5 + i % 3 * 0.6) * CFrame.Angles(0.06 * (i % 3), 0, 0.05 * (i - 4)), GREENS[2])
+	end
+	for _ = 1, 5 do -- petals on the water
+		deco(garden, "Petals", Vector3.new(0.5, 0.05, 0.4), frame * CFrame.new(-5.5 + random:NextNumber(-5, 5), 0.62, random:NextNumber(-5, 5)) * CFrame.Angles(0, random:NextNumber(0, 3), 0), pick(PINKS))
+	end
+	garden.Parent = parent
+end
+
 local function pond(parent: Instance, x: number, z: number, radius: number)
+	workspace.Terrain:FillCylinder(CFrame.new(x, -4, z), 8, radius + 1, M.Ground) -- no grass through the water
 	disc(parent, "PondBank", radius + 2, 0.15, x, z, Color3.fromRGB(150, 130, 98), M.Ground)
 	local water = disc(parent, "Water", radius, 0.3, x, z, Color3.fromRGB(70, 150, 178), M.Glass)
 	water.Reflectance = 0.15
@@ -468,16 +628,9 @@ local function pond(parent: Instance, x: number, z: number, radius: number)
 		local size = random:NextNumber(1.8, 3.4)
 		deco(parent, "PondStone", Vector3.new(size, size * 0.7, size), CFrame.new(x + math.cos(angle) * (radius + 0.6), 0.3, z + math.sin(angle) * (radius + 0.6)) * CFrame.Angles(0.2, i, 0.1), shade(STONE, random:NextNumber(0.75, 1)), M.Slate)
 	end
-	for i = 1, 6 do
-		local angle, reach = random:NextNumber(0, 6.28), random:NextNumber(2, radius - 2.5)
-		local lx, lz = x + math.cos(angle) * reach, z + math.sin(angle) * reach
-		column(parent, "LilyPad", random:NextNumber(1.6, 2.6), 0.12, CFrame.new(lx, 0.32, lz), GREENS[2])
-		if i % 2 == 0 then
-			ball(parent, "Lotus", 0.9, Vector3.new(lx, 0.8, lz), PINKS[1])
-		end
-	end
+	lilies(parent, x, z, 0.32, radius, 6)
 	for i = 1, 3 do
-		deco(parent, "Koi", Vector3.new(0.6, 0.12, 1.7), CFrame.new(x + random:NextNumber(-4, 4), 0.34, z + random:NextNumber(-4, 4)) * CFrame.Angles(0, i * 2, 0), if i == 2 then Color3.new(1, 1, 1) else Color3.fromRGB(255, 120, 50))
+		koi(parent, Vector3.new(x, 0.4 + i * 0.03, z), radius * (0.25 + i * 0.14), i)
 	end
 end
 
@@ -1324,6 +1477,16 @@ function World.build(bases: { [string]: any }): any
 		pond(nature, x, z, 13 + lane % 3 * 2)
 		table.insert(ponds, Vector3.new(x, 0, z))
 	end
+	-- Garden ponds along the outside of the ring road, either side of every city
+	local gardens: { CFrame } = {}
+	for lane = 1, Config.MAX_PLAYERS do
+		for _, side in { -1, 1 } do
+			local out = Config.RING_DISTANCE + 31
+			local x, z = Config.place(lane + side * 89 / out / (math.pi * 2) * Config.MAX_PLAYERS, out, 0)
+			table.insert(gardens, CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero))
+			table.insert(ponds, Vector3.new(x, 0, z))
+		end
+	end
 	-- A random clear spot at least `margin` studs from any road.
 	local function spot(margin: number): (number, number)
 		while true do
@@ -1384,6 +1547,9 @@ function World.build(bases: { [string]: any }): any
 	scatter(130, 2, function(x, z)
 		flowers(nature, x, z)
 	end)
+	for i, frame in gardens do
+		koiPond(nature, frame, i)
+	end
 	for i = 1, 34 do
 		local angle = i / 34 * math.pi * 2
 		local out = random:NextNumber(760, 850)

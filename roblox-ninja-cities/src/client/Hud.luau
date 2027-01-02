@@ -2,6 +2,7 @@
 -- Everything on the screen: money, upgrades, the merge button and the war map.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
 
+local Badge = require(script.Parent.Badge) :: any
 local Pictures = require(script.Parent.Pictures) :: any
 
 local Hud = {}
@@ -326,7 +327,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
-	type Row = { frame: Frame, place: TextLabel, name: TextLabel, reborn: TextLabel, power: TextLabel, city: Frame }
+	type Row = { frame: Frame, place: TextLabel, name: TextLabel, reborn: Frame, worldPlace: Frame, power: TextLabel, city: Frame }
 	local rows: { Row } = {}
 	local function rowFor(i: number): Row
 		if not rows[i] then
@@ -342,13 +343,10 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			name.TextXAlignment = Enum.TextXAlignment.Left
 			name.TextWrapped = false
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local reborn = text(frame, "Reborn", UDim2.new(1, -194, 0.5, -11), UDim2.fromOffset(84, 22), 14, Color3.fromRGB(226, 200, 255), true)
-			reborn.BackgroundTransparency = 0
-			reborn.BackgroundColor3 = Color3.fromRGB(74, 34, 128)
-			round(reborn, 11)
 			rows[i] = {
 				frame = frame,
-				reborn = reborn,
+				reborn = Badge.holder(frame, "Reborn", UDim2.new(1, -161, 0.5, 0), UDim2.fromOffset(108, 22)),
+				worldPlace = Badge.holder(frame, "WorldPlace", UDim2.new(1, -161, 0, 9), UDim2.fromOffset(84, 15), 2),
 				city = city,
 				name = name,
 				place = text(frame, "Place", UDim2.fromOffset(4, 0), UDim2.new(0, 48, 1, 0), 19, WHITE, true),
@@ -382,9 +380,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			r.place.TextColor3 = MEDALS[i] or WHITE
 			r.name.Text = entry.name
 			local reborn = entry.rebirths or 0
-			r.reborn.Visible = reborn > 0
-			r.reborn.Text = "Reborn " .. reborn
-			r.name.Size = UDim2.new(1, if reborn > 0 then -282 else -184, 1, 0)
+			Badge.show(r.reborn, reborn)
+			Badge.showPlace(r.worldPlace, entry.worldPlace)
+			-- Both fit when the badge makes room
+			r.reborn.Position = UDim2.new(1, -161, if entry.worldPlace then 0 else 0.5, if entry.worldPlace then 25 else 0)
+			r.reborn.Size = UDim2.fromOffset(if entry.worldPlace then 88 else 108, if entry.worldPlace then 16 else 22)
+			r.name.Size = UDim2.new(1, if reborn > 0 then -298 else -184, 1, 0)
 			r.power.Text = Config.short(entry.power)
 			r.city.Visible = entry.lane ~= nil
 			r.city.BackgroundColor3 = Config.CityColors[entry.lane] or Config.NEUTRAL_COLOR
@@ -893,7 +894,9 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	closeRebirth.Activated:Connect(function()
 		rebirth.Visible = false
 	end)
-	local rebirthCount = text(rebirth, "Count", UDim2.fromOffset(10, 44), UDim2.new(1, -20, 0, 22), 15, SOFT)
+	local rebirthCount = text(rebirth, "Count", UDim2.fromOffset(10, 42), UDim2.new(1, -20, 0, 26), 15, SOFT)
+	local badgeNow = Badge.holder(rebirth, "BadgeNow", UDim2.new(0.5, -100, 0, 55), UDim2.fromOffset(130, 26))
+	local badgeNext = Badge.holder(rebirth, "BadgeNext", UDim2.new(0.5, 100, 0, 55), UDim2.fromOffset(130, 26))
 	local function rebirthRow(name: string, y: number, height: number, title: string, color: Color3): TextLabel
 		local row = make("Frame", rebirth, { Name = name, Position = UDim2.fromOffset(14, y), Size = UDim2.new(1, -28, 0, height), BackgroundColor3 = INK, BorderSizePixel = 0 })
 		round(row, 10)
@@ -905,27 +908,24 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local rebirthGain = rebirthRow("Gain", 214, 92, "You gain", Color3.fromRGB(130, 240, 150))
 	local doRebirth = button(rebirth, "DoRebirth", UDim2.fromOffset(60, 322), UDim2.new(1, -120, 0, 56), OFF, "", 22)
 	local rebirthNote = text(rebirth, "Note", UDim2.fromOffset(10, 388), UDim2.new(1, -20, 0, 32), 13, SOFT)
-	rebirthNote.Text = "Grow back faster every time. Others can't attack your two road bases for the first 3 minutes."
+	rebirthNote.Text = "No limit, and a finer badge as you go. The world's top 10 get a gold plate. Your road is shielded for 3 minutes."
 	local rebirths, bestLevel = 0, 1
 	local sure = 0 -- until when a second press counts
 	local function drawRebirth()
 		local needed = Config.rebirthLevel(rebirths)
-		local ready = needed ~= nil and bestLevel >= needed
+		local ready = bestLevel >= needed
 		openRebirth.BackgroundColor3 = if ready then STALL else OFF
-		openRebirth.Text = if ready then "Rebirth ready!" elseif needed then "Rebirth: Lv " .. needed else "Rebirth"
+		openRebirth.Text = if ready then "Rebirth ready!" else "Rebirth: Lv " .. needed
+		rebirthCount.Text = if rebirths > 0 then "next" else "" -- between the two badges
+		Badge.show(badgeNow, rebirths)
+		Badge.show(badgeNext, rebirths + 1)
+		badgeNext.Position = UDim2.new(0.5, if rebirths > 0 then 100 else 0, 0, 55)
 		local gold, faster = Config.rebirthBonus(rebirths)
-		local now = string.format("x%.1f gold, and ninjas appear x%.1f as fast", gold, faster)
-		rebirthCount.Text = "Reborn " .. rebirths .. " of " .. Config.REBIRTH_MAX .. " times"
-		if needed then
-			local nextGold, nextFaster = Config.rebirthBonus(rebirths + 1)
-			rebirthGain.Text = string.format("x%.1f gold, and ninjas appear x%.1f as fast, for good.\nNow: x%.1f gold, x%.1f as fast.", nextGold, nextFaster, gold, faster)
-		else
-			rebirthGain.Text = "You have every rebirth bonus: " .. now .. "."
-		end
+		local nextGold, nextFaster = Config.rebirthBonus(rebirths + 1)
+		rebirthGain.Text = string.format("x%.1f gold, and ninjas appear x%.1f as fast, for good.\nNow: x%.1f gold, x%.1f as fast.", nextGold, nextFaster, gold, faster)
 		doRebirth.BackgroundColor3 = if not ready then OFF elseif os.clock() < sure then RED else STALL
-		doRebirth.Text = if not needed
-			then "All rebirths done!"
-			elseif not ready then "Needs a level " .. needed .. " ninja"
+		doRebirth.Text = if not ready
+			then "Needs a level " .. needed .. " ninja"
 			elseif os.clock() < sure then "Press again to reset"
 			else "Rebirth"
 	end
@@ -936,7 +936,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end)
 	doRebirth.Activated:Connect(function()
 		local needed = Config.rebirthLevel(rebirths)
-		if needed and bestLevel >= needed and os.clock() >= sure then
+		if bestLevel >= needed and os.clock() >= sure then
 			sure = os.clock() + 4
 			drawRebirth()
 			return

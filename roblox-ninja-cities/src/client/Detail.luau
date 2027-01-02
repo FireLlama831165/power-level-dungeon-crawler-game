@@ -15,6 +15,7 @@ for _, name in {
 	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
 	"Crenel", "RampartBand", "SpikeTip", "CannonHub", "CannonBall", "Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
+	"Reed", "BridgeKnob", "BridgePost",
 } do
 	tiny[name] = true
 end

@@ -49,6 +49,7 @@ export type City = {
 	throneTime: number,
 	best: number,
 	rebirths: number,
+	rebornAt: number, -- when the last one was, in seconds since 1970. Of two players with as many, the first to get there leads
 	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
@@ -448,6 +449,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
 			rebirths = data.rebirths or 0,
+			rebornAt = data.rebornAt or os.time(),
 			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
@@ -520,6 +522,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
 			rebirths = city.rebirths,
+			rebornAt = city.rebornAt,
 			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
@@ -721,9 +724,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	function Sim.rebirth(lane: number): (boolean, string)
 		local city = Sim.cities[lane]
 		local needed = Config.rebirthLevel(city.rebirths)
-		if not needed then
-			return false, "You have had all " .. Config.REBIRTH_MAX .. " rebirths!"
-		elseif city.best < needed then
+		if city.best < needed then
 			return false, "You need a level " .. needed .. " ninja to be reborn."
 		end
 		for _, unit in Sim.units do
@@ -732,6 +733,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		city.rebirths += 1
+		city.rebornAt = os.time()
 		city.coins = Config.START_COINS
 		city.speed = 0
 		city.startLevel = 0

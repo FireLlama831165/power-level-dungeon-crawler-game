@@ -652,8 +652,12 @@ do
 	local data = sim.save(1)
 	sim.leave(1)
 	check("rebirths are saved", sim.join(1, data).rebirths == 1)
-	sim.cities[1].rebirths, sim.cities[1].best = Config.REBIRTH_MAX, 40
-	check("there is a last one, for level 40", not sim.rebirth(1) and Config.rebirthLevel(Config.REBIRTH_MAX - 1) == 40)
+	city = sim.cities[1]
+	check("so is when the last one was", math.abs(city.rebornAt - os.time()) < 60)
+	city.rebirths, city.best = 200, Config.MAX_LEVEL - 1
+	check("later ones always need the top level", not sim.rebirth(1))
+	city.best = Config.MAX_LEVEL
+	check("there is no limit", sim.rebirth(1) and city.rebirths == 201 and sim.income(1) > 100 * Config.CITY_INCOME)
 end
 
 print(passed .. " checks passed")

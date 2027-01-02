@@ -55,6 +55,7 @@ Config.CROWN_NEWS = 60 -- least seconds between announcements about it
 
 -- The leaderboards. Power is a player's strongest single ninja, the same as for the crown.
 Config.RANK_SIZE = 50 -- places on the board of all players, 100 at most
+Config.REBORN_TOP = 10 -- players in the world with the most rebirths, who get a gold plate by their name
 Config.RANK_EVERY = 60 -- seconds between updates of it
 
 -- Money
@@ -76,10 +77,9 @@ Config.Upgrades = {
 }
 
 -- Rebirth: start again from level 1, and grow back faster for good. The first needs a level REBIRTH_LEVEL ninja, and
--- each one after that REBIRTH_LEVEL_STEP levels more, so the last needs level 40. tests/pace.luau checks that it doesn't make level 40 too quick.
+-- each one after that REBIRTH_LEVEL_STEP levels more, up to level 40. There is no limit to them. tests/pace.luau checks that it doesn't make level 40 too quick.
 Config.REBIRTH_LEVEL = 22
 Config.REBIRTH_LEVEL_STEP = 2
-Config.REBIRTH_MAX = 10
 Config.REBIRTH_MONEY = 0.5 -- extra gold for each rebirth, so two of them double it
 Config.REBIRTH_SPAWN = 0.1 -- extra spawning speed for each rebirth
 
@@ -268,9 +268,9 @@ function Config.rebirthBonus(rebirths: number): (number, number)
 	return 1 + rebirths * Config.REBIRTH_MONEY, 1 + rebirths * Config.REBIRTH_SPAWN
 end
 
--- The best ninja a player needs for their next rebirth, or nil if they have had them all.
-function Config.rebirthLevel(rebirths: number): number?
-	return if rebirths < Config.REBIRTH_MAX then Config.REBIRTH_LEVEL + rebirths * Config.REBIRTH_LEVEL_STEP else nil
+-- The best ninja a player needs for their next rebirth.
+function Config.rebirthLevel(rebirths: number): number
+	return math.min(Config.REBIRTH_LEVEL + rebirths * Config.REBIRTH_LEVEL_STEP, Config.MAX_LEVEL)
 end
 
 function Config.spawnTime(upgrade: number): number
@@ -346,8 +346,9 @@ function Config.playerName(display: string, username: string): string
 end
 
 -- What goes after a player's name once they have been reborn, or nothing.
-function Config.rebornTag(rebirths: number): string
-	return if rebirths > 0 then " (Reborn " .. rebirths .. ")" else ""
+-- place: where they are in the world's top ten for rebirths, if they are.
+function Config.rebornTag(rebirths: number, place: number?): string
+	return if rebirths > 0 then " (" .. (if place then "World #" .. place .. ", " else "") .. "Reborn " .. rebirths .. ")" else ""
 end
 
 function Config.short(n: number): string
@@ -758,10 +759,14 @@ local function ownerName(lane: number): string
 	return if player then player.DisplayName else "Unclaimed"
 end
 
+-- The ten players in the world with the most rebirths: their places, by user ID
+local worldPlaces: { [number]: number } = {}
+
 -- The same with their rebirths, for signs.
 local function ownerTitle(lane: number): string
 	local city = sim.cities[lane]
-	return ownerName(lane) .. Config.rebornTag(if city then city.rebirths else 0)
+	local player = seats[lane]
+	return ownerName(lane) .. Config.rebornTag(if city then city.rebirths else 0, if player then worldPlaces[player.UserId] else nil)
 end
 
 ---------------------------------------------------------------- things the simulation tells us about
@@ -1033,14 +1038,11 @@ local function showPlayers()
 			player:SetAttribute("Record", math.floor(city.record))
 			player:SetAttribute("Best", city.best)
 			player:SetAttribute("Rebirths", city.rebirths)
-			local sign = Config.CityNames[lane] .. " City\n" .. ownerTitle(lane)
+			local sign = Config.CityNames[lane] .. " City\n" .. ownerName(lane) -- players' own screens add the badge, see Badge.luau
 			if views.cities[lane].label.Text ~= sign then
 				views.cities[lane].label.Text = sign
 			end
-			local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-			if humanoid and humanoid.DisplayName ~= ownerTitle(lane) then
-				humanoid.DisplayName = ownerTitle(lane) -- the name over their head
-			end
+			player:SetAttribute("WorldPlace", worldPlaces[player.UserId])
 			player:SetAttribute("Tokens", city.tokens)
 			player:SetAttribute("Today", math.floor(city.today))
 			player:SetAttribute("Streak", if city.streakDay == sim.today() then city.streak else nil)
@@ -1126,6 +1128,7 @@ local function onJoin(player: Player)
 	player.CharacterAdded:Connect(function(character)
 		local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 		if humanoid then
+			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- Badge.luau shows a richer name
 			humanoid.Died:Once(function()
 				task.wait(Players.RespawnTime)
 				if player.Parent then
@@ -1157,6 +1160,7 @@ local function onLeave(player: Player)
 		views.cities[lane].label.Text = Config.CityNames[lane] .. " City"
 		if canSave[player] then
 			task.spawn(Ranks.submit, player.UserId, data.record)
+			task.spawn(Ranks.submitRebirths, player.UserId, data.rebirths, data.rebornAt)
 			Saves.save(player.UserId, claims[player], function()
 				return data
 			end, true)
@@ -1252,11 +1256,17 @@ task.spawn(function()
 			local player = seats[lane]
 			if player and canSave[player] and sim.cities[lane] then
 				here[player.UserId] = sim.cities[lane].rebirths
-				Ranks.submit(player.UserId, sim.cities[lane].record)
+				local city = sim.cities[lane]
+				Ranks.submit(player.UserId, city.record)
+				Ranks.submitRebirths(player.UserId, city.rebirths, city.rebornAt)
 			end
 		end
+		worldPlaces = Ranks.topRebirths() or worldPlaces
 		local top = Ranks.top(here)
 		if top then
+			for _, entry in top do
+				entry.worldPlace = worldPlaces[entry.id]
+			end
 			ranking.Value = HttpService:JSONEncode(top)
 		elseif ranking.Value == "" then -- otherwise keep showing the last one that worked
 			ranking.Value = "off"
@@ -1389,7 +1399,7 @@ end)
         <Properties>
           <string name="Name">Ranks</string>
           <string name="Source"><![CDATA[--!strict
--- The leaderboard of every player on every server: the strongest single ninja each has ever had.
+-- The leaderboards of every player on every server: the strongest single ninja each has ever had, and the most rebirths.
 local DataStoreService = game:GetService("DataStoreService")
 local UserService = game:GetService("UserService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1403,26 +1413,63 @@ local store: any = nil
 pcall(function()
 	store = DataStoreService:GetOrderedDataStore("NinjaCities_Power_v1")
 end)
+local rebornStore: any = nil
+pcall(function()
+	rebornStore = DataStoreService:GetOrderedDataStore("NinjaCities_Rebirths_v1")
+end)
 
-local sent: { [number]: number } = {} -- what this server last saved for each player
+local sent: { [any]: { [number]: number } } = {} -- what this server last saved for each player, by store
 local names: { [number]: string } = {}
 
--- Saves a player's record, if it is new. A saved record can only go up.
-function Ranks.submit(userId: number, record: number)
-	local power = math.floor(record)
-	if not store or userId <= 0 or power <= (sent[userId] or 0) then
+-- Saves a player's score, if it is new. A saved score can only go up.
+local function raise(board: any, userId: number, score: number)
+	if not board or userId <= 0 then
+		return
+	end
+	sent[board] = sent[board] or {}
+	if score <= (sent[board][userId] or 0) then
 		return
 	end
 	local ok, problem = pcall(function()
-		store:UpdateAsync("player_" .. userId, function(old: number?): number?
-			return if old and old >= power then nil else power -- nil leaves it as it is
+		board:UpdateAsync("player_" .. userId, function(old: number?): number?
+			return if old and old >= score then nil else score -- nil leaves it as it is
 		end)
 	end)
 	if ok then
-		sent[userId] = power
+		sent[board][userId] = score
 	else
 		warn("Could not save the ranking of player " .. userId .. ": " .. tostring(problem))
 	end
+end
+
+function Ranks.submit(userId: number, record: number)
+	raise(store, userId, math.floor(record))
+end
+
+-- The score is the rebirths followed by ten digits that are larger the earlier they got there, so ties go to the first.
+local TIES = 10000000000
+function Ranks.submitRebirths(userId: number, count: number, at: number)
+	if count > 0 then
+		raise(rebornStore, userId, count * TIES + TIES - 1 - math.floor(at))
+	end
+end
+
+-- The places of the ten players with the most rebirths, by user ID, or nil if Roblox could not be reached.
+function Ranks.topRebirths(): { [number]: number }?
+	local ok, page = pcall(function()
+		return rebornStore:GetSortedAsync(false, Config.REBORN_TOP):GetCurrentPage()
+	end)
+	if not ok then
+		return nil
+	end
+	local places: { [number]: number } = {}
+	for place, entry in page do
+		local id = tonumber(string.match(entry.key, "%d+"))
+		if id then
+			places[id] = place
+		end
+	end
+	return places
 end
 
 local function learnNames(ids: { number })
@@ -1677,6 +1724,7 @@ export type City = {
 	throneTime: number,
 	best: number,
 	rebirths: number,
+	rebornAt: number, -- when the last one was, in seconds since 1970. Of two players with as many, the first to get there leads
 	record: number, -- power of the strongest ninja they have ever had
 	tokens: number,
 	played: number, -- seconds towards the next token
@@ -2076,6 +2124,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			throneTime = data.throneTime or 0,
 			best = data.best or 1,
 			rebirths = data.rebirths or 0,
+			rebornAt = data.rebornAt or os.time(),
 			record = data.record or ninjaPower(data.best or 1), -- older saves only have the level
 			tokens = data.tokens or 0,
 			played = data.played or 0,
@@ -2148,6 +2197,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			throneTime = math.floor(city.throneTime),
 			best = city.best,
 			rebirths = city.rebirths,
+			rebornAt = city.rebornAt,
 			record = city.record,
 			tokens = city.tokens,
 			played = math.floor(city.played),
@@ -2349,9 +2399,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 	function Sim.rebirth(lane: number): (boolean, string)
 		local city = Sim.cities[lane]
 		local needed = Config.rebirthLevel(city.rebirths)
-		if not needed then
-			return false, "You have had all " .. Config.REBIRTH_MAX .. " rebirths!"
-		elseif city.best < needed then
+		if city.best < needed then
 			return false, "You need a level " .. needed .. " ninja to be reborn."
 		end
 		for _, unit in Sim.units do
@@ -2360,6 +2408,7 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		city.rebirths += 1
+		city.rebornAt = os.time()
 		city.coins = Config.START_COINS
 		city.speed = 0
 		city.startLevel = 0
@@ -3557,7 +3606,167 @@ local function bamboo(parent: Instance, x: number, z: number)
 	end
 end
 
+local KOI = {
+	{ Color3.fromRGB(250, 246, 238), Color3.fromRGB(236, 74, 40) }, -- white with red patches
+	{ Color3.fromRGB(255, 128, 40), Color3.fromRGB(255, 236, 214) },
+	{ Color3.fromRGB(255, 190, 60), Color3.fromRGB(255, 226, 150) }, -- gold
+	{ Color3.fromRGB(46, 46, 56), Color3.fromRGB(240, 110, 40) },
+	{ Color3.fromRGB(250, 246, 238), Color3.fromRGB(44, 44, 54) },
+}
+-- One koi, circling `middle`. It swims on players' own screens, see Koi.luau.
+local function koi(parent: Instance, middle: Vector3, reach: number, kind: number)
+	local phase = random:NextNumber(0, math.pi * 2)
+	local colors = KOI[(kind - 1) % #KOI + 1]
+	local model = Instance.new("Model")
+	model.Name = "KoiFish"
+	model:SetAttribute("Middle", middle)
+	model:SetAttribute("Reach", reach)
+	model:SetAttribute("Speed", random:NextNumber(0.22, 0.42) * (if kind % 2 == 0 then 1 else -1))
+	model:SetAttribute("Phase", phase)
+	local at = CFrame.new(middle + Vector3.new(math.cos(phase) * reach, 0, math.sin(phase) * reach * 0.85)) * CFrame.Angles(0, phase, 0) -- nose towards -Z
+	deco(model, "KoiBody", Vector3.new(0.72, 0.14, 1.5), at, colors[1])
+	column(model, "KoiBody2", 0.72, 0.14, at * CFrame.new(0, -0.07, -0.75), colors[1])
+	deco(model, "Koi", Vector3.new(0.56, 0.16, 0.5), at * CFrame.new(0.04, 0.01, -0.35), colors[2])
+	deco(model, "Koi", Vector3.new(0.44, 0.16, 0.36), at * CFrame.new(-0.08, 0.01, 0.4), colors[2])
+	for _, side in { -1, 1 } do
+		deco(model, "Koi", Vector3.new(0.5, 0.06, 0.26), at * CFrame.new(side * 0.5, 0, -0.45) * CFrame.Angles(0, side * -0.6, 0), colors[1])
+		deco(model, "KoiTail", Vector3.new(0.24, 0.1, 0.8), at * CFrame.new(side * 0.16, 0, 1.05) * CFrame.Angles(0, side * 0.35, 0), colors[if side == 1 then 2 else 1]):SetAttribute("Tail", true)
+	end
+	model.Parent = parent
+end
+
+local function lilies(parent: Instance, x: number, z: number, y: number, radius: number, count: number)
+	for i = 1, count do
+		local angle, reach = random:NextNumber(0, 6.28), random:NextNumber(radius * 0.45, radius * 0.85)
+		local at = Vector3.new(x + math.cos(angle) * reach, y, z + math.sin(angle) * reach)
+		column(parent, "LilyPad", random:NextNumber(1.4, 2.4), 0.1, CFrame.new(at), GREENS[i % 2 + 1])
+		if i % 2 == 0 then -- a lotus with open petals
+			for petal = 1, 5 do
+				deco(parent, "Lotus", Vector3.new(0.45, 0.14, 0.9), CFrame.new(at + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, petal / 5 * math.pi * 2, 0) * CFrame.Angles(0.55, 0, 0) * CFrame.new(0, 0, -0.45), if petal % 2 == 0 then PINKS[1] else PINKS[3])
+			end
+			ball(parent, "Lotus", 0.45, at + Vector3.new(0, 0.35, 0), Color3.fromRGB(255, 220, 110))
+		end
+	end
+end
+
+-- A little Japanese garden: two pools joined under a red arched bridge, with koi, lilies, a stone lantern, a bamboo
+-- spout and a tree leaning over. About 34 studs long, along X of `frame`.
+local RED = Color3.fromRGB(196, 48, 38)
+local function koiPond(parent: Instance, frame: CFrame, kind: number)
+	local garden = Instance.new("Model")
+	garden.Name = "KoiPond"
+	local pools = { { x = -5.5, z = 0.6, r = 8.5 }, { x = 7, z = -0.8, r = 6.2 } }
+	for i, pool in pools do
+		local at = frame * Vector3.new(pool.x, 0, pool.z)
+		local lift = i * 0.012 -- so the two don't flicker where they overlap
+		workspace.Terrain:FillCylinder(CFrame.new(at.X, -4, at.Z), 8, pool.r + 3, M.Ground) -- no grass through the water
+		disc(garden, "PondBank", pool.r + 2.4, 0.16 + lift, at.X, at.Z, Color3.fromRGB(196, 186, 164), M.Pebble)
+		disc(garden, "PondBed", pool.r, 0.24 + lift, at.X, at.Z, Color3.fromRGB(26, 74, 92), M.Slate)
+		local water = disc(garden, "Water", pool.r, 0.56 + lift, at.X, at.Z, Color3.fromRGB(72, 168, 186), M.Glass)
+		water.Transparency = 0.55
+		water.Reflectance = 0.12
+		water.CanCollide = false
+		water.CastShadow = false
+		for k = 1, 3 + i % 2 do
+			koi(garden, at + Vector3.new(0, 0.66 + k * 0.03, 0), pool.r * (0.3 + k * 0.13), kind + i * 2 + k)
+		end
+		lilies(garden, at.X, at.Z, 0.58, pool.r, 5 - i)
+		local stones = math.floor(pool.r * 2.4)
+		for k = 1, stones do
+			local angle = k / stones * math.pi * 2
+			local spot = Vector3.new(pool.x + math.cos(angle) * (pool.r + 0.5), 0.4, pool.z + math.sin(angle) * (pool.r + 0.5))
+			local other = pools[3 - i]
+			if (Vector3.new(spot.X - other.x, 0, spot.Z - other.z)).Magnitude > other.r + 0.3 then -- open where they join
+				local size = random:NextNumber(1.7, 2.9)
+				deco(garden, "PondStone", Vector3.new(size, size * 0.65, size * 0.85), frame * CFrame.new(spot) * CFrame.Angles(0.15, k * 1.3, 0.1), shade(STONE, random:NextNumber(0.72, 1.05)), M.Slate)
+			end
+		end
+	end
+
+	-- The bridge, over the narrows, and the stones that lead to it
+	local function arch(t: number): Vector3 -- t from -1 to 1
+		return Vector3.new(2, 0.5 + 2.7 * (1 - t * t), t * 8.4)
+	end
+	local steps = 10
+	for i = 1, steps do
+		local a, b = arch((i - 1) / steps * 2 - 1), arch(i / steps * 2 - 1)
+		beam(garden, "BridgeDeck", frame, a, b, 4.2, 0.35, if i % 2 == 0 then Color3.fromRGB(150, 62, 44) else Color3.fromRGB(168, 74, 52), M.WoodPlanks).CanCollide = true
+		for _, side in { -2.1, 2.1 } do
+			local out = Vector3.new(side, 0, 0)
+			beam(garden, "BridgeSide", frame, a + out, b + out, 0.35, 0.7, RED, M.Wood)
+			beam(garden, "BridgeRail", frame, a + out + Vector3.new(0, 2.1, 0), b + out + Vector3.new(0, 2.1, 0), 0.32, 0.32, RED, M.Wood)
+			if i % 2 == 1 then
+				deco(garden, "BridgePost", Vector3.new(0.4, 2.5, 0.4), frame * CFrame.new(a + out + Vector3.new(0, 1.1, 0)), RED, M.Wood)
+				ball(garden, "BridgeKnob", 0.6, frame * (a + out + Vector3.new(0, 2.6, 0)), GOLD, M.Metal)
+			end
+		end
+	end
+	for _, side in { -1, 1 } do
+		for _, x in { -2.1, 2.1 } do
+			local post = frame * CFrame.new(2 + x, 0, side * 8.4)
+			deco(garden, "BridgeEnd", Vector3.new(0.7, 3.4, 0.7), post * CFrame.new(0, 1.7, 0), RED, M.Wood)
+			ball(garden, "BridgeKnob", 0.9, post * Vector3.new(0, 3.7, 0), GOLD, M.Metal)
+		end
+		for i = 1, 2 do
+			column(garden, "GardenStep", 2.6 - i * 0.3, 0.3, frame * CFrame.new(2 + random:NextNumber(-0.5, 0.5), 0, side * (8.6 + i * 2.1)), shade(STONE, 1.1), M.Slate)
+		end
+	end
+
+	-- A low stone lantern with a wide cap
+	local lamp = frame * CFrame.new(-13.4, 0, 8.6)
+	column(garden, "LampFoot", 2.4, 0.6, lamp, STONE, M.Slate)
+	column(garden, "LampPost", 1, 2.2, lamp * CFrame.new(0, 0.5, 0), STONE, M.Slate)
+	column(garden, "LampShelf", 2.4, 0.4, lamp * CFrame.new(0, 2.6, 0), STONE, M.Slate)
+	column(garden, "LampLight", 1.5, 1.2, lamp * CFrame.new(0, 3, 0), LIGHT, M.Neon)
+	for i = 0, 3 do
+		deco(garden, "LanternCorner", Vector3.new(0.3, 1.2, 0.3), lamp * CFrame.Angles(0, i * math.pi / 2, 0) * CFrame.new(0.75, 3.6, 0), DARK_STONE, M.Slate)
+	end
+	column(garden, "LampCap", 4, 0.4, lamp * CFrame.new(0, 4.2, 0), DARK_STONE, M.Slate)
+	column(garden, "LampCap", 2.6, 0.4, lamp * CFrame.new(0, 4.6, 0), DARK_STONE, M.Slate)
+	ball(garden, "LampKnob", 0.8, lamp * Vector3.new(0, 5.3, 0), DARK_STONE, M.Slate)
+
+	-- A bamboo spout pouring into the smaller pool
+	local BAMBOO = Color3.fromRGB(146, 178, 88)
+	local spout = frame * CFrame.new(14.6, 0, -1)
+	for _, side in { -0.6, 0.6 } do
+		deco(garden, "SpoutPost", Vector3.new(0.35, 3.2, 0.35), spout * CFrame.new(0, 1.6, side), DARK_WOOD, M.Wood)
+	end
+	beam(garden, "SpoutBar", spout, Vector3.new(0, 2.6, -0.9), Vector3.new(0, 2.6, 0.9), 0.3, 0.3, DARK_WOOD, M.Wood)
+	beam(garden, "Spout", spout, Vector3.new(1.6, 3.4, 0), Vector3.new(-2.6, 2.3, 0), 0.6, 0.6, BAMBOO, M.Wood)
+	local fall = deco(garden, "SpoutWater", Vector3.new(0.3, 1.9, 0.3), spout * CFrame.new(-2.7, 1.4, 0), Color3.fromRGB(190, 232, 240), M.Glass)
+	fall.Transparency = 0.35
+	local ripple = column(garden, "Ripple", 2, 0.05, spout * CFrame.new(-2.7, 0.6, 0), Color3.fromRGB(220, 244, 248))
+	ripple.Transparency = 0.5
+
+	-- Planting
+	local lean = frame * Vector3.new(-13.5, 0, -6.5)
+	if kind % 3 == 0 then
+		pine(garden, lean.X, lean.Z, 1.05)
+	else
+		tree(garden, lean.X, lean.Z, 0.95, kind % 3 == 1)
+	end
+	local sticks = frame * Vector3.new(15, 0, -7)
+	if kind % 2 == 0 then
+		bamboo(garden, sticks.X, sticks.Z)
+	end
+	for _, spot in { Vector3.new(11.5, 0, 7.5), Vector3.new(-4, 0, 11.6), Vector3.new(-5, 0, -10.8) } do
+		local at = frame * spot
+		bush(garden, at.X, at.Z)
+	end
+	local bloom = frame * Vector3.new(8.5, 0, -9.5)
+	flowers(garden, bloom.X, bloom.Z)
+	for i = 1, 7 do -- reeds at the water's edge
+		local h = random:NextNumber(1.8, 3.4)
+		deco(garden, "Reed", Vector3.new(0.16, h, 0.16), frame * CFrame.new(-12.4 + i * 0.35, h / 2 + 0.3, 3.5 + i % 3 * 0.6) * CFrame.Angles(0.06 * (i % 3), 0, 0.05 * (i - 4)), GREENS[2])
+	end
+	for _ = 1, 5 do -- petals on the water
+		deco(garden, "Petals", Vector3.new(0.5, 0.05, 0.4), frame * CFrame.new(-5.5 + random:NextNumber(-5, 5), 0.62, random:NextNumber(-5, 5)) * CFrame.Angles(0, random:NextNumber(0, 3), 0), pick(PINKS))
+	end
+	garden.Parent = parent
+end
+
 local function pond(parent: Instance, x: number, z: number, radius: number)
+	workspace.Terrain:FillCylinder(CFrame.new(x, -4, z), 8, radius + 1, M.Ground) -- no grass through the water
 	disc(parent, "PondBank", radius + 2, 0.15, x, z, Color3.fromRGB(150, 130, 98), M.Ground)
 	local water = disc(parent, "Water", radius, 0.3, x, z, Color3.fromRGB(70, 150, 178), M.Glass)
 	water.Reflectance = 0.15
@@ -3566,16 +3775,9 @@ local function pond(parent: Instance, x: number, z: number, radius: number)
 		local size = random:NextNumber(1.8, 3.4)
 		deco(parent, "PondStone", Vector3.new(size, size * 0.7, size), CFrame.new(x + math.cos(angle) * (radius + 0.6), 0.3, z + math.sin(angle) * (radius + 0.6)) * CFrame.Angles(0.2, i, 0.1), shade(STONE, random:NextNumber(0.75, 1)), M.Slate)
 	end
-	for i = 1, 6 do
-		local angle, reach = random:NextNumber(0, 6.28), random:NextNumber(2, radius - 2.5)
-		local lx, lz = x + math.cos(angle) * reach, z + math.sin(angle) * reach
-		column(parent, "LilyPad", random:NextNumber(1.6, 2.6), 0.12, CFrame.new(lx, 0.32, lz), GREENS[2])
-		if i % 2 == 0 then
-			ball(parent, "Lotus", 0.9, Vector3.new(lx, 0.8, lz), PINKS[1])
-		end
-	end
+	lilies(parent, x, z, 0.32, radius, 6)
 	for i = 1, 3 do
-		deco(parent, "Koi", Vector3.new(0.6, 0.12, 1.7), CFrame.new(x + random:NextNumber(-4, 4), 0.34, z + random:NextNumber(-4, 4)) * CFrame.Angles(0, i * 2, 0), if i == 2 then Color3.new(1, 1, 1) else Color3.fromRGB(255, 120, 50))
+		koi(parent, Vector3.new(x, 0.4 + i * 0.03, z), radius * (0.25 + i * 0.14), i)
 	end
 end
 
@@ -4422,6 +4624,16 @@ function World.build(bases: { [string]: any }): any
 		pond(nature, x, z, 13 + lane % 3 * 2)
 		table.insert(ponds, Vector3.new(x, 0, z))
 	end
+	-- Garden ponds along the outside of the ring road, either side of every city
+	local gardens: { CFrame } = {}
+	for lane = 1, Config.MAX_PLAYERS do
+		for _, side in { -1, 1 } do
+			local out = Config.RING_DISTANCE + 31
+			local x, z = Config.place(lane + side * 89 / out / (math.pi * 2) * Config.MAX_PLAYERS, out, 0)
+			table.insert(gardens, CFrame.lookAt(Vector3.new(x, 0, z), Vector3.zero))
+			table.insert(ponds, Vector3.new(x, 0, z))
+		end
+	end
 	-- A random clear spot at least `margin` studs from any road.
 	local function spot(margin: number): (number, number)
 		while true do
@@ -4482,6 +4694,9 @@ function World.build(bases: { [string]: any }): any
 	scatter(130, 2, function(x, z)
 		flowers(nature, x, z)
 	end)
+	for i, frame in gardens do
+		koiPond(nature, frame, i)
+	end
 	for i = 1, 34 do
 		local angle = i / 34 * math.pi * 2
 		local out = random:NextNumber(760, 850)
@@ -4661,6 +4876,304 @@ return Audio
         </Item>
         <Item class="ModuleScript" referent="17">
           <Properties>
+            <string name="Name">Badge</string>
+            <string name="Source"><![CDATA[--!strict
+-- The badge that shows how often a player has been reborn, which grows richer with each rebirth, and the gold plate
+-- for the ten players in the world with the most. Also the name tags over players' heads.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
+
+local Badge = {}
+
+local BRUSH = (Enum.Font :: any)[Config.FONT]
+local INK = Color3.fromRGB(30, 26, 38)
+
+-- at: rebirths needed. top, bottom: the plate. edge: its rim and feathers. ink: the words. feathers: on each side.
+-- gems: at each end. shine: a light that sweeps across. glow: a halo that breathes.
+type Style = { at: number, top: Color3, bottom: Color3, edge: Color3, ink: Color3, feathers: number, gems: number, shine: boolean, glow: boolean }
+local function style(at: number, top: string, bottom: string, edge: string, ink: string, feathers: number, gems: number, shine: boolean, glow: boolean): Style
+	return { at = at, top = Color3.fromHex(top), bottom = Color3.fromHex(bottom), edge = Color3.fromHex(edge), ink = Color3.fromHex(ink), feathers = feathers, gems = gems, shine = shine, glow = glow }
+end
+local STYLES: { Style } = {
+	style(1, "6b5140", "463327", "a5805f", "ffe9d2", 0, 0, false, false), -- leather
+	style(2, "7d8798", "4b5363", "c9d3e2", "ffffff", 0, 1, false, false), -- steel
+	style(3, "2f9e63", "176040", "7df0a8", "eafff2", 0, 1, true, false), -- jade
+	style(4, "2f7fe0", "1a4596", "8cc8ff", "eef7ff", 1, 1, true, false), -- sapphire
+	style(5, "7a3ad6", "45198f", "c79bff", "f4eaff", 1, 1, true, true), -- amethyst
+	style(6, "f0672a", "a32313", "ffb45c", "fff3dc", 2, 1, true, true), -- flame
+	style(7, "3a2c20", "15100c", "ffc83d", "ffdf7a", 2, 1, true, true), -- shogun
+	style(8, "d9f6ff", "63bfe8", "ffffff", "123a5c", 3, 1, true, true), -- ice
+	style(9, "5a1fc4", "1c0b4a", "a66bff", "e9dcff", 3, 1, true, true), -- shadow
+	style(10, "7d35ff", "2a0d6e", "ffd34d", "fff0b8", 4, 1, true, true), -- legend
+	style(15, "ffe27a", "d98a14", "fff6cf", "4a2400", 4, 2, true, true), -- golden legend
+	style(25, "ff9a3c", "6a1fe0", "ffe9a8", "ffffff", 5, 2, true, true), -- eternal
+}
+
+local function styleOf(rebirths: number): Style
+	local found = STYLES[1]
+	for _, s in STYLES do
+		if rebirths >= s.at then
+			found = s
+		end
+	end
+	return found
+end
+
+-- What moves on every badge that is showing
+type Moving = { root: Frame, shine: UIGradient?, glow: Frame? }
+local moving: { Moving } = {}
+
+-- Empties a holder before it is drawn again.
+local function clear(holder: Frame)
+	for i = #moving, 1, -1 do
+		if moving[i].root == holder then
+			table.remove(moving, i)
+		end
+	end
+	holder:ClearAllChildren()
+end
+
+local function make(class: string, parent: Instance, props: { [string]: any }): any
+	local thing = Instance.new(class) :: any
+	for key, value in props do
+		thing[key] = value
+	end
+	thing.Parent = parent
+	return thing
+end
+
+-- A rounded shape, placed and sized by fractions so a badge can be any size.
+local function shape(parent: Instance, name: string, x: number, y: number, width: number, height: number, color: Color3, z: number): Frame
+	local frame = make("Frame", parent, {
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromScale(width, height),
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		ZIndex = z,
+	})
+	make("UICorner", frame, { CornerRadius = UDim.new(0.5, 0) })
+	return frame
+end
+
+local function words(parent: Instance, name: string, value: string, color: Color3, z: number): TextLabel
+	return make("TextLabel", parent, {
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.72, 0.84),
+		BackgroundTransparency = 1,
+		Font = BRUSH,
+		TextScaled = true,
+		TextColor3 = color,
+		Text = value,
+		ZIndex = z,
+	})
+end
+
+local function gem(parent: Instance, x: number, size: number, color: Color3, rim: Color3)
+	for i, each in { rim, color } do
+		make("Frame", parent, {
+			Name = "Gem",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(x, 0.5),
+			Size = UDim2.fromScale(size * (if i == 1 then 1 else 0.6), size * (if i == 1 then 1 else 0.6)),
+			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			Rotation = 45,
+			BackgroundColor3 = each,
+			BorderSizePixel = 0,
+			ZIndex = 4 + i,
+		})
+	end
+end
+
+-- Fills `holder`, an empty frame about five times as wide as it is high.
+local function build(holder: Frame, rebirths: number)
+	clear(holder)
+	if rebirths <= 0 then
+		return
+	end
+	local s = styleOf(rebirths)
+	local move: Moving = { root = holder }
+	if s.glow then
+		local glow = shape(holder, "Glow", 0.5, 0.5, 0.84, 1.16, s.edge, 1)
+		glow.BackgroundTransparency = 0.75
+		move.glow = glow
+	end
+	for i = 1, s.feathers do -- fanned out from behind each end, like a war helmet's crest
+		local lean = (i - (s.feathers + 1) / 2) * 24
+		for _, side in { -1, 1 } do
+			local feather = shape(holder, "Feather", 0.5 + side * 0.41, 0.5 + lean / 150, 0.2, 0.17, if i % 2 == 1 then s.edge else s.top, 2)
+			feather.Rotation = side * lean
+		end
+	end
+	local plate = shape(holder, "Plate", 0.5, 0.5, 0.78, 0.88, Color3.new(1, 1, 1), 3)
+	make("UIGradient", plate, { Color = ColorSequence.new(s.top, s.bottom), Rotation = 90 })
+	make("UIStroke", plate, { Color = s.edge, Thickness = if s.at >= 4 then 2 else 1 })
+	if s.shine then
+		local light = shape(holder, "Light", 0.5, 0.5, 0.78, 0.88, Color3.new(1, 1, 1), 4)
+		move.shine = make("UIGradient", light, {
+			Rotation = 20,
+			Offset = Vector2.new(-1, 0),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.4, 1),
+				NumberSequenceKeypoint.new(0.5, 0.45),
+				NumberSequenceKeypoint.new(0.6, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+	end
+	if s.gems > 0 then
+		for _, side in { -1, 1 } do
+			gem(holder, 0.5 + side * 0.39, if s.at >= 7 then 0.62 else 0.42, s.edge, INK)
+			if s.gems > 1 then
+				gem(holder, 0.5 + side * 0.46, 0.4, s.top, INK)
+			end
+		end
+	end
+	words(plate, "Words", "Reborn " .. rebirths, s.ink, 7)
+	if move.glow or move.shine then
+		table.insert(moving, move)
+	end
+end
+
+-- Shows this many rebirths in `holder`. Cheap to call again with the same number.
+function Badge.show(holder: Frame, rebirths: number)
+	holder.Visible = rebirths > 0
+	if holder:GetAttribute("Rebirths") ~= rebirths then
+		holder:SetAttribute("Rebirths", rebirths)
+		build(holder, rebirths)
+	end
+end
+
+-- The gold plate for a place in the world's top ten for rebirths, or nothing if place is nil.
+function Badge.showPlace(holder: Frame, place: number?)
+	holder.Visible = place ~= nil
+	if place and holder:GetAttribute("Place") ~= place then
+		holder:SetAttribute("Place", place)
+		clear(holder)
+		local glow = shape(holder, "Glow", 0.5, 0.5, 0.9, 1.2, Color3.fromRGB(255, 196, 60), 1)
+		glow.BackgroundTransparency = 0.7
+		local plate = shape(holder, "Plate", 0.5, 0.5, 0.84, 0.92, Color3.new(1, 1, 1), 3)
+		make("UIGradient", plate, { Color = ColorSequence.new(Color3.fromRGB(255, 240, 160), Color3.fromRGB(240, 156, 24)), Rotation = 90 })
+		make("UIStroke", plate, { Color = Color3.fromRGB(92, 48, 8), Thickness = 2 })
+		local light = shape(holder, "Light", 0.5, 0.5, 0.84, 0.92, Color3.new(1, 1, 1), 4)
+		local shine = make("UIGradient", light, {
+			Rotation = 20,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.4, 1),
+				NumberSequenceKeypoint.new(0.5, 0.2),
+				NumberSequenceKeypoint.new(0.6, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+		for _, side in { -1, 1 } do
+			gem(holder, 0.5 + side * 0.42, 0.6, Color3.fromRGB(150, 70, 255), Color3.fromRGB(92, 48, 8))
+		end
+		words(plate, "Words", "World #" .. place, Color3.fromRGB(74, 36, 0), 7)
+		local move: Moving = { root = holder, shine = shine, glow = glow }
+		table.insert(moving, move)
+	end
+end
+
+function Badge.holder(parent: Instance, name: string, position: UDim2, size: UDim2, z: number?): Frame
+	return make("Frame", parent, {
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = size,
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = z or 1,
+	})
+end
+
+-- Moves the lights and halos. Call every frame.
+function Badge.update(now: number)
+	for i = #moving, 1, -1 do
+		local m = moving[i]
+		local part: Instance? = m.glow or m.shine
+		if not part or not part:IsDescendantOf(game) then -- rebuilt, or its player has left
+			table.remove(moving, i)
+		elseif m.root.Visible then
+			if m.shine then
+				m.shine.Offset = Vector2.new(math.min(now % 2.6, 1) * 2 - 1, 0)
+			end
+			if m.glow then
+				m.glow.BackgroundTransparency = 0.72 + math.sin(now * 2.5) * 0.12
+			end
+		end
+	end
+end
+
+-- Keeps every player's name tag, and the badges on their city's sign, up to date. Call a few times a second.
+local signs: { [number]: { badge: Frame, place: Frame } } = {}
+function Badge.tag(map: Instance)
+	local seated: { [number]: Player } = {}
+	for _, player in Players:GetPlayers() do
+		local lane = player:GetAttribute("Lane") :: number?
+		local head = player.Character and player.Character:FindFirstChild("Head")
+		if lane then
+			seated[lane] = player
+		end
+		if lane and head then
+			local gui = head:FindFirstChild("NameTag") :: any
+			if not gui then
+				gui = make("BillboardGui", head, {
+					Name = "NameTag",
+					Size = UDim2.fromScale(8, 4),
+					StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0),
+					MaxDistance = 130,
+					LightInfluence = 0,
+				})
+				local name = words(gui, "PlayerName", player.DisplayName, Color3.new(1, 1, 1), 2)
+				name.Size = UDim2.fromScale(1, 0.34)
+				make("UIStroke", name, { Color = INK, Thickness = 2 })
+				Badge.holder(gui, "Place", UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.62, 0.27))
+				Badge.holder(gui, "Reborn", UDim2.fromScale(0.5, 0.83), UDim2.fromScale(0.78, 0.29))
+			end
+			local rebirths = (player:GetAttribute("Rebirths") or 0) :: number
+			local place = player:GetAttribute("WorldPlace") :: number?
+			Badge.show(gui.Reborn, rebirths)
+			Badge.showPlace(gui.Place, place)
+			-- The name sits just above whatever is showing below it.
+			gui.PlayerName.Position = UDim2.fromScale(0.5, if place then 0.17 elseif rebirths > 0 then 0.48 else 0.83)
+			gui.PlayerName.TextColor3 = if place then Color3.fromRGB(255, 220, 110) else Color3.new(1, 1, 1)
+		end
+	end
+	for lane = 1, Config.MAX_PLAYERS do
+		local city = map:FindFirstChild("City" .. lane)
+		local label = city and city:FindFirstChild("Label", true)
+		local sign = signs[lane]
+		if not sign and label then
+			local gui = label.Parent :: Instance
+			sign = {
+				badge = Badge.holder(gui, "Reborn", UDim2.fromScale(0.5, 0.9), UDim2.fromScale(0.36, 0.22)),
+				place = Badge.holder(gui, "Place", UDim2.fromScale(0.3, 0.9), UDim2.fromScale(0.34, 0.22)),
+			}
+			signs[lane] = sign
+		end
+		if sign then
+			local player = seated[lane]
+			local place: number? = if player then player:GetAttribute("WorldPlace") :: number? else nil
+			Badge.show(sign.badge, if player then (player:GetAttribute("Rebirths") or 0) :: number else 0)
+			Badge.showPlace(sign.place, place)
+			sign.badge.Position = UDim2.fromScale(if place then 0.7 else 0.5, 0.9)
+		end
+	end
+end
+
+return Badge
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="18">
+          <Properties>
             <string name="Name">Detail</string>
             <string name="Source"><![CDATA[--!strict
 -- Low Detail mode for phones and slow computers. It only changes this player's own view:
@@ -4679,6 +5192,7 @@ for _, name in {
 	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
 	"Crenel", "RampartBand", "SpikeTip", "CannonHub", "CannonBall", "Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
+	"Reed", "BridgeKnob", "BridgePost",
 } do
 	tiny[name] = true
 end
@@ -4779,13 +5293,14 @@ return Detail
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--!strict
 -- Everything on the screen: money, upgrades, the merge button and the war map.
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config) :: any
 
+local Badge = require(script.Parent.Badge) :: any
 local Pictures = require(script.Parent.Pictures) :: any
 
 local Hud = {}
@@ -5110,7 +5625,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		end)
 	end
 
-	type Row = { frame: Frame, place: TextLabel, name: TextLabel, reborn: TextLabel, power: TextLabel, city: Frame }
+	type Row = { frame: Frame, place: TextLabel, name: TextLabel, reborn: Frame, worldPlace: Frame, power: TextLabel, city: Frame }
 	local rows: { Row } = {}
 	local function rowFor(i: number): Row
 		if not rows[i] then
@@ -5126,13 +5641,10 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			name.TextXAlignment = Enum.TextXAlignment.Left
 			name.TextWrapped = false
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local reborn = text(frame, "Reborn", UDim2.new(1, -194, 0.5, -11), UDim2.fromOffset(84, 22), 14, Color3.fromRGB(226, 200, 255), true)
-			reborn.BackgroundTransparency = 0
-			reborn.BackgroundColor3 = Color3.fromRGB(74, 34, 128)
-			round(reborn, 11)
 			rows[i] = {
 				frame = frame,
-				reborn = reborn,
+				reborn = Badge.holder(frame, "Reborn", UDim2.new(1, -161, 0.5, 0), UDim2.fromOffset(108, 22)),
+				worldPlace = Badge.holder(frame, "WorldPlace", UDim2.new(1, -161, 0, 9), UDim2.fromOffset(84, 15), 2),
 				city = city,
 				name = name,
 				place = text(frame, "Place", UDim2.fromOffset(4, 0), UDim2.new(0, 48, 1, 0), 19, WHITE, true),
@@ -5166,9 +5678,12 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 			r.place.TextColor3 = MEDALS[i] or WHITE
 			r.name.Text = entry.name
 			local reborn = entry.rebirths or 0
-			r.reborn.Visible = reborn > 0
-			r.reborn.Text = "Reborn " .. reborn
-			r.name.Size = UDim2.new(1, if reborn > 0 then -282 else -184, 1, 0)
+			Badge.show(r.reborn, reborn)
+			Badge.showPlace(r.worldPlace, entry.worldPlace)
+			-- Both fit when the badge makes room
+			r.reborn.Position = UDim2.new(1, -161, if entry.worldPlace then 0 else 0.5, if entry.worldPlace then 25 else 0)
+			r.reborn.Size = UDim2.fromOffset(if entry.worldPlace then 88 else 108, if entry.worldPlace then 16 else 22)
+			r.name.Size = UDim2.new(1, if reborn > 0 then -298 else -184, 1, 0)
 			r.power.Text = Config.short(entry.power)
 			r.city.Visible = entry.lane ~= nil
 			r.city.BackgroundColor3 = Config.CityColors[entry.lane] or Config.NEUTRAL_COLOR
@@ -5677,7 +6192,9 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	closeRebirth.Activated:Connect(function()
 		rebirth.Visible = false
 	end)
-	local rebirthCount = text(rebirth, "Count", UDim2.fromOffset(10, 44), UDim2.new(1, -20, 0, 22), 15, SOFT)
+	local rebirthCount = text(rebirth, "Count", UDim2.fromOffset(10, 42), UDim2.new(1, -20, 0, 26), 15, SOFT)
+	local badgeNow = Badge.holder(rebirth, "BadgeNow", UDim2.new(0.5, -100, 0, 55), UDim2.fromOffset(130, 26))
+	local badgeNext = Badge.holder(rebirth, "BadgeNext", UDim2.new(0.5, 100, 0, 55), UDim2.fromOffset(130, 26))
 	local function rebirthRow(name: string, y: number, height: number, title: string, color: Color3): TextLabel
 		local row = make("Frame", rebirth, { Name = name, Position = UDim2.fromOffset(14, y), Size = UDim2.new(1, -28, 0, height), BackgroundColor3 = INK, BorderSizePixel = 0 })
 		round(row, 10)
@@ -5689,27 +6206,24 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local rebirthGain = rebirthRow("Gain", 214, 92, "You gain", Color3.fromRGB(130, 240, 150))
 	local doRebirth = button(rebirth, "DoRebirth", UDim2.fromOffset(60, 322), UDim2.new(1, -120, 0, 56), OFF, "", 22)
 	local rebirthNote = text(rebirth, "Note", UDim2.fromOffset(10, 388), UDim2.new(1, -20, 0, 32), 13, SOFT)
-	rebirthNote.Text = "Grow back faster every time. Others can't attack your two road bases for the first 3 minutes."
+	rebirthNote.Text = "No limit, and a finer badge as you go. The world's top 10 get a gold plate. Your road is shielded for 3 minutes."
 	local rebirths, bestLevel = 0, 1
 	local sure = 0 -- until when a second press counts
 	local function drawRebirth()
 		local needed = Config.rebirthLevel(rebirths)
-		local ready = needed ~= nil and bestLevel >= needed
+		local ready = bestLevel >= needed
 		openRebirth.BackgroundColor3 = if ready then STALL else OFF
-		openRebirth.Text = if ready then "Rebirth ready!" elseif needed then "Rebirth: Lv " .. needed else "Rebirth"
+		openRebirth.Text = if ready then "Rebirth ready!" else "Rebirth: Lv " .. needed
+		rebirthCount.Text = if rebirths > 0 then "next" else "" -- between the two badges
+		Badge.show(badgeNow, rebirths)
+		Badge.show(badgeNext, rebirths + 1)
+		badgeNext.Position = UDim2.new(0.5, if rebirths > 0 then 100 else 0, 0, 55)
 		local gold, faster = Config.rebirthBonus(rebirths)
-		local now = string.format("x%.1f gold, and ninjas appear x%.1f as fast", gold, faster)
-		rebirthCount.Text = "Reborn " .. rebirths .. " of " .. Config.REBIRTH_MAX .. " times"
-		if needed then
-			local nextGold, nextFaster = Config.rebirthBonus(rebirths + 1)
-			rebirthGain.Text = string.format("x%.1f gold, and ninjas appear x%.1f as fast, for good.\nNow: x%.1f gold, x%.1f as fast.", nextGold, nextFaster, gold, faster)
-		else
-			rebirthGain.Text = "You have every rebirth bonus: " .. now .. "."
-		end
+		local nextGold, nextFaster = Config.rebirthBonus(rebirths + 1)
+		rebirthGain.Text = string.format("x%.1f gold, and ninjas appear x%.1f as fast, for good.\nNow: x%.1f gold, x%.1f as fast.", nextGold, nextFaster, gold, faster)
 		doRebirth.BackgroundColor3 = if not ready then OFF elseif os.clock() < sure then RED else STALL
-		doRebirth.Text = if not needed
-			then "All rebirths done!"
-			elseif not ready then "Needs a level " .. needed .. " ninja"
+		doRebirth.Text = if not ready
+			then "Needs a level " .. needed .. " ninja"
 			elseif os.clock() < sure then "Press again to reset"
 			else "Rebirth"
 	end
@@ -5720,7 +6234,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end)
 	doRebirth.Activated:Connect(function()
 		local needed = Config.rebirthLevel(rebirths)
-		if needed and bestLevel >= needed and os.clock() >= sure then
+		if bestLevel >= needed and os.clock() >= sure then
 			sure = os.clock() + 4
 			drawRebirth()
 			return
@@ -6274,7 +6788,69 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="LocalScript" referent="19">
+        <Item class="ModuleScript" referent="20">
+          <Properties>
+            <string name="Name">Koi</string>
+            <string name="Source"><![CDATA[--!strict
+-- Makes the koi swim round their ponds. Only on this player's screen, and only in ponds near enough to see.
+local Koi = {}
+
+local NEAR = 170
+
+type Piece = { part: BasePart, offset: CFrame, tail: boolean }
+type Fish = { pieces: { Piece }, middle: Vector3, reach: number, speed: number, phase: number }
+local fish: { Fish } = {}
+
+function Koi.start(nature: Instance)
+	for _, model in nature:GetDescendants() do
+		if model.Name == "KoiFish" and model:IsA("Model") then
+			local pieces: { Piece } = {}
+			local body = model:FindFirstChild("KoiBody") :: BasePart?
+			if body then
+				for _, part in model:GetChildren() do
+					if part:IsA("BasePart") then
+						table.insert(pieces, { part = part, offset = body.CFrame:ToObjectSpace(part.CFrame), tail = part:GetAttribute("Tail") == true })
+					end
+				end
+				table.insert(fish, {
+					pieces = pieces,
+					middle = model:GetAttribute("Middle") :: Vector3,
+					reach = model:GetAttribute("Reach") :: number,
+					speed = model:GetAttribute("Speed") :: number,
+					phase = model:GetAttribute("Phase") :: number,
+				})
+			end
+		end
+	end
+end
+
+-- Adds every piece that should move, and where to, to the two lists.
+function Koi.swim(now: number, eye: Vector3, parts: { BasePart }, frames: { CFrame })
+	for _, f in fish do
+		if (f.middle - eye).Magnitude < NEAR then
+			local turn = now * f.speed + f.phase
+			local function at(angle: number): Vector3 -- a lazy oval that drifts in and out
+				local reach = f.reach * (0.82 + 0.18 * math.sin(angle * 1.7 + f.phase))
+				return f.middle + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach * 0.85)
+			end
+			local here = at(turn)
+			local wag = math.sin(now * 5 + f.phase * 3)
+			local frame = CFrame.lookAt(here, at(turn + (if f.speed > 0 then 0.05 else -0.05))) * CFrame.Angles(0, wag * 0.1, 0)
+			for _, piece in f.pieces do
+				if piece.part.Parent then
+					table.insert(parts, piece.part)
+					table.insert(frames, frame * (if piece.tail then CFrame.new(0, 0, 0.7) * CFrame.Angles(0, -wag * 0.45, 0) * CFrame.new(0, 0, -0.7) * piece.offset else piece.offset))
+				end
+			end
+		end
+	end
+end
+
+return Koi
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="LocalScript" referent="21">
           <Properties>
             <string name="Name">Main</string>
             <string name="Source"><![CDATA[--!strict
@@ -6290,8 +6866,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Audio = require(script.Parent.Audio) :: any
+local Badge = require(script.Parent.Badge) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
+local Koi = require(script.Parent.Koi) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 local Pad = require(script.Parent.Pad) :: any
 local Pictures = require(script.Parent.Pictures) :: any
@@ -6312,6 +6890,7 @@ local lane = player:GetAttribute("Lane") :: number
 
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
+Koi.start(map:WaitForChild("Nature")) -- before Low Detail puts any pieces away
 Detail.start(map)
 Detail.set(map, onPhone) -- phones start in Low Detail
 NinjaModel.low = onPhone
@@ -6728,11 +7307,13 @@ local clock = 0
 RunService.RenderStepped:Connect(function(dt)
 	clock += dt
 	crown:PivotTo(crown:GetPivot() * CFrame.Angles(0, dt * 0.6, 0))
+	Badge.update(clock)
 
 	local camera = workspace.CurrentCamera
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
+	Koi.swim(clock, eye, parts, frames)
 	local battling = false
 	local redraws = 4 -- at most this many a frame, to keep things smooth
 	for root, view in views do
@@ -6925,6 +7506,7 @@ local function serverRanks(): { any }
 				name = Config.playerName(other.DisplayName, other.Name),
 				lane = seat,
 				rebirths = other:GetAttribute("Rebirths") or 0,
+				worldPlace = other:GetAttribute("WorldPlace"),
 				power = other:GetAttribute("Power") or 0,
 			})
 		end
@@ -7052,12 +7634,13 @@ while true do
 		mergerOff = player:GetAttribute("MergerOff") or false,
 	})
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
+	Badge.tag(map)
 	task.wait(0.2)
 end
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">NinjaModel</string>
             <string name="Source"><![CDATA[--!strict
@@ -7786,7 +8369,7 @@ return NinjaModel
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">Pad</string>
             <string name="Source"><![CDATA[--!strict
@@ -7983,7 +8566,7 @@ return Pad
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">Pictures</string>
             <string name="Source"><![CDATA[--!strict
@@ -8287,7 +8870,7 @@ return Pictures
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">Strikes</string>
             <string name="Source"><![CDATA[--!strict
@@ -8761,13 +9344,13 @@ return Strikes
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="24">
+  <Item class="Workspace" referent="26">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Terrain" referent="25">
+    <Item class="Terrain" referent="27">
       <Properties>
         <string name="Name">Terrain</string>
         <bool name="Decoration">true</bool>

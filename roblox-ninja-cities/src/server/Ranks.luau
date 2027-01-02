@@ -1,5 +1,5 @@
 --!strict
--- The leaderboard of every player on every server: the strongest single ninja each has ever had.
+-- The leaderboards of every player on every server: the strongest single ninja each has ever had, and the most rebirths.
 local DataStoreService = game:GetService("DataStoreService")
 local UserService = game:GetService("UserService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,26 +13,63 @@ local store: any = nil
 pcall(function()
 	store = DataStoreService:GetOrderedDataStore("NinjaCities_Power_v1")
 end)
+local rebornStore: any = nil
+pcall(function()
+	rebornStore = DataStoreService:GetOrderedDataStore("NinjaCities_Rebirths_v1")
+end)
 
-local sent: { [number]: number } = {} -- what this server last saved for each player
+local sent: { [any]: { [number]: number } } = {} -- what this server last saved for each player, by store
 local names: { [number]: string } = {}
 
--- Saves a player's record, if it is new. A saved record can only go up.
-function Ranks.submit(userId: number, record: number)
-	local power = math.floor(record)
-	if not store or userId <= 0 or power <= (sent[userId] or 0) then
+-- Saves a player's score, if it is new. A saved score can only go up.
+local function raise(board: any, userId: number, score: number)
+	if not board or userId <= 0 then
+		return
+	end
+	sent[board] = sent[board] or {}
+	if score <= (sent[board][userId] or 0) then
 		return
 	end
 	local ok, problem = pcall(function()
-		store:UpdateAsync("player_" .. userId, function(old: number?): number?
-			return if old and old >= power then nil else power -- nil leaves it as it is
+		board:UpdateAsync("player_" .. userId, function(old: number?): number?
+			return if old and old >= score then nil else score -- nil leaves it as it is
 		end)
 	end)
 	if ok then
-		sent[userId] = power
+		sent[board][userId] = score
 	else
 		warn("Could not save the ranking of player " .. userId .. ": " .. tostring(problem))
 	end
+end
+
+function Ranks.submit(userId: number, record: number)
+	raise(store, userId, math.floor(record))
+end
+
+-- The score is the rebirths followed by ten digits that are larger the earlier they got there, so ties go to the first.
+local TIES = 10000000000
+function Ranks.submitRebirths(userId: number, count: number, at: number)
+	if count > 0 then
+		raise(rebornStore, userId, count * TIES + TIES - 1 - math.floor(at))
+	end
+end
+
+-- The places of the ten players with the most rebirths, by user ID, or nil if Roblox could not be reached.
+function Ranks.topRebirths(): { [number]: number }?
+	local ok, page = pcall(function()
+		return rebornStore:GetSortedAsync(false, Config.REBORN_TOP):GetCurrentPage()
+	end)
+	if not ok then
+		return nil
+	end
+	local places: { [number]: number } = {}
+	for place, entry in page do
+		local id = tonumber(string.match(entry.key, "%d+"))
+		if id then
+			places[id] = place
+		end
+	end
+	return places
 end
 
 local function learnNames(ids: { number })

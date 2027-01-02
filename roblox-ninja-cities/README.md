@@ -52,12 +52,14 @@ two bases on the way and hold the Main City in the middle.
   **This Server** shows everyone playing here, live. **All Players** shows the top 50 from every server, by the
   strongest ninja each has ever had, and updates every minute. It works once the game is published, like saving.
 - **Rebirth** (in the Upgrades panel) starts you again with no ninjas, gold or upgrades, and you grow back faster for
-  good: each one adds +50% gold and +10% spawning speed. The first needs a level 22 ninja and each one after needs two
-  levels more, so the tenth and last needs level 40. You keep Shadow Shards, boosts, bases, passes, daily rewards and your
-  All Players rank. The crown and the This Server list follow the ninjas you have now. It takes two presses, and your road is
-  shielded for three minutes while you rebuild. Once you
-  have been reborn, the count shows next to your name on both leaderboards, over your head and on the signs of your city and
-  bases. Change it with the `REBIRTH_` numbers in `Config.luau`.
+  good: each one adds +50% gold and +10% spawning speed, with no limit. The first needs a level 22 ninja, each one after
+  needs two levels more, and from the tenth on they need level 40. You keep Shadow Shards, boosts, bases, passes, daily
+  rewards and your All Players rank. The crown and the This Server list follow the ninjas you have now. It takes two presses,
+  and your road is shielded for three minutes while you rebuild. Change it with the `REBIRTH_` numbers in `Config.luau`.
+- A badge by your name shows your rebirths: over your head, on both leaderboards and on your city's sign. It has twelve styles,
+  richer each time up to 10, then at 15 and 25. The ten players in the world with the most also get a gold **World #1** to
+  **World #10** plate. If two have as many, the one who got there first leads. It updates every minute.
+- Sixteen little koi ponds line the ring road, with bridges, stone lanterns and fish that swim.
 - Leaving gives up your bases. Gold, Shadow Shards, upgrades, rebirths, boosts and your 20 best ninjas are saved.
 
 ## Pace
@@ -67,7 +69,8 @@ minutes, level 20 in about half an hour and level 30 in about three and a half h
 through for several kinds of player. To make the whole game faster or slower, change `growth` of Starting Level in
 `Config.Upgrades`, then run it again.
 
-Up to five rebirths on the way bring level 40 a little sooner, at about 15 to 16 hours. All ten take about 33 hours.
+Up to five rebirths on the way bring level 40 a little sooner, at about 15 to 16 hours. Ten take about 33 hours, and each one after that
+gets a little shorter, from about 8 hours to about 4 by the fiftieth.
 
 ## Launch checklist
 
@@ -81,7 +84,7 @@ Checked against Roblox's published rules on 2 January 2027. Rules change, and th
 - There is no blood, gambling, trading between players, outside links or text typed by players. Names come from Roblox.
 - All music and effects are free for use on Roblox, from Roblox's own partners. Don't assume you may use them outside Roblox, such as in a
   trailer posted elsewhere; the originals in `sounds/` can be used for that.
-- It saves only a player's progress, recent purchase numbers and best ninja, under their Roblox ID.
+- It saves only a player's progress, recent purchase numbers, best ninja and rebirths, under their Roblox ID.
 
 **What you need to do**
 
@@ -96,12 +99,13 @@ Checked against Roblox's published rules on 2 January 2027. Rules change, and th
    in-game purchases. Answer again after any update that changes this.
 4. Set up [deletion of player data](https://create.roblox.com/docs/en-us/cloud-services/data-stores/right-to-be-forgotten).
    Privacy laws require it when a player asks. On the Creator Dashboard, open the game, then **Configurations > Data
-   stores manager > RTBF Deletion > Create Template**, and add these two exactly:
+   stores manager > RTBF Deletion > Create Template**, and add these three exactly:
 
    | Type | Data store | Key pattern | Scope |
    | --- | --- | --- | --- |
    | Standard Key | `NinjaCities_v1` | `player_{UserId}` | `global` |
    | Ordered Key | `NinjaCities_Power_v1` | `player_{UserId}` | `global` |
+   | Ordered Key | `NinjaCities_Rebirths_v1` | `player_{UserId}` | `global` |
 
    (These keep the game's earlier name on purpose: changing them would leave every saved game behind.)
    Roblox also messages you each time. Read those messages and check that the data is gone.
@@ -187,7 +191,9 @@ Prices, speeds, strengths and distances are all in `src/shared/Config.luau`.
 | `src/server/World.luau` | Builds the map |
 | `src/server/Flags.luau` | The eight city flags and emblems |
 | `src/server/Saves.luau` | Loading and saving. Each player's save is held by one server at a time |
-| `src/server/Ranks.luau` | The leaderboard of all players |
+| `src/server/Ranks.luau` | The leaderboard of all players, and the world's top ten for rebirths |
+| `src/client/Badge.luau` | Rebirth badges, the gold World plate and name tags |
+| `src/client/Koi.luau` | Makes the koi swim |
 | `src/server/Store.luau` | Robux purchases |
 | `src/server/Main.server.luau` | Players, saving, and showing the rules in the world |
 | `src/client/` | Ninja models, merging controls and the screen |

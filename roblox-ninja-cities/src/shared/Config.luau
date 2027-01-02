@@ -35,6 +35,7 @@ Config.CROWN_NEWS = 60 -- least seconds between announcements about it
 
 -- The leaderboards. Power is a player's strongest single ninja, the same as for the crown.
 Config.RANK_SIZE = 50 -- places on the board of all players, 100 at most
+Config.REBORN_TOP = 10 -- players in the world with the most rebirths, who get a gold plate by their name
 Config.RANK_EVERY = 60 -- seconds between updates of it
 
 -- Money
@@ -56,10 +57,9 @@ Config.Upgrades = {
 }
 
 -- Rebirth: start again from level 1, and grow back faster for good. The first needs a level REBIRTH_LEVEL ninja, and
--- each one after that REBIRTH_LEVEL_STEP levels more, so the last needs level 40. tests/pace.luau checks that it doesn't make level 40 too quick.
+-- each one after that REBIRTH_LEVEL_STEP levels more, up to level 40. There is no limit to them. tests/pace.luau checks that it doesn't make level 40 too quick.
 Config.REBIRTH_LEVEL = 22
 Config.REBIRTH_LEVEL_STEP = 2
-Config.REBIRTH_MAX = 10
 Config.REBIRTH_MONEY = 0.5 -- extra gold for each rebirth, so two of them double it
 Config.REBIRTH_SPAWN = 0.1 -- extra spawning speed for each rebirth
 
@@ -248,9 +248,9 @@ function Config.rebirthBonus(rebirths: number): (number, number)
 	return 1 + rebirths * Config.REBIRTH_MONEY, 1 + rebirths * Config.REBIRTH_SPAWN
 end
 
--- The best ninja a player needs for their next rebirth, or nil if they have had them all.
-function Config.rebirthLevel(rebirths: number): number?
-	return if rebirths < Config.REBIRTH_MAX then Config.REBIRTH_LEVEL + rebirths * Config.REBIRTH_LEVEL_STEP else nil
+-- The best ninja a player needs for their next rebirth.
+function Config.rebirthLevel(rebirths: number): number
+	return math.min(Config.REBIRTH_LEVEL + rebirths * Config.REBIRTH_LEVEL_STEP, Config.MAX_LEVEL)
 end
 
 function Config.spawnTime(upgrade: number): number
@@ -326,8 +326,9 @@ function Config.playerName(display: string, username: string): string
 end
 
 -- What goes after a player's name once they have been reborn, or nothing.
-function Config.rebornTag(rebirths: number): string
-	return if rebirths > 0 then " (Reborn " .. rebirths .. ")" else ""
+-- place: where they are in the world's top ten for rebirths, if they are.
+function Config.rebornTag(rebirths: number, place: number?): string
+	return if rebirths > 0 then " (" .. (if place then "World #" .. place .. ", " else "") .. "Reborn " .. rebirths .. ")" else ""
 end
 
 function Config.short(n: number): string

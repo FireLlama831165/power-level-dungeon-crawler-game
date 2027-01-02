@@ -11,8 +11,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")) :: any
 local Audio = require(script.Parent.Audio) :: any
+local Badge = require(script.Parent.Badge) :: any
 local Detail = require(script.Parent.Detail) :: any
 local Hud = require(script.Parent.Hud) :: any
+local Koi = require(script.Parent.Koi) :: any
 local NinjaModel = require(script.Parent.NinjaModel) :: any
 local Pad = require(script.Parent.Pad) :: any
 local Pictures = require(script.Parent.Pictures) :: any
@@ -33,6 +35,7 @@ local lane = player:GetAttribute("Lane") :: number
 
 local onPhone = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
+Koi.start(map:WaitForChild("Nature")) -- before Low Detail puts any pieces away
 Detail.start(map)
 Detail.set(map, onPhone) -- phones start in Low Detail
 NinjaModel.low = onPhone
@@ -449,11 +452,13 @@ local clock = 0
 RunService.RenderStepped:Connect(function(dt)
 	clock += dt
 	crown:PivotTo(crown:GetPivot() * CFrame.Angles(0, dt * 0.6, 0))
+	Badge.update(clock)
 
 	local camera = workspace.CurrentCamera
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
 	local parts: { BasePart } = {}
 	local frames: { CFrame } = {}
+	Koi.swim(clock, eye, parts, frames)
 	local battling = false
 	local redraws = 4 -- at most this many a frame, to keep things smooth
 	for root, view in views do
@@ -646,6 +651,7 @@ local function serverRanks(): { any }
 				name = Config.playerName(other.DisplayName, other.Name),
 				lane = seat,
 				rebirths = other:GetAttribute("Rebirths") or 0,
+				worldPlace = other:GetAttribute("WorldPlace"),
 				power = other:GetAttribute("Power") or 0,
 			})
 		end
@@ -773,5 +779,6 @@ while true do
 		mergerOff = player:GetAttribute("MergerOff") or false,
 	})
 	hud.setBases(owners, levels, player:GetAttribute("Shield") or 0)
+	Badge.tag(map)
 	task.wait(0.2)
 end

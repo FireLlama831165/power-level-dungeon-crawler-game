@@ -63,7 +63,7 @@ local function play(who)
 		for level = top + 1, city.best do reached[level] = sim.now / 3600 end
 		top = math.max(top, city.best)
 		local needed = Config.rebirthLevel(city.rebirths)
-		if needed and city.rebirths < (who.rebirths or 0) and city.best >= needed then
+		if city.rebirths < (who.rebirths or 0) and city.best >= needed then
 			table.insert(reborn, string.format("%.1f", sim.now / 3600))
 			sim.rebirth(1)
 		end
