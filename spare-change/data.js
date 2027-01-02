@@ -15,7 +15,7 @@ const INDUSTRIES = [
     biz:['Taco truck','Restaurant group','Resort empire'] },
   { id:'retail', name:'Retail', s:1, f:.95, x:4, edu:'0011223344', open:[['street',2]], color:'#e08a2c', rows:[
     'Shelf stacker','Cashier / Stockroom hand','Sales associate / Inventory clerk','Department lead / Buyer','Store manager / Senior buyer',
-    'District manager / E-commerce lead','Regional director','Chief merchandising officer','Retail president','Retail giant CEO'],
+    'District manager / E-commerce lead','Regional director','Chief merchandiser','Retail president','Retail giant CEO'],
     biz:['Online shop','Supermarket','Department store empire'] },
   { id:'farm', name:'Agriculture', s:1, f:.9, x:4, edu:'0001223344', open:[['street',2]], color:'#6f9a3c', rows:[
     'Fruit picker','Farmhand / Stable hand','Tractor driver / Livestock keeper','Crop supervisor / Herd manager','Farm manager / Ranch manager',
