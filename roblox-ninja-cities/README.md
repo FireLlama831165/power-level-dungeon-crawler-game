@@ -125,6 +125,7 @@ Checked against Roblox's published rules on 2 January 2027. Rules change, and th
 5. Give the game a name, description, genre, icon and thumbnail. They must show what the game is really like.
    `icon.png` (512 x 512) and `thumbnail.png` (1920 x 1080) are ready to use. In the Creator Dashboard, open your game, then
    **Configurations > Places**, choose the start place, and upload them under **Icon** and **Thumbnails**.
+   More thumbnails are in `pictures/`, numbered in order.
    For example: "Conquer every road to the throne! Merge ninjas into stronger fighters, capture enemy bases and battle up to
    seven other players to become King of the Main City."
 6. Set the maximum server size to 8, and make the Robux items (see below).
@@ -171,6 +172,7 @@ game. If you ever move to a new game, make them again there:
 
 1. Publish the game, then open it on the [Creator Dashboard](https://create.roblox.com/dashboard/creations).
 2. Make each item there: the passes under **Passes**, the packs under **Developer Products**. Use the prices below.
+   Each one has an icon in `pictures/`, such as `item-gold-chest.png`.
 3. Paste each ID into `Config.Store` in `src/shared/Config.luau` (in Studio: ReplicatedStorage > Shared > Config)
    as `storeId`, then publish again.
 
