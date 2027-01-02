@@ -117,7 +117,7 @@ function frame(full) { // cheap per-tick text updates
   $('jobname').textContent = j.name; $('jobinfo').textContent = done(j) ? (IND[j.ind].top === j ? 'Top of the industry' : 'Ready to move up') : `${plural(daysLeft(j), 'day')} to master`;
   $('jobfill').style.width = Math.min(100, (S.xp[j.id] || 0) / j.need * 100) + '%';
   $('start').textContent = night ? (S.auto && autoWait > 0 ? 'Starting day ' + (S.day + 1) : 'Start day ' + (S.day + 1)) : 'Day in progress'; $('start').disabled = !night;
-  $('speed').textContent = Math.max(2, S.speed) + '×'; $('speed').setAttribute('aria-pressed', S.speed > 1); $('speed').setAttribute('aria-label', `${Math.max(2, S.speed)} times speed`);
+  for (const x of [2, 4]) $('x' + x).setAttribute('aria-pressed', S.speed === x);
   $('auto').textContent = S.auto ? 'Auto play on' : 'Auto play'; $('auto').setAttribute('aria-pressed', S.auto); $('why').textContent = night ? why : '';
   $('hint').textContent = night ? '' : S.taps < TAPS ? `Tap to hustle, ${TAPS - S.taps} left` : ''; $('hustle').disabled = night; $('hustle').style.background = 'none';
   $('hustle').setAttribute('aria-label', 'Hustle for a little extra');
@@ -178,7 +178,7 @@ function after() { S.peak = Math.max(S.peak, netWorth()); autoWait = 0; const st
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const [k, ...a] = b.dataset.a.split(':'); ACT[k]?.(...a); });
 document.addEventListener('change', e => { if (e.target.id === 'reinv') S.reinvest = e.target.checked; else return; save(); });
 $('start').onclick = begin;
-$('speed').onclick = () => { S.speed = S.speed > 1 ? 1 : 2; save(); frame(true); };
+for (const x of [2, 4]) $('x' + x).onclick = () => { S.speed = S.speed === x ? 1 : x; save(); frame(true); }; // tap the lit one for normal speed
 $('auto').onclick = () => { S.auto = !S.auto; autoWait = 0; why = ''; save(); if (S.auto && S.phase === 'night') begin(); else frame(true); }; $('menu').onclick = settings;
 $('page').addEventListener('scroll', () => { if (autoWait > 0 && autoWait < 1.4) { autoWait = 0; frame(true); } }, { passive:true });
 $('hustle').onclick = e => { const c = hustle(), r = $('hustle').getBoundingClientRect(); if (!c) return; pop('+' + money(c), e.clientX ? e.clientX - r.left - 14 : 120, e.clientY ? e.clientY - r.top - 24 : 90); if (tab === 'today' && $('tapsum')) $('tapsum').textContent = money(S.today.tap); frame(true); };
