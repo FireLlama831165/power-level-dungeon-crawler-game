@@ -908,7 +908,7 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	local rebirthGain = rebirthRow("Gain", 214, 92, "You gain", Color3.fromRGB(130, 240, 150))
 	local doRebirth = button(rebirth, "DoRebirth", UDim2.fromOffset(60, 322), UDim2.new(1, -120, 0, 56), OFF, "", 22)
 	local rebirthNote = text(rebirth, "Note", UDim2.fromOffset(10, 388), UDim2.new(1, -20, 0, 32), 13, SOFT)
-	rebirthNote.Text = "No limit, and a finer badge as you go. The world's top 10 get a gold plate. Your road is shielded for 3 minutes."
+	rebirthNote.Text = "No limit, and a finer badge as you go. The world's top 10 get a special plate. Your road is shielded for 3 minutes."
 	local rebirths, bestLevel = 0, 1
 	local sure = 0 -- until when a second press counts
 	local function drawRebirth()

@@ -35,7 +35,7 @@ Config.CROWN_NEWS = 60 -- least seconds between announcements about it
 
 -- The leaderboards. Power is a player's strongest single ninja, the same as for the crown.
 Config.RANK_SIZE = 50 -- places on the board of all players, 100 at most
-Config.REBORN_TOP = 10 -- players in the world with the most rebirths, who get a gold plate by their name
+Config.REBORN_TOP = 10 -- players in the world with the most rebirths, who get a plate by their name
 Config.RANK_EVERY = 60 -- seconds between updates of it
 
 -- Money

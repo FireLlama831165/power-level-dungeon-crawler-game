@@ -1,6 +1,6 @@
 --!strict
--- The badge that shows how often a player has been reborn, which grows richer with each rebirth, and the gold plate
--- for the ten players in the world with the most. Also the name tags over players' heads.
+-- The badge that shows how often a player has been reborn, which grows richer with each rebirth, and the plate for
+-- the ten players in the world with the most: gold, silver and bronze for the first three, crimson for the rest. Also the name tags over players' heads.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -171,17 +171,38 @@ function Badge.show(holder: Frame, rebirths: number)
 	end
 end
 
--- The gold plate for a place in the world's top ten for rebirths, or nothing if place is nil.
+-- The metals of the world's top ten
+type Metal = { light: Color3, mid: Color3, dark: Color3, rim: Color3, ink: Color3, gem: Color3, name: Color3 }
+local function metal(light: string, mid: string, dark: string, rim: string, ink: string, gemColor: string, name: string): Metal
+	return { light = Color3.fromHex(light), mid = Color3.fromHex(mid), dark = Color3.fromHex(dark), rim = Color3.fromHex(rim), ink = Color3.fromHex(ink), gem = Color3.fromHex(gemColor), name = Color3.fromHex(name) }
+end
+local PODIUM: { Metal } = {
+	metal("fff6b8", "ffcf3a", "d98a10", "6b3c04", "4a2600", "ffe884", "ffdc6e"), -- gold
+	metal("ffffff", "c3ccd8", "7f8a9c", "3a4250", "232a36", "eef4fb", "dfe7f1"), -- silver
+	metal("ffd9b0", "de9152", "a65c2c", "44200a", "2c1002", "f0a468", "eda26a"), -- bronze
+}
+local CRIMSON = metal("f0483e", "b81a22", "6e0c16", "ffcf5a", "fff1cf", "ffcf5a", "ff5640") -- lacquer with gold trim
+
+local function metalOf(place: number): Metal
+	return PODIUM[place] or CRIMSON
+end
+
+-- The plate for a place in the world's top ten for rebirths, or nothing if place is nil.
 function Badge.showPlace(holder: Frame, place: number?)
 	holder.Visible = place ~= nil
 	if place and holder:GetAttribute("Place") ~= place then
 		holder:SetAttribute("Place", place)
 		clear(holder)
-		local glow = shape(holder, "Glow", 0.5, 0.5, 0.9, 1.2, Color3.fromRGB(255, 196, 60), 1)
+		local look = metalOf(place)
+		local glow = shape(holder, "Glow", 0.5, 0.5, 0.9, 1.2, look.mid, 1)
 		glow.BackgroundTransparency = 0.7
 		local plate = shape(holder, "Plate", 0.5, 0.5, 0.84, 0.92, Color3.new(1, 1, 1), 3)
-		make("UIGradient", plate, { Color = ColorSequence.new(Color3.fromRGB(255, 240, 160), Color3.fromRGB(240, 156, 24)), Rotation = 90 })
-		make("UIStroke", plate, { Color = Color3.fromRGB(92, 48, 8), Thickness = 2 })
+		make("UIGradient", plate, { Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, look.light),
+			ColorSequenceKeypoint.new(0.45, look.mid),
+			ColorSequenceKeypoint.new(1, look.dark),
+		}), Rotation = 90 })
+		make("UIStroke", plate, { Color = look.rim, Thickness = 2 })
 		local light = shape(holder, "Light", 0.5, 0.5, 0.84, 0.92, Color3.new(1, 1, 1), 4)
 		local shine = make("UIGradient", light, {
 			Rotation = 20,
@@ -194,9 +215,9 @@ function Badge.showPlace(holder: Frame, place: number?)
 			}),
 		})
 		for _, side in { -1, 1 } do
-			gem(holder, 0.5 + side * 0.42, 0.6, Color3.fromRGB(150, 70, 255), Color3.fromRGB(92, 48, 8))
+			gem(holder, 0.5 + side * 0.42, 0.6, look.gem, if place <= 3 then look.rim else look.dark)
 		end
-		words(plate, "Words", "World #" .. place, Color3.fromRGB(74, 36, 0), 7)
+		words(plate, "Words", "World #" .. place, look.ink, 7)
 		local move: Moving = { root = holder, shine = shine, glow = glow }
 		table.insert(moving, move)
 	end
@@ -264,7 +285,7 @@ function Badge.tag(map: Instance)
 			Badge.showPlace(gui.Place, place)
 			-- The name sits just above whatever is showing below it.
 			gui.PlayerName.Position = UDim2.fromScale(0.5, if place then 0.17 elseif rebirths > 0 then 0.48 else 0.83)
-			gui.PlayerName.TextColor3 = if place then Color3.fromRGB(255, 220, 110) else Color3.new(1, 1, 1)
+			gui.PlayerName.TextColor3 = if place then metalOf(place).name else Color3.new(1, 1, 1)
 		end
 	end
 	for lane = 1, Config.MAX_PLAYERS do

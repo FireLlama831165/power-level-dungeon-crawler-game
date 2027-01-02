@@ -57,8 +57,8 @@ two bases on the way and hold the Main City in the middle.
   rewards and your All Players rank. The crown and the This Server list follow the ninjas you have now. It takes two presses,
   and your road is shielded for three minutes while you rebuild. Change it with the `REBIRTH_` numbers in `Config.luau`.
 - A badge by your name shows your rebirths: over your head, on both leaderboards and on your city's sign. It has twelve styles,
-  richer each time up to 10, then at 15 and 25. The ten players in the world with the most also get a gold **World #1** to
-  **World #10** plate. If two have as many, the one who got there first leads. It updates every minute.
+  richer each time up to 10, then at 15 and 25. The ten players in the world with the most also get a **World #1** to
+  **World #10** plate: gold, silver and bronze for the first three, and crimson for the rest. If two have as many, the one who got there first leads. It updates every minute.
 - Sixteen little koi ponds line the ring road, with bridges, stone lanterns and fish that swim.
 - Leaving gives up your bases. Gold, Shadow Shards, upgrades, rebirths, boosts and your 20 best ninjas are saved.
 
