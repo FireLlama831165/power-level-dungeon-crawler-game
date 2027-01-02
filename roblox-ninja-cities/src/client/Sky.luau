@@ -44,6 +44,68 @@ function Sky.at(now: number): (number, Look, Look, number, string)
 	return hour, look, look, 0, look.name
 end
 
+-- How red the sky is, from 0 to 1. A Blood Moon fades in and out over BLOOD_FADE seconds.
+local BLOOD_FADE = 15
+function Sky.blood(now: number): number
+	local into, left = Config.bloodMoon(now)
+	if not into or not left then
+		return 0
+	end
+	return math.clamp(math.min(into, left) / BLOOD_FADE, 0, 1)
+end
+
+-- The red moon. Roblox's own can't be recolored, so this one hangs far away exactly in front of it. Mountains hide it
+-- as they would the real one.
+local MOON_AWAY, MOON_SIZE = 4000, 1500 -- studs
+local moon: Part
+local moonPieces: { { piece: Frame, clear: number } } = {}
+local function buildMoon()
+	moon = Instance.new("Part")
+	moon.Name = "BloodMoon"
+	moon.Size = Vector3.one
+	moon.Transparency = 1
+	moon.Anchored = true
+	moon.CanCollide = false
+	moon.CanQuery = false
+	moon.CanTouch = false
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Face"
+	gui.Size = UDim2.fromScale(MOON_SIZE * 1.6, MOON_SIZE * 1.6)
+	gui.LightInfluence = 0
+	gui.MaxDistance = math.huge
+	gui.Adornee = moon
+	gui.Parent = moon
+	local function round(parent: Instance, x: number, y: number, size: number, color: Color3, clear: number): Frame
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(x, y)
+		f.Size = UDim2.fromScale(size, size)
+		f.BackgroundColor3 = color
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = f
+		f.Parent = parent
+		table.insert(moonPieces, { piece = f, clear = clear })
+		return f
+	end
+	for i = 1, 6 do -- glow
+		round(gui, 0.5, 0.5, 1 - (i - 1) * 0.06, rgb(255, 40, 30), 0.95 - i * 0.012)
+	end
+	local face = round(gui, 0.5, 0.5, 0.625, rgb(255, 255, 255), 0)
+	local shading = Instance.new("UIGradient")
+	shading.Color = ColorSequence.new(rgb(255, 92, 66), rgb(150, 10, 18))
+	shading.Rotation = 55
+	shading.Parent = face
+	for _, crater in { { 0.3, 0.34, 0.22 }, { 0.62, 0.26, 0.13 }, { 0.68, 0.56, 0.26 }, { 0.38, 0.68, 0.17 }, { 0.2, 0.55, 0.09 }, { 0.52, 0.46, 0.1 }, { 0.56, 0.82, 0.1 }, { 0.44, 0.15, 0.08 } } do
+		round(face, crater[1], crater[2], crater[3], rgb(112, 6, 16), 0.5)
+		round(face, crater[1] + crater[3] * 0.07, crater[2] + crater[3] * 0.07, crater[3] * 0.8, rgb(168, 22, 26), 0.45)
+	end
+end
+
+local MOON = 18 -- degrees across, for Roblox's own moon
+local sky: Sky
 local air: Atmosphere
 local clouds: Clouds
 local grade: ColorCorrectionEffect
@@ -57,14 +119,15 @@ function Sky.start(map: Instance)
 		return thing
 	end
 	air = (Lighting:FindFirstChildOfClass("Atmosphere") or add("Atmosphere", Lighting)) :: Atmosphere
-	local sky = add("Sky", Lighting) :: any -- Roblox's own sky, with more stars and a bigger moon
+	sky = add("Sky", Lighting) -- Roblox's own sky, with more stars and a bigger moon
 	sky.StarCount = 5000
-	sky.MoonAngularSize = 18
+	sky.MoonAngularSize = MOON
 	sky.SunAngularSize = 18
 	grade = add("ColorCorrectionEffect", Lighting)
 	clouds = add("Clouds", workspace.Terrain)
 	clouds.Cover = 0.52
 	clouds.Density = 0.3
+	buildMoon()
 	for _, thing in map:GetDescendants() do
 		if thing:IsA("BasePart") and (thing.Name == "LanternLight" or thing.Name == "LampLight" or thing.Name == "Embers") then
 			local light = Instance.new("PointLight")
@@ -80,7 +143,11 @@ end
 
 local last = -1
 local lampsAt = -1
+local bloodAt = 0
 function Sky.update(now: number)
+	if bloodAt > 0 and workspace.CurrentCamera then -- keeps up with the camera on every frame
+		moon.Position = workspace.CurrentCamera.CFrame.Position + Lighting:GetMoonDirection() * MOON_AWAY
+	end
 	if now - last < 0.05 and now >= last then
 		return -- twenty times a second looks smooth, as the sun moves so slowly
 	end
@@ -100,6 +167,23 @@ function Sky.update(now: number)
 	air.Glare = mix(a.glare, b.glare)
 	clouds.Color = a.cloud:Lerp(b.cloud, t)
 	clouds.Enabled = not Sky.low
+
+	local blood = Sky.blood(now)
+	if blood > 0 then -- everything turns slightly red, and the air and clouds more so
+		Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(rgb(150, 84, 98), blood)
+		grade.TintColor = grade.TintColor:Lerp(rgb(255, 208, 202), blood)
+		air.Color = air.Color:Lerp(rgb(150, 34, 38), blood)
+		air.Decay = air.Decay:Lerp(rgb(74, 10, 20), blood)
+		clouds.Color = clouds.Color:Lerp(rgb(120, 30, 36), blood)
+	end
+	if blood ~= bloodAt then
+		bloodAt = blood
+		sky.MoonAngularSize = MOON * (1 - blood)
+		for _, item in moonPieces do
+			item.piece.BackgroundTransparency = 1 - (1 - item.clear) * blood
+		end
+		moon.Parent = if blood > 0 then workspace else nil
+	end
 
 	-- Lamps change in small steps, and stay off in Low Detail
 	local glow = if Sky.low then 0 else math.floor(mix(a.lamps, b.lamps) * 20 + 0.5) / 20

@@ -108,6 +108,10 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	elseif kind == "master" then
 		cloth = Color3.fromRGB(22, 16, 34)
 		scale *= 1.05
+	elseif kind == "demon" then
+		cloth = Color3.fromRGB(104, 14, 20)
+		glow = Color3.fromRGB(255, 62, 30)
+		scale *= 1.2
 	end
 	local team = Config.CityColors[owner] or Config.NEUTRAL_COLOR
 	local METAL, NEON, FABRIC = Enum.Material.Metal, Enum.Material.Neon, Enum.Material.Fabric
@@ -182,7 +186,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	piece(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso, FABRIC)
 	piece(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * turn(0, 0, 0.7), team, torso, FABRIC)
 	local skull = piece(Vector3.new(1.35, 1.25, 1.25), at(0, 1.5, 0), cloth, torso)
-	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), SKIN, skull)
+	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), if kind == "demon" then Color3.fromRGB(64, 10, 14) else SKIN, skull)
 	for _, side in { -1, 1 } do
 		-- eyes begin to glow from level 20
 		extra(Vector3.new(0.2, if level >= 20 then 0.16 else 0.24, 0.08), at(side * 0.27, 0.08, -0.67) * turn(0, 0, if level >= 20 then side * 0.25 else 0), if level >= 20 then glow else DARK, skull, if level >= 20 then NEON else nil)
@@ -311,11 +315,12 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 
 	---------------------------------------------------------------- head
 
-	if gear.plate and kind ~= "oni" then
+	local masked = kind == "oni" or kind == "demon" -- wears its own face and shoulders
+	if gear.plate and not masked then
 		extra(Vector3.new(0.8, 0.3, 0.1), at(0, 0.4, -0.7), metal, skull, METAL)
 		extra(Vector3.new(0.16, 0.16, 0.12), at(0, 0.4, -0.72) * turn(0, 0, math.pi / 4), team, skull)
 	end
-	if gear.mask and kind ~= "oni" then
+	if gear.mask and not masked then
 		extra(Vector3.new(1.15, 0.45, 0.2), at(0, -0.34, -0.62), metal, skull, METAL)
 		for i = -1, 1 do
 			extra(Vector3.new(0.08, 0.28, 0.06), at(i * 0.25, -0.34, -0.74), DARK, skull)
@@ -632,6 +637,32 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 			piece(Vector3.new(1, 0.9, 1.2), at(side * 1.2, 0.75, 0), cloth, torso)
 		end
 	end
+	if kind == "demon" then -- curved horns, burning eyes, fangs, leathery wings and a barbed tail
+		local hide, ember = Color3.fromRGB(58, 8, 14), Color3.fromRGB(255, 170, 40)
+		piece(Vector3.new(1.3, 0.5, 0.24), at(0, -0.34, -0.62), hide, skull)
+		piece(Vector3.new(1.3, 0.2, 0.3), at(0, 0.38, -0.62), hide, skull) -- heavy brow
+		for _, side in { -1, 1 } do
+			piece(Vector3.new(0.4, 0.17, 0.12), at(side * 0.3, 0.14, -0.7) * turn(0, 0, side * 0.35), ember, skull, NEON)
+			extra(Vector3.new(0.13, 0.42, 0.13), at(side * 0.34, -0.42, -0.78), BONE, skull)
+			piece(Vector3.new(0.4, 0.8, 0.4), at(side * 0.62, 0.8, -0.1) * turn(0, 0, -side * 0.75), BONE, skull)
+			piece(Vector3.new(0.3, 0.8, 0.3), at(side * 0.98, 1.34, -0.14) * turn(0, 0, -side * 0.1), BONE, skull)
+			extra(Vector3.new(0.18, 0.55, 0.18), at(side * 0.9, 1.9, -0.2) * turn(0, 0, side * 0.45), ember, skull, NEON)
+			extra(Vector3.new(0.34, 0.9, 0.34), at(side * 1.25, 1.25, 0) * turn(0, 0, -side * 0.5), BONE, torso) -- shoulder spikes
+			local hinge = at(side * 0.45, 0.7, 0.75)
+			piece(Vector3.new(0.2, 3, 0.2), hinge * turn(0, side * -0.3, -side * 0.9) * at(0, 1.5, 0), hide, torso)
+			for i = 0, 3 do -- skin stretched between the wing's fingers
+				local long = 2.9 - i * 0.45
+				local cf = hinge * turn(0, side * -0.3, -side * (1.05 + i * 0.3)) * at(0, long / 2 + 0.1, 0.03 * i)
+				piece(Vector3.new(0.85, long, 0.07), cf, if i % 2 == 0 then cloth else hide, torso, FABRIC)
+				extra(Vector3.new(0.1, long + 0.35, 0.12), cf * at(-side * 0.4, 0.1, 0), glow, torso, NEON)
+			end
+		end
+		for i = 0, 4 do -- tail
+			extra(Vector3.new(0.3 - i * 0.03, 0.3 - i * 0.03, 0.7), at(0, -1 - math.sin(i * 0.6) * 0.5, 0.8 + i * 0.5) * turn(0.3 - i * 0.2, 0, 0), cloth, torso)
+		end
+		extra(Vector3.new(0.6, 0.12, 0.6), at(0, -1.25, 3.3) * turn(0, math.pi / 4, 0), glow, torso, NEON)
+		disc(3.6, 0.1, at(0, 0.1, 0), glow, nil, NEON, 0.6)
+	end
 	if kind == "master" then
 		disc(4.2, 0.2, at(0, 0.15, 0), (fighter :: any).color, nil, NEON, 0.4)
 	end
@@ -652,7 +683,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	label.Font = (Enum.Font :: any)[Config.FONT]
 	label.TextScaled = true
 	label.TextColor3 = if fighter then fighter.color elseif tier >= 2 then glow:Lerp(WHITE, 0.4) else WHITE
-	label.Text = if kind then Config.Market[kind].name .. " " .. level else "Lv " .. level
+	label.Text = if fighter then (fighter.name or Config.Market[kind :: string].name) .. " " .. level else "Lv " .. level
 	label.Parent = gui
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 2

@@ -135,7 +135,26 @@ function hooks.bonusStart(base: any)
 	views.bases[base.id] = World.bonus(base)
 end
 
-function hooks.eventStart()
+-- When the next event is, and how long its Blood Moon lasts if it is one. started: whether one is starting right now.
+function hooks.schedule(started: boolean): (number, number)
+	local clock = workspace:GetServerTimeNow()
+	local _, left = Config.bloodMoon(clock)
+	if left and left > 80 and not started then -- a new server that missed the start joins in, once a player is here
+		return 20, left - 20
+	end
+	local wait = Config.eventWait(clock)
+	if started and wait < Config.EVENT_EVERY / 2 then
+		wait += Config.EVENT_EVERY -- this one started a moment early
+	end
+	local _, blood = Config.bloodMoon(clock + wait + 1)
+	return wait, if blood then blood + 1 else 0
+end
+
+function hooks.eventStart(blood: boolean)
+	if blood then
+		notice:FireAllClients("A Blood Moon rises! Demons hold the Bonus Cities. Take them for Shadow Shards!", BAD, "boom")
+		return
+	end
 	notice:FireAllClients("Bonus Cities are up, and a hooded dealer is at the stall in your city!", GOOD, "march")
 end
 
@@ -144,7 +163,7 @@ function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: numb
 	views.bases[base.id] = nil
 	local player = seats[winner]
 	if player then
-		local prize = if base.prize == "coins" then Config.short(amount) .. " gold" else amount .. " Lv " .. level .. " ninjas"
+		local prize = if base.prize == "coins" then Config.short(amount) .. " gold" elseif base.prize == "shards" then amount .. " Shadow Shards" else amount .. " Lv " .. level .. " ninjas"
 		notice:FireClient(player, "You held a Bonus City longest (" .. math.floor(seconds) .. "s) and won " .. prize .. "!", GOOD, "upgrade")
 	end
 end
@@ -185,6 +204,11 @@ function hooks.shot(tower: any, unit: any)
 end
 
 sim = newSim(Config, hooks)
+do
+	local wait, blood = hooks.schedule(false)
+	sim.nextEvent = sim.now + wait
+	sim.bloodFor = blood
+end
 views = World.build(sim.bases)
 sim.start()
 
@@ -244,7 +268,7 @@ local function showBases()
 			local leader, seconds = sim.leader(base)
 			model:SetAttribute("Prize", base.prize)
 			model:SetAttribute("Leader", leader)
-			text = (if base.prize == "coins" then "Bonus City: Gold" else "Bonus City: Ninjas") .. "\n"
+			text = (if base.prize == "coins" then "Bonus City: Gold" elseif base.prize == "shards" then "Demon City: Shards" else "Bonus City: Ninjas") .. "\n"
 			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerTitle(leader) .. " " .. math.floor(seconds) .. "s"
 		end
 		if view.label.Text ~= text then
@@ -325,11 +349,39 @@ local function atStall(lane: number): boolean
 	return (root.Position - views.cities[lane].stall.counter.Position).Magnitude <= Config.STALL_RANGE + 6
 end
 
+-- Puts a player's character back in their city. Returns whether there was a living one to move.
+local function bringHome(player: Player, lane: number): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if character and root and humanoid and humanoid.Health > 0 then
+		root.AssemblyLinearVelocity = Vector3.zero
+		character:PivotTo(views.cities[lane].spawn.CFrame * CFrame.new(0, 4, 0))
+		return true
+	end
+	return false
+end
+
+-- Nothing should get past the cliffs, but a glitch might: anyone outside them, under the ground or far above it goes home.
+local function catchStrays()
+	for lane, player in seats do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			local at = root.Position
+			if math.sqrt(at.X ^ 2 + at.Z ^ 2) > Config.EDGE_DISTANCE + 8 or at.Y < -12 or at.Y > 400 then
+				bringHome(player, lane)
+			end
+		end
+	end
+end
+
 local homeReady: { [Player]: number } = {} -- when each player can next use the Home button
 
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
+	workspace:SetAttribute("EventBlood", if eventOn then sim.blood else sim.bloodFor > 0) -- the one that is on, or the next one
 	workspace:SetAttribute("Crowned", sim.crowned)
 	workspace:SetAttribute("EventSeconds", math.max(0, math.ceil((if eventOn then sim.eventEnds else sim.nextEvent) - sim.now)))
 	for lane, city in sim.cities do
@@ -627,12 +679,7 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		if wait > 0 then
 			return false, "You can go home again in " .. wait .. "s."
 		end
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if character and root and humanoid and humanoid.Health > 0 then
-			root.AssemblyLinearVelocity = Vector3.zero
-			character:PivotTo(views.cities[lane].spawn.CFrame * CFrame.new(0, 4, 0))
+		if bringHome(player, lane) then
 			homeReady[player] = sim.now + Config.HOME_COOLDOWN
 		end
 		return nil, nil
@@ -690,6 +737,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if second >= 1 then
 		second = 0
 		table.clear(budget)
+		catchStrays()
 	end
 	if crownCheck >= Config.CROWN_CHECK then
 		crownCheck = 0

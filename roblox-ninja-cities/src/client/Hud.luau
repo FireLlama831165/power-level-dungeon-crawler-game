@@ -143,6 +143,8 @@ local function drawShard(icon: Frame)
 	})
 end
 
+local BLOOD = Color3.fromRGB(255, 84, 76) -- Blood Moon
+
 local function drawIcon(parent: Instance, kind: string, position: UDim2, size: number): Frame
 	local icon = make("Frame", parent, {
 		Name = "Icon",
@@ -1048,14 +1050,18 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 	dot("main", 140, 140, 46, 18)
 	local bonusCoins: { Frame } = {}
+	local bonusShards: { Frame } = {}
+	local bonusRims: { UIStroke } = {}
 	for gap = 1, Config.MAX_PLAYERS do -- hidden until a Bonus City pops up there
 		local x, y = spot(gap + 0.5, Config.RING_DISTANCE)
 		local bonus = dot("bonus" .. gap, x, y, 30, 15)
 		bonus.Visible = false
 		bonusCoins[gap] = drawIcon(bonus, "gold", UDim2.fromOffset(4, 4), 22)
+		bonusShards[gap] = drawIcon(bonus, "shard", UDim2.fromOffset(4, 4), 22)
 		local stroke = bonus:FindFirstChildOfClass("UIStroke") :: UIStroke
 		stroke.Color = GOLD
 		stroke.Thickness = 3
+		bonusRims[gap] = stroke
 	end
 	for id, b in dots do
 		if string.sub(id, 1, 4) ~= "city" then
@@ -1433,25 +1439,30 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		active.Text = if #running > 0 then table.concat(running, "  ") else "1 shard for each minute you play"
 	end
 
-	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest
-	function hud.setEvent(on: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
+	-- blood: whether this event, or the next one if none is on, is a Blood Moon
+	-- prizes and leaders: Bonus City id -> "coins", "ninjas" or "shards", and the lane that has held it longest
+	function hud.setEvent(on: boolean, blood: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
 		local winning = 0
 		for gap = 1, Config.MAX_PLAYERS do
 			local id = "bonus" .. gap
 			dots[id].Visible = prizes[id] ~= nil
-			dots[id].Text = if prizes[id] == "coins" then "" else "+" .. Config.PRIZE_NINJAS
+			dots[id].Text = if prizes[id] ~= "ninjas" then "" else "+" .. Config.PRIZE_NINJAS
 			bonusCoins[gap].Visible = prizes[id] == "coins"
+			bonusShards[gap].Visible = prizes[id] == "shards"
+			bonusRims[gap].Color = if blood then BLOOD else GOLD
 			if leaders[id] == lane then
 				winning += 1
 			end
 		end
 		local clock = string.format("%d:%02d", seconds // 60, seconds % 60)
+		event.TextColor3 = if blood then BLOOD else GOLD
+		local name = if blood then "Blood Moon: " else "Bonus Cities: "
 		if not on then
-			event.Text = "Next Bonus Cities in " .. clock
+			event.Text = (if blood then "Blood Moon in " else "Next Bonus Cities in ") .. clock
 		elseif winning > 0 then
-			event.Text = "Bonus Cities: " .. clock .. " left. You lead " .. winning .. "!"
+			event.Text = name .. clock .. " left. You lead " .. winning .. "!"
 		else
-			event.Text = "Bonus Cities: " .. clock .. " left. Pick a gold dot!"
+			event.Text = name .. clock .. (if blood then " left. Pick a red dot!" else " left. Pick a gold dot!")
 		end
 	end
 

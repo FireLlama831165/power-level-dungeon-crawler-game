@@ -27,7 +27,7 @@ local built = 0
 local thrones, captures, first = 0, 0, {}
 sim = newSim(Config, {
 	bonusEnd = function(base, winner, seconds, amount, level)
-		print(string.format("  bonus %-6s winner %d held %3ds  prize %s %s (income %s/s)", base.prize, winner, seconds, Config.short(amount), if level > 0 then "x Lv " .. level else "coins", if winner > 0 then Config.short(sim.income(winner)) else "-"))
+		print(string.format("  bonus %-6s winner %d held %3ds  prize %s %s (income %s/s)", base.prize, winner, seconds, Config.short(amount), if level > 0 then "x Lv " .. level else base.prize, if winner > 0 then Config.short(sim.income(winner)) else "-"))
 	end,
 	died = function() deaths += 1 end,
 	owner = function(base, _)

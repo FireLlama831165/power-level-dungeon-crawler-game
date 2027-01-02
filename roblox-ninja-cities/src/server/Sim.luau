@@ -33,7 +33,7 @@ export type Base = {
 	capturer: number,
 	lastFight: number,
 	guard: number, -- level of its original defenders
-	prize: string?, -- Bonus Cities only: "coins" or "ninjas"
+	prize: string?, -- Bonus Cities only: "coins", "ninjas" or, under a Blood Moon, "shards"
 	defenses: { [string]: number }, -- steps built of each of Config.Defenses
 	nextBlast: number, -- when its cannon can fire again
 	held: { [number]: number }, -- Bonus Cities only: seconds held by each lane
@@ -76,6 +76,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		cities = {} :: { [number]: City },
 		nextEvent = Config.EVENT_EVERY,
 		eventEnds = 0, -- 0 when no event is on
+		bloodFor = 0, -- seconds of Blood Moon at the next event, 0 for an ordinary one
+		blood = false, -- whether the event that is on is a Blood Moon
 		today = function(): number -- which day it is, in UTC
 			return os.time() // 86400
 		end,
@@ -230,8 +232,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		local garrison = Config.Garrison[base.kind]
 		setTowers(base, base.guard)
-		for _ = 1, garrison.count do
-			local unit = newUnit(0, base.guard, base.x, base.z)
+		local demons = base.prize == "shards"
+		for _ = 1, if demons then Config.BLOOD_DEMONS else garrison.count do
+			local unit = newUnit(0, base.guard, base.x, base.z, if demons then "demon" else nil)
 			unit.baseId = base.id
 			unit.x, unit.z = restSpot(unit, base)
 		end
@@ -1112,34 +1115,41 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			local level = math.max(city.best - Config.PRIZE_NINJAS_BELOW, city.startLevel + 1)
 			return Config.PRIZE_NINJAS, math.min(level, Config.MAX_LEVEL)
 		end
+		if kind == "shards" then
+			return Config.bloodShards(city.best), 0
+		end
 		local byIncome = Sim.income(lane) * Config.PRIZE_INCOME_SECONDS
 		local byBest = Config.ninjaIncome(city.best) * Config.PRIZE_BEST_NINJA_SECONDS
 		return math.floor(math.max(byIncome, byBest)), 0
 	end
 
-	function Sim.startEvent()
-		local weakest = Config.MAX_LEVEL
+	-- bloodFor: how many seconds of Blood Moon there are, if it is one.
+	function Sim.startEvent(bloodFor: number?)
+		Sim.blood = (bloodFor or 0) > 0
+		local weakest, strongest = Config.MAX_LEVEL, 1
 		for _, city in Sim.cities do
 			weakest = math.min(weakest, city.best)
+			strongest = math.max(strongest, city.best)
 			table.clear(city.bought)
 		end
 		eventCount += 1
-		Sim.eventEnds = Sim.now + Config.EVENT_LENGTH
+		Sim.eventEnds = Sim.now + (if Sim.blood then bloodFor :: number else Config.EVENT_LENGTH)
 		local spacing = Config.MAX_PLAYERS // Config.EVENT_CITIES
 		for i = 1, Config.EVENT_CITIES do
 			local gap = (i - 1) * spacing + eventCount % spacing + 1
 			local x, z = Config.ringPosition(gap * 2)
 			local base = addBase("bonus" .. gap, "bonus", 0, -1, x, z, Config.BASE_RADIUS)
-			base.guard = math.max(1, weakest - Config.EVENT_GUARD_BELOW)
-			base.prize = if (i + eventCount // spacing) % 2 == 0 then "coins" else "ninjas"
+			base.guard = math.max(1, if Sim.blood then strongest - Config.BLOOD_GUARD_BELOW else weakest - Config.EVENT_GUARD_BELOW)
+			base.prize = if Sim.blood then "shards" elseif (i + eventCount // spacing) % 2 == 0 then "coins" else "ninjas"
 			emit("bonusStart", base)
 			Sim.resetBase(base)
 		end
-		emit("eventStart")
+		emit("eventStart", Sim.blood)
 	end
 
 	function Sim.endEvent()
 		Sim.eventEnds = 0
+		Sim.blood = false
 		local ending: { Base } = {}
 		for _, base in Sim.bases do
 			if base.kind == "bonus" then
@@ -1162,6 +1172,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				amount, level = Sim.prize(winner, prize)
 				if prize == "coins" then
 					Sim.cities[winner].coins += amount
+				elseif prize == "shards" then
+					Sim.cities[winner].tokens += amount
 				else
 					for _ = 1, amount do
 						award(winner, level)
@@ -1184,9 +1196,17 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		if Sim.now >= Sim.nextEvent then
-			Sim.nextEvent += Config.EVENT_EVERY
-			if Sim.eventEnds == 0 and next(Sim.cities) then
-				Sim.startEvent()
+			local bloodFor = Sim.bloodFor
+			local starting = Sim.eventEnds == 0 and next(Sim.cities) ~= nil
+			if on.schedule then -- the real game goes by the clock, see Main
+				local wait: number, blood: number = (on.schedule :: any)(starting)
+				Sim.bloodFor = blood
+				Sim.nextEvent = Sim.now + wait
+			else
+				Sim.nextEvent += Config.EVENT_EVERY
+			end
+			if starting then
+				Sim.startEvent(bloodFor)
 			end
 		end
 	end

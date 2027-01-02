@@ -165,6 +165,53 @@ sim.cities[1].best = 15
 local _, highLevel = sim.prize(1, "ninjas")
 check("prizes grow with the player", lowLevel == 8 - Config.PRIZE_NINJAS_BELOW and highLevel == 15 - Config.PRIZE_NINJAS_BELOW and sim.prize(1, "coins") > lowCoins * 50)
 
+-- Blood Moon
+do
+	local sim = fresh(1, 2)
+	sim.cities[1].best, sim.cities[2].best = 20, 8
+	sim.bloodFor = 300
+	sim.nextEvent = sim.now + 1
+	run(sim, 2)
+	local cities, demons, others = {}, 0, 0
+	for id, base in sim.bases do
+		if base.kind == "bonus" then table.insert(cities, id) end
+	end
+	for _, unit in sim.units do
+		if unit.owner == 0 and string.sub(unit.baseId or "", 1, 5) == "bonus" then
+			if unit.kind == "demon" and unit.level == 20 - Config.BLOOD_GUARD_BELOW then demons += 1 else others += 1 end
+		end
+	end
+	check("a Blood Moon fills four cities with demons", sim.blood and #cities == 4 and demons == 4 * Config.BLOOD_DEMONS and others == 0)
+	check("they are as strong as the best player here calls for", sim.bases[cities[1]].guard == 18 and sim.bases[cities[1]].level == 18)
+	check("every Blood Moon city pays in shards", sim.bases[cities[1]].prize == "shards" and sim.bases[cities[4]].prize == "shards")
+	run(sim, Config.EVENT_LENGTH + 20)
+	check("a Blood Moon lasts longer than other events", sim.eventEnds > 0)
+	sim.bases[cities[1]].held = { [1] = 50, [2] = 20 }
+	sim.bases[cities[2]].held = { [2] = 20 }
+	local one, two = sim.cities[1].tokens, sim.cities[2].tokens
+	sim.endEvent()
+	local demonsLeft = 0
+	for _, unit in sim.units do demonsLeft += if unit.kind == "demon" then 1 else 0 end
+	check("the longest holders get shards, more at higher levels", sim.cities[1].tokens == one + 15 and sim.cities[2].tokens == two + 12)
+	check("the demons leave with the moon", demonsLeft == 0 and not sim.blood)
+	sim.startEvent()
+	local ordinary = nil
+	for _, base in sim.bases do if base.kind == "bonus" then ordinary = base end end
+	check("ordinary events still follow the weakest player", ordinary.guard == 8 - Config.EVENT_GUARD_BELOW)
+	check("the next event is an ordinary one", not sim.blood and sim.bases[cities[1]] == nil or sim.bases[cities[1]].prize ~= "shards")
+
+	local starts, last = 0, nil
+	for clock = 0, 86399 do
+		local into, left = Config.bloodMoon(clock)
+		if into and not last then
+			starts += 1
+			assert(into == 0 and left == 300 and Config.eventWait(clock) == Config.EVENT_EVERY and Config.eventWait(clock - 1) == 1, "off the clock")
+		end
+		last = into
+	end
+	check("a Blood Moon every hour, starting along with the Bonus Cities", starts == 24)
+end
+
 -- bonus ninjas with a full city, and moving between every kind of stop
 sim = fresh(3)
 give(sim, 3, Config.PADS, 4)

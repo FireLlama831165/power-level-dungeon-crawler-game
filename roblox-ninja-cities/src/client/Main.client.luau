@@ -767,7 +767,7 @@ while true do
 		welcome = player:GetAttribute("Welcome") or false,
 		untilReset = 86400 - math.floor(workspace:GetServerTimeNow()) % 86400,
 	})
-	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
+	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventBlood") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	table.sort(mine, function(a: any, b: any)
 		return a.id < b.id
 	end)

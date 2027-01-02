@@ -27,6 +27,12 @@ two bases on the way and hold the Main City in the middle.
 - Every 10 minutes, four Bonus Cities appear on the ring road for 2.5 minutes. Whoever holds one
   longest wins its prize: gold (the coin) or three ninjas (+3), scaled to the winner's own level.
   They don't count towards the money multiplier.
+- Cliffs and mountains close off the field on every side, and nobody can leave it. Anyone who gets out through a glitch is
+  put back in their own city within a second.
+- Once an hour, five minutes before the hour, a **Blood Moon** rises for a whole night. The moon turns red, everything takes on a
+  red tint, and that night's Bonus Cities turn from gold to red and are held by demons, two levels below the best ninja of the strongest player on the
+  server. They pay Shadow Shards: 10, plus 1 for every 4 levels of your best
+  ninja, for each city you held longest. Bonus Cities come at the same times on every server, so the two start together.
 - You earn 1 Shadow Shard for each minute you play. Every home city has a Black Market stall. A hooded
   dealer appears there with the Bonus Cities and leaves when they do. Walk up to your own stall to trade: they sell boosts (double money, double spawning, War Drums) and special fighters two or three levels below your best ninja.
   Fighters keep their powers when merged with an ordinary ninja. Merge All only merges two fighters of the same kind.
@@ -144,7 +150,8 @@ The controls are in `src/client/Pad.luau`.
 
 Before release:
 
-1. Fill in the [content rating questionnaire](https://create.roblox.com/docs/en-us/production/promotion/content-ratings).
+1. Fill in the [content rating questionnaire](https://create.roblox.com/docs/en-us/production/promotion/content-ratings). The game has
+   fantasy fighting without blood, and demons and a red moon at the Blood Moon, so answer about those truthfully.
    Roblox requires it for console games.
 2. Make sure Console is among the devices the game can be played on, in its settings.
 3. In Studio, play with the [Controller Emulator](https://create.roblox.com/docs/en-us/studio/controller-emulator) set to

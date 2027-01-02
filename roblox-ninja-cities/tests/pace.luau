@@ -50,6 +50,7 @@ local function play(who)
 			won += 0.25
 			if won >= 1 then
 				won -= 1
+				city.tokens += Config.bloodShards(city.best) * Config.EVENT_EVERY / Config.BLOOD_EVERY * 4 -- their share of Blood Moons
 				city.coins += sim.prize(1, "coins")
 				local count, level = sim.prize(1, "ninjas")
 				for _ = 1, count do sim.spawnOnPad(1, level) end

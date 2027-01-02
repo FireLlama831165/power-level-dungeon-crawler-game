@@ -16,6 +16,7 @@ Config.MAIN_RADIUS = 52
 -- Seconds each of sunrise, day, sunset and night lasts, so the whole cycle is four times this
 Config.SKY_PHASE = 300
 
+Config.EDGE_DISTANCE = 612 -- where the cliffs around the field begin
 Config.RING_DISTANCE = 372 -- the ring road, just outside every city gate
 
 -- Merging
@@ -112,6 +113,14 @@ Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's i
 Config.PRIZE_NINJAS = 3
 Config.PRIZE_NINJAS_BELOW = 5 -- levels below the winner's best ninja
 
+-- Blood Moon: about once an hour a whole night turns red. Demons hold that night's Bonus Cities, which pay in Shadow
+-- Shards. Bonus Cities are timed to start with it, so keep four SKY_PHASEs a multiple of EVENT_EVERY.
+Config.BLOOD_EVERY = 3600
+Config.BLOOD_DEMONS = 5 -- in each city
+Config.BLOOD_GUARD_BELOW = 2 -- demons and their towers are this far below the best ninja of the strongest player on the server
+Config.BLOOD_SHARDS = 10 -- for holding a city longest, plus one more for every...
+Config.BLOOD_SHARD_LEVELS = 4 -- ...this many levels of the winner's best ninja
+
 Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
 
 -- Players see these currencies as Gold and Shadow Shards. The code and saves call them coins and tokens.
@@ -188,6 +197,7 @@ Config.Fighters = {
 	ronin = { hp = 1, damage = 2, below = 3, color = Color3.fromRGB(255, 170, 90) },
 	oni = { hp = 2.5, damage = 1, below = 3, color = Color3.fromRGB(255, 95, 85) },
 	master = { hp = 2, damage = 2, below = 2, color = Color3.fromRGB(205, 130, 255) },
+	demon = { hp = 1.5, damage = 1.25, below = 0, color = Color3.fromRGB(255, 70, 50), name = "Demon" }, -- Blood Moon defenders, never for sale
 }
 
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
@@ -239,6 +249,27 @@ end
 
 function Config.ninjaIncome(level: number): number
 	return Config.NINJA_INCOME * Config.NINJA_INCOME_GROWTH ^ (level - 1)
+end
+
+-- How far into a Blood Moon the clock is and how long until it ends, in seconds; nil when there is none.
+function Config.bloodMoon(clock: number): (number?, number?)
+	local cycle = Config.SKY_PHASE * 4
+	local every = math.max(1, math.floor(Config.BLOOD_EVERY / cycle + 0.5)) -- one night in this many
+	local into = clock % (cycle * every) - (cycle * every - Config.SKY_PHASE) -- it is the last night of them
+	if into < 0 then
+		return nil, nil
+	end
+	return into, Config.SKY_PHASE - into
+end
+
+-- Seconds until the next Bonus Cities. Every server keeps the same times, so that they start with the Blood Moon.
+function Config.eventWait(clock: number): number
+	return Config.EVENT_EVERY - (clock + Config.SKY_PHASE) % Config.EVENT_EVERY
+end
+
+-- Shadow Shards for holding a Blood Moon city longest, for a player with this best ninja.
+function Config.bloodShards(best: number): number
+	return Config.BLOOD_SHARDS + best // Config.BLOOD_SHARD_LEVELS
 end
 
 -- The level a black market fighter arrives at, for a player with this best ninja and upgrade.

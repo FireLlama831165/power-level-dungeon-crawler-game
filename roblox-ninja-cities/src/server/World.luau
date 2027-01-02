@@ -404,8 +404,8 @@ local function tree(parent: Instance, x: number, z: number, scale: number, bloss
 	end
 end
 
-local function pine(parent: Instance, x: number, z: number, scale: number)
-	local at = CFrame.new(x, 0, z)
+local function pine(parent: Instance, x: number, z: number, scale: number, y: number?)
+	local at = CFrame.new(x, y or 0, z)
 	column(parent, "Trunk", 1.6 * scale, 7 * scale, at, DARK_WOOD, M.Wood).CanCollide = true
 	local green = pick(GREENS)
 	for i = 0, 4 do
@@ -644,6 +644,64 @@ local function mountain(parent: Instance, x: number, z: number, height: number)
 		local cf = CFrame.new(x, height * t + height / 12 - 3, z) * CFrame.Angles(0, turn + i * 0.45, 0)
 		local color = if snowy then Color3.fromRGB(238, 244, 250) elseif i == 0 then GREENS[3] else shade(stone, 0.9 + t * 0.25)
 		deco(parent, "Mountain", Vector3.new(width, height / 6 + 2, width * 0.86), cf, color, if snowy then M.Snow elseif i == 0 then M.LeafyGrass else M.Rock)
+	end
+end
+
+-- The edge of the field: two rows of cliffs all the way around, each piece wider than its share so no gap is left,
+-- then two rows of mountains behind them. Players can't get through the cliffs, nor the unseen wall just in front.
+local function valley(map: Instance, nature: Instance)
+	local edge = Config.EDGE_DISTANCE
+	local walls = 48
+	for i = 1, walls do
+		local thick = 16
+		local cf = CFrame.Angles(0, i / walls * math.pi * 2, 0) * CFrame.new(0, 250, -edge - thick / 2)
+		local unseen = part(map, "Edge", Vector3.new(2 * (edge + thick) * math.tan(math.pi / walls) + 2, 600, thick), cf, Color3.new(1, 1, 1))
+		unseen.Transparency = 1
+		unseen.CanQuery = false
+		unseen.CastShadow = false
+	end
+	local count = 60
+	local rock = Color3.fromRGB(138, 134, 124)
+	for row = 0, 1 do
+		for i = 1, count do
+			local out = edge + 5 + row * 42 + random:NextNumber(0, 4)
+			local height = if row == 0 then random:NextNumber(20, 36) else random:NextNumber(50, 84)
+			local deep = 66
+			local width = 2 * (out + deep) * math.tan(math.pi / count) + 6
+			local frame = CFrame.Angles(0, (i + row / 2) / count * math.pi * 2, 0) * CFrame.new(0, 0, -out - deep / 2) * CFrame.Angles(0, random:NextNumber(-0.05, 0.05), 0)
+			local color = shade(rock, random:NextNumber(0.84, 1.08))
+			local face = part(nature, "Cliff", Vector3.new(width, height + 6, deep), frame * CFrame.new(0, height / 2 - 3, 0), color, M.Rock)
+			face.CastShadow = false
+			deco(nature, "CliffTop", Vector3.new(width + 1, 2.4, deep + 2), frame * CFrame.new(0, height + 0.6, 0), shade(GREENS[i % #GREENS + 1], random:NextNumber(0.85, 1)), M.LeafyGrass)
+			-- buttresses, leaning boulders and bands of other stone break up the face
+			for _ = 1, if row == 0 then 5 else 3 do
+				local tall = height * random:NextNumber(0.3, 0.92)
+				local size = Vector3.new(random:NextNumber(9, 21), tall + 8, random:NextNumber(7, 9))
+				local at = CFrame.new(random:NextNumber(-0.5, 0.5) * width, tall / 2 - 5, deep / 2 - 0.5)
+				local lean = CFrame.Angles(random:NextNumber(-0.14, -0.03), random:NextNumber(-0.3, 0.3), random:NextNumber(-0.16, 0.16))
+				deco(nature, "CliffLedge", size, frame * at * lean, shade(color, random:NextNumber(0.84, 1.14)), M.Rock)
+			end
+			for _, up in { 0.34, 0.68 } do
+				deco(nature, "CliffBand", Vector3.new(width, height * 0.07, 2), frame * CFrame.new(0, height * up, deep / 2) * CFrame.Angles(0, 0, random:NextNumber(-0.04, 0.04)), shade(color, 0.82), M.Slate)
+			end
+			if row == 0 then
+				for _ = 1, 2 do -- pines along the top
+					local spot = frame * Vector3.new(random:NextNumber(-0.45, 0.45) * width, height + 1, deep / 2 - random:NextNumber(6, 24))
+					pine(nature, spot.X, spot.Z, random:NextNumber(1.3, 2.3), spot.Y)
+				end
+			end
+		end
+	end
+	-- The foot of a mountain reaches about as far out as it is high
+	for i = 1, 40 do
+		local angle, height = i / 40 * math.pi * 2, random:NextNumber(110, 200)
+		local out = edge + 42 + height
+		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, height)
+	end
+	for i = 1, 26 do
+		local angle, height = (i + 0.5) / 26 * math.pi * 2, random:NextNumber(200, 270)
+		local out = edge + 130 + height
+		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, height)
 	end
 end
 
@@ -1151,28 +1209,37 @@ local function buildCity(map: Instance, lane: number): any
 end
 
 -- Lines and blocks set into the floor of a round base.
+-- Bonus Cities are gold all over, and red under a Blood Moon. Other bases are grey stone.
 local function floorPattern(model: Instance, base: any, spokes: number)
+	local stone, line, metal = STONE, DARK_STONE, M.Slate
+	if base.prize == "shards" then
+		stone, line = Color3.fromRGB(126, 34, 36), Color3.fromRGB(52, 12, 16)
+	elseif base.kind == "bonus" then
+		stone, line, metal = Color3.fromRGB(236, 190, 84), GOLD, M.Metal
+	end
 	local r = base.radius
 	for i = 1, spokes do
 		local turn = CFrame.new(base.x, World.GROUND, base.z) * CFrame.Angles(0, (i + 0.5) / spokes * math.pi * 2, 0)
-		deco(model, "Spoke", Vector3.new(1.2, 0.1, r * 0.55), turn * CFrame.new(0, 0, -r * 0.65), DARK_STONE, M.Slate)
+		deco(model, "Spoke", Vector3.new(1.2, 0.1, r * 0.55), turn * CFrame.new(0, 0, -r * 0.65), line, metal)
 	end
 	local around = math.floor(r * 1.1)
 	for i = 1, around do
 		local turn = CFrame.new(base.x, World.GROUND, base.z) * CFrame.Angles(0, i / around * math.pi * 2, 0)
-		deco(model, "EdgeStone", Vector3.new(r * 5.6 / around, 0.35, 2.2), turn * CFrame.new(0, 0, -r + 0.6), shade(STONE, random:NextNumber(0.72, 1)), M.Slate)
+		deco(model, "EdgeStone", Vector3.new(r * 5.6 / around, 0.35, 2.2), turn * CFrame.new(0, 0, -r + 0.6), shade(stone, random:NextNumber(0.72, 1)), M.Slate)
 		if i % 2 == 0 then
-			deco(model, "InnerStone", Vector3.new(r * 3.2 / around, 0.12, 1.4), turn * CFrame.new(0, 0, -r * 0.4), shade(STONE, 0.75), M.Slate)
+			deco(model, "InnerStone", Vector3.new(r * 3.2 / around, 0.12, 1.4), turn * CFrame.new(0, 0, -r * 0.4), shade(stone, 0.75), M.Slate)
 		end
 	end
 end
+
+local MOONFIRE = Color3.fromRGB(215, 24, 30) -- Blood Moon cities
 
 local function buildBase(map: Instance, base: any): any
 	local model = Instance.new("Model")
 	model.Name = base.id
 	local main = base.kind == "main"
 	local ring = disc(model, "Ring", base.radius + 2, World.GROUND - 0.1, base.x, base.z, Config.NEUTRAL_COLOR, M.Neon)
-	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) else STONE, M.Cobblestone)
+	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) elseif base.prize == "shards" then Color3.fromRGB(88, 50, 50) elseif base.kind == "bonus" then Color3.fromRGB(224, 200, 138) else STONE, M.Cobblestone)
 	floorPattern(model, base, if main then 16 else 8)
 
 	local paint: { BasePart } = { ring }
@@ -1214,13 +1281,38 @@ local function buildBase(map: Instance, base: any): any
 	else
 		local home = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
 		table.insert(flags, flagPole(model, home, 26, 1))
-		if base.kind == "bonus" then -- a pillar of light you can see from any city
-			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, M.Neon)
+		if base.kind == "bonus" then
+			local blood = base.prize == "shards"
+			-- a pillar of light you can see from any city
+			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), if blood then MOONFIRE else GOLD, M.Neon)
 			beacon.Shape = Enum.PartType.Cylinder
 			beacon.Transparency = 0.6
-			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), GOLD, 2, 14)
-			for i = 0, 5 do
-				ball(model, "Treasure", 1.4, home * Vector3.new(-5 + i * 0.9, 1 + (i % 2) * 0.6, -4 + (i % 3)), GOLD, M.Metal)
+			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), if blood then Color3.fromRGB(92, 16, 22) else GOLD, 2, 14)
+			for i = 0, 3 do -- fires around the edge
+				local spot = home * CFrame.Angles(0, (i + 0.5) * math.pi / 2, 0) * Vector3.new(0, 0, -base.radius * 0.94)
+				brazier(model, spot.X, spot.Z, 7)
+			end
+			if blood then -- scorched cracks that glow, and a heap of purple shards
+				for i = 0, 9 do
+					local turn = home * CFrame.Angles(0, i / 10 * math.pi * 2 + (i % 3) * 0.16, 0)
+					local long = 7 + i % 3 * 3
+					deco(model, "Crack", Vector3.new(0.5, 0.1, long), turn * CFrame.new(0, World.GROUND + 0.16, -7 - long / 2), MOONFIRE, M.Neon)
+					deco(model, "Crack", Vector3.new(0.35, 0.1, 4.5), turn * CFrame.new(0, World.GROUND + 0.16, -7 - long) * CFrame.Angles(0, if i % 2 == 0 then 0.7 else -0.7, 0) * CFrame.new(0, 0, -2), MOONFIRE, M.Neon)
+				end
+				for i = 0, 6 do
+					local tall = 2 + i % 3 * 0.9
+					local at = home * CFrame.new(-5 + (i % 4) * 1.2, World.GROUND + tall * 0.4, -4 + i // 4 * 1.3) * CFrame.Angles((i % 3 - 1) * 0.3, i, (i % 2 - 0.5) * 0.5)
+					deco(model, "Shard", Vector3.new(0.8, tall, 0.8), at, Color3.fromRGB(150, 70, 235), M.Neon)
+				end
+			else -- a shining sun inlaid in the floor, and a heap of treasure
+				for i = 0, 15 do
+					local long = if i % 2 == 0 then 8 else 5
+					local turn = home * CFrame.Angles(0, i / 16 * math.pi * 2, 0)
+					deco(model, "SunRay", Vector3.new(0.7, 0.1, long), turn * CFrame.new(0, World.GROUND + 0.16, -6.5 - long / 2), Color3.fromRGB(255, 205, 70), M.Neon)
+				end
+				for i = 0, 11 do
+					ball(model, "Treasure", 1.4, home * Vector3.new(-6 + i % 5 * 1.1, if i < 7 then 1 else 2, -4 + i % 3 * 1.1), GOLD, M.Metal)
+				end
 			end
 		else
 			for _, side in { -1, 1 } do -- sharpened stakes guard the sides, clear of the road
@@ -1421,11 +1513,8 @@ function World.build(bases: { [string]: any }): any
 	map.Name = "Map"
 	local size = 1280
 	-- Sits just under the terrain, in case any gap shows through.
-	part(map, "Earth", Vector3.new(size, 8, size), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
+	part(map, "Earth", Vector3.new(2000, 8, 2000), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
 	plantGrass(size)
-	for side = 0, 3 do -- unseen walls, so nobody walks off the edge of the world
-		part(map, "Edge", Vector3.new(size, 400, 4), CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.new(0, 190, size / 2), Color3.new(1, 1, 1)).Transparency = 1
-	end
 
 	local roads = Instance.new("Folder")
 	roads.Name = "Roads"
@@ -1550,11 +1639,7 @@ function World.build(bases: { [string]: any }): any
 	for i, frame in gardens do
 		koiPond(nature, frame, i)
 	end
-	for i = 1, 34 do
-		local angle = i / 34 * math.pi * 2
-		local out = random:NextNumber(760, 850)
-		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(90, 190))
-	end
+	valley(map, nature)
 	map.Parent = workspace
 	return views
 end

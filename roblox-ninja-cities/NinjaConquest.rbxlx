@@ -36,6 +36,7 @@ Config.MAIN_RADIUS = 52
 -- Seconds each of sunrise, day, sunset and night lasts, so the whole cycle is four times this
 Config.SKY_PHASE = 300
 
+Config.EDGE_DISTANCE = 612 -- where the cliffs around the field begin
 Config.RING_DISTANCE = 372 -- the ring road, just outside every city gate
 
 -- Merging
@@ -132,6 +133,14 @@ Config.PRIZE_BEST_NINJA_SECONDS = 300 -- ...or this much of their best ninja's i
 Config.PRIZE_NINJAS = 3
 Config.PRIZE_NINJAS_BELOW = 5 -- levels below the winner's best ninja
 
+-- Blood Moon: about once an hour a whole night turns red. Demons hold that night's Bonus Cities, which pay in Shadow
+-- Shards. Bonus Cities are timed to start with it, so keep four SKY_PHASEs a multiple of EVENT_EVERY.
+Config.BLOOD_EVERY = 3600
+Config.BLOOD_DEMONS = 5 -- in each city
+Config.BLOOD_GUARD_BELOW = 2 -- demons and their towers are this far below the best ninja of the strongest player on the server
+Config.BLOOD_SHARDS = 10 -- for holding a city longest, plus one more for every...
+Config.BLOOD_SHARD_LEVELS = 4 -- ...this many levels of the winner's best ninja
+
 Config.HOME_COOLDOWN = 15 -- seconds between uses of the Home button
 
 -- Players see these currencies as Gold and Shadow Shards. The code and saves call them coins and tokens.
@@ -208,6 +217,7 @@ Config.Fighters = {
 	ronin = { hp = 1, damage = 2, below = 3, color = Color3.fromRGB(255, 170, 90) },
 	oni = { hp = 2.5, damage = 1, below = 3, color = Color3.fromRGB(255, 95, 85) },
 	master = { hp = 2, damage = 2, below = 2, color = Color3.fromRGB(205, 130, 255) },
+	demon = { hp = 1.5, damage = 1.25, below = 0, color = Color3.fromRGB(255, 70, 50), name = "Demon" }, -- Blood Moon defenders, never for sale
 }
 
 Config.CityNames = { "Ember", "Frost", "Jade", "Storm", "Shadow", "Sun", "Blossom", "Tide" }
@@ -259,6 +269,27 @@ end
 
 function Config.ninjaIncome(level: number): number
 	return Config.NINJA_INCOME * Config.NINJA_INCOME_GROWTH ^ (level - 1)
+end
+
+-- How far into a Blood Moon the clock is and how long until it ends, in seconds; nil when there is none.
+function Config.bloodMoon(clock: number): (number?, number?)
+	local cycle = Config.SKY_PHASE * 4
+	local every = math.max(1, math.floor(Config.BLOOD_EVERY / cycle + 0.5)) -- one night in this many
+	local into = clock % (cycle * every) - (cycle * every - Config.SKY_PHASE) -- it is the last night of them
+	if into < 0 then
+		return nil, nil
+	end
+	return into, Config.SKY_PHASE - into
+end
+
+-- Seconds until the next Bonus Cities. Every server keeps the same times, so that they start with the Blood Moon.
+function Config.eventWait(clock: number): number
+	return Config.EVENT_EVERY - (clock + Config.SKY_PHASE) % Config.EVENT_EVERY
+end
+
+-- Shadow Shards for holding a Blood Moon city longest, for a player with this best ninja.
+function Config.bloodShards(best: number): number
+	return Config.BLOOD_SHARDS + best // Config.BLOOD_SHARD_LEVELS
 end
 
 -- The level a black market fighter arrives at, for a player with this best ninja and upgrade.
@@ -829,7 +860,26 @@ function hooks.bonusStart(base: any)
 	views.bases[base.id] = World.bonus(base)
 end
 
-function hooks.eventStart()
+-- When the next event is, and how long its Blood Moon lasts if it is one. started: whether one is starting right now.
+function hooks.schedule(started: boolean): (number, number)
+	local clock = workspace:GetServerTimeNow()
+	local _, left = Config.bloodMoon(clock)
+	if left and left > 80 and not started then -- a new server that missed the start joins in, once a player is here
+		return 20, left - 20
+	end
+	local wait = Config.eventWait(clock)
+	if started and wait < Config.EVENT_EVERY / 2 then
+		wait += Config.EVENT_EVERY -- this one started a moment early
+	end
+	local _, blood = Config.bloodMoon(clock + wait + 1)
+	return wait, if blood then blood + 1 else 0
+end
+
+function hooks.eventStart(blood: boolean)
+	if blood then
+		notice:FireAllClients("A Blood Moon rises! Demons hold the Bonus Cities. Take them for Shadow Shards!", BAD, "boom")
+		return
+	end
 	notice:FireAllClients("Bonus Cities are up, and a hooded dealer is at the stall in your city!", GOOD, "march")
 end
 
@@ -838,7 +888,7 @@ function hooks.bonusEnd(base: any, winner: number, seconds: number, amount: numb
 	views.bases[base.id] = nil
 	local player = seats[winner]
 	if player then
-		local prize = if base.prize == "coins" then Config.short(amount) .. " gold" else amount .. " Lv " .. level .. " ninjas"
+		local prize = if base.prize == "coins" then Config.short(amount) .. " gold" elseif base.prize == "shards" then amount .. " Shadow Shards" else amount .. " Lv " .. level .. " ninjas"
 		notice:FireClient(player, "You held a Bonus City longest (" .. math.floor(seconds) .. "s) and won " .. prize .. "!", GOOD, "upgrade")
 	end
 end
@@ -879,6 +929,11 @@ function hooks.shot(tower: any, unit: any)
 end
 
 sim = newSim(Config, hooks)
+do
+	local wait, blood = hooks.schedule(false)
+	sim.nextEvent = sim.now + wait
+	sim.bloodFor = blood
+end
 views = World.build(sim.bases)
 sim.start()
 
@@ -938,7 +993,7 @@ local function showBases()
 			local leader, seconds = sim.leader(base)
 			model:SetAttribute("Prize", base.prize)
 			model:SetAttribute("Leader", leader)
-			text = (if base.prize == "coins" then "Bonus City: Gold" else "Bonus City: Ninjas") .. "\n"
+			text = (if base.prize == "coins" then "Bonus City: Gold" elseif base.prize == "shards" then "Demon City: Shards" else "Bonus City: Ninjas") .. "\n"
 			text ..= if leader == 0 then "Unclaimed" else "Longest: " .. ownerTitle(leader) .. " " .. math.floor(seconds) .. "s"
 		end
 		if view.label.Text ~= text then
@@ -1019,11 +1074,39 @@ local function atStall(lane: number): boolean
 	return (root.Position - views.cities[lane].stall.counter.Position).Magnitude <= Config.STALL_RANGE + 6
 end
 
+-- Puts a player's character back in their city. Returns whether there was a living one to move.
+local function bringHome(player: Player, lane: number): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if character and root and humanoid and humanoid.Health > 0 then
+		root.AssemblyLinearVelocity = Vector3.zero
+		character:PivotTo(views.cities[lane].spawn.CFrame * CFrame.new(0, 4, 0))
+		return true
+	end
+	return false
+end
+
+-- Nothing should get past the cliffs, but a glitch might: anyone outside them, under the ground or far above it goes home.
+local function catchStrays()
+	for lane, player in seats do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			local at = root.Position
+			if math.sqrt(at.X ^ 2 + at.Z ^ 2) > Config.EDGE_DISTANCE + 8 or at.Y < -12 or at.Y > 400 then
+				bringHome(player, lane)
+			end
+		end
+	end
+end
+
 local homeReady: { [Player]: number } = {} -- when each player can next use the Home button
 
 local function showPlayers()
 	local eventOn = sim.eventEnds > 0
 	workspace:SetAttribute("EventOn", eventOn)
+	workspace:SetAttribute("EventBlood", if eventOn then sim.blood else sim.bloodFor > 0) -- the one that is on, or the next one
 	workspace:SetAttribute("Crowned", sim.crowned)
 	workspace:SetAttribute("EventSeconds", math.max(0, math.ceil((if eventOn then sim.eventEnds else sim.nextEvent) - sim.now)))
 	for lane, city in sim.cities do
@@ -1321,12 +1404,7 @@ local handlers: { [string]: (number, any, any) -> (boolean?, string?) } = {
 		if wait > 0 then
 			return false, "You can go home again in " .. wait .. "s."
 		end
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if character and root and humanoid and humanoid.Health > 0 then
-			root.AssemblyLinearVelocity = Vector3.zero
-			character:PivotTo(views.cities[lane].spawn.CFrame * CFrame.new(0, 4, 0))
+		if bringHome(player, lane) then
 			homeReady[player] = sim.now + Config.HOME_COOLDOWN
 		end
 		return nil, nil
@@ -1384,6 +1462,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if second >= 1 then
 		second = 0
 		table.clear(budget)
+		catchStrays()
 	end
 	if crownCheck >= Config.CROWN_CHECK then
 		crownCheck = 0
@@ -1711,7 +1790,7 @@ export type Base = {
 	capturer: number,
 	lastFight: number,
 	guard: number, -- level of its original defenders
-	prize: string?, -- Bonus Cities only: "coins" or "ninjas"
+	prize: string?, -- Bonus Cities only: "coins", "ninjas" or, under a Blood Moon, "shards"
 	defenses: { [string]: number }, -- steps built of each of Config.Defenses
 	nextBlast: number, -- when its cannon can fire again
 	held: { [number]: number }, -- Bonus Cities only: seconds held by each lane
@@ -1754,6 +1833,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		cities = {} :: { [number]: City },
 		nextEvent = Config.EVENT_EVERY,
 		eventEnds = 0, -- 0 when no event is on
+		bloodFor = 0, -- seconds of Blood Moon at the next event, 0 for an ordinary one
+		blood = false, -- whether the event that is on is a Blood Moon
 		today = function(): number -- which day it is, in UTC
 			return os.time() // 86400
 		end,
@@ -1908,8 +1989,9 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 		end
 		local garrison = Config.Garrison[base.kind]
 		setTowers(base, base.guard)
-		for _ = 1, garrison.count do
-			local unit = newUnit(0, base.guard, base.x, base.z)
+		local demons = base.prize == "shards"
+		for _ = 1, if demons then Config.BLOOD_DEMONS else garrison.count do
+			local unit = newUnit(0, base.guard, base.x, base.z, if demons then "demon" else nil)
 			unit.baseId = base.id
 			unit.x, unit.z = restSpot(unit, base)
 		end
@@ -2790,34 +2872,41 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			local level = math.max(city.best - Config.PRIZE_NINJAS_BELOW, city.startLevel + 1)
 			return Config.PRIZE_NINJAS, math.min(level, Config.MAX_LEVEL)
 		end
+		if kind == "shards" then
+			return Config.bloodShards(city.best), 0
+		end
 		local byIncome = Sim.income(lane) * Config.PRIZE_INCOME_SECONDS
 		local byBest = Config.ninjaIncome(city.best) * Config.PRIZE_BEST_NINJA_SECONDS
 		return math.floor(math.max(byIncome, byBest)), 0
 	end
 
-	function Sim.startEvent()
-		local weakest = Config.MAX_LEVEL
+	-- bloodFor: how many seconds of Blood Moon there are, if it is one.
+	function Sim.startEvent(bloodFor: number?)
+		Sim.blood = (bloodFor or 0) > 0
+		local weakest, strongest = Config.MAX_LEVEL, 1
 		for _, city in Sim.cities do
 			weakest = math.min(weakest, city.best)
+			strongest = math.max(strongest, city.best)
 			table.clear(city.bought)
 		end
 		eventCount += 1
-		Sim.eventEnds = Sim.now + Config.EVENT_LENGTH
+		Sim.eventEnds = Sim.now + (if Sim.blood then bloodFor :: number else Config.EVENT_LENGTH)
 		local spacing = Config.MAX_PLAYERS // Config.EVENT_CITIES
 		for i = 1, Config.EVENT_CITIES do
 			local gap = (i - 1) * spacing + eventCount % spacing + 1
 			local x, z = Config.ringPosition(gap * 2)
 			local base = addBase("bonus" .. gap, "bonus", 0, -1, x, z, Config.BASE_RADIUS)
-			base.guard = math.max(1, weakest - Config.EVENT_GUARD_BELOW)
-			base.prize = if (i + eventCount // spacing) % 2 == 0 then "coins" else "ninjas"
+			base.guard = math.max(1, if Sim.blood then strongest - Config.BLOOD_GUARD_BELOW else weakest - Config.EVENT_GUARD_BELOW)
+			base.prize = if Sim.blood then "shards" elseif (i + eventCount // spacing) % 2 == 0 then "coins" else "ninjas"
 			emit("bonusStart", base)
 			Sim.resetBase(base)
 		end
-		emit("eventStart")
+		emit("eventStart", Sim.blood)
 	end
 
 	function Sim.endEvent()
 		Sim.eventEnds = 0
+		Sim.blood = false
 		local ending: { Base } = {}
 		for _, base in Sim.bases do
 			if base.kind == "bonus" then
@@ -2840,6 +2929,8 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 				amount, level = Sim.prize(winner, prize)
 				if prize == "coins" then
 					Sim.cities[winner].coins += amount
+				elseif prize == "shards" then
+					Sim.cities[winner].tokens += amount
 				else
 					for _ = 1, amount do
 						award(winner, level)
@@ -2862,9 +2953,17 @@ return function(Config: any, hooks: { [string]: (...any) -> () }?)
 			end
 		end
 		if Sim.now >= Sim.nextEvent then
-			Sim.nextEvent += Config.EVENT_EVERY
-			if Sim.eventEnds == 0 and next(Sim.cities) then
-				Sim.startEvent()
+			local bloodFor = Sim.bloodFor
+			local starting = Sim.eventEnds == 0 and next(Sim.cities) ~= nil
+			if on.schedule then -- the real game goes by the clock, see Main
+				local wait: number, blood: number = (on.schedule :: any)(starting)
+				Sim.bloodFor = blood
+				Sim.nextEvent = Sim.now + wait
+			else
+				Sim.nextEvent += Config.EVENT_EVERY
+			end
+			if starting then
+				Sim.startEvent(bloodFor)
 			end
 		end
 	end
@@ -3554,8 +3653,8 @@ local function tree(parent: Instance, x: number, z: number, scale: number, bloss
 	end
 end
 
-local function pine(parent: Instance, x: number, z: number, scale: number)
-	local at = CFrame.new(x, 0, z)
+local function pine(parent: Instance, x: number, z: number, scale: number, y: number?)
+	local at = CFrame.new(x, y or 0, z)
 	column(parent, "Trunk", 1.6 * scale, 7 * scale, at, DARK_WOOD, M.Wood).CanCollide = true
 	local green = pick(GREENS)
 	for i = 0, 4 do
@@ -3794,6 +3893,64 @@ local function mountain(parent: Instance, x: number, z: number, height: number)
 		local cf = CFrame.new(x, height * t + height / 12 - 3, z) * CFrame.Angles(0, turn + i * 0.45, 0)
 		local color = if snowy then Color3.fromRGB(238, 244, 250) elseif i == 0 then GREENS[3] else shade(stone, 0.9 + t * 0.25)
 		deco(parent, "Mountain", Vector3.new(width, height / 6 + 2, width * 0.86), cf, color, if snowy then M.Snow elseif i == 0 then M.LeafyGrass else M.Rock)
+	end
+end
+
+-- The edge of the field: two rows of cliffs all the way around, each piece wider than its share so no gap is left,
+-- then two rows of mountains behind them. Players can't get through the cliffs, nor the unseen wall just in front.
+local function valley(map: Instance, nature: Instance)
+	local edge = Config.EDGE_DISTANCE
+	local walls = 48
+	for i = 1, walls do
+		local thick = 16
+		local cf = CFrame.Angles(0, i / walls * math.pi * 2, 0) * CFrame.new(0, 250, -edge - thick / 2)
+		local unseen = part(map, "Edge", Vector3.new(2 * (edge + thick) * math.tan(math.pi / walls) + 2, 600, thick), cf, Color3.new(1, 1, 1))
+		unseen.Transparency = 1
+		unseen.CanQuery = false
+		unseen.CastShadow = false
+	end
+	local count = 60
+	local rock = Color3.fromRGB(138, 134, 124)
+	for row = 0, 1 do
+		for i = 1, count do
+			local out = edge + 5 + row * 42 + random:NextNumber(0, 4)
+			local height = if row == 0 then random:NextNumber(20, 36) else random:NextNumber(50, 84)
+			local deep = 66
+			local width = 2 * (out + deep) * math.tan(math.pi / count) + 6
+			local frame = CFrame.Angles(0, (i + row / 2) / count * math.pi * 2, 0) * CFrame.new(0, 0, -out - deep / 2) * CFrame.Angles(0, random:NextNumber(-0.05, 0.05), 0)
+			local color = shade(rock, random:NextNumber(0.84, 1.08))
+			local face = part(nature, "Cliff", Vector3.new(width, height + 6, deep), frame * CFrame.new(0, height / 2 - 3, 0), color, M.Rock)
+			face.CastShadow = false
+			deco(nature, "CliffTop", Vector3.new(width + 1, 2.4, deep + 2), frame * CFrame.new(0, height + 0.6, 0), shade(GREENS[i % #GREENS + 1], random:NextNumber(0.85, 1)), M.LeafyGrass)
+			-- buttresses, leaning boulders and bands of other stone break up the face
+			for _ = 1, if row == 0 then 5 else 3 do
+				local tall = height * random:NextNumber(0.3, 0.92)
+				local size = Vector3.new(random:NextNumber(9, 21), tall + 8, random:NextNumber(7, 9))
+				local at = CFrame.new(random:NextNumber(-0.5, 0.5) * width, tall / 2 - 5, deep / 2 - 0.5)
+				local lean = CFrame.Angles(random:NextNumber(-0.14, -0.03), random:NextNumber(-0.3, 0.3), random:NextNumber(-0.16, 0.16))
+				deco(nature, "CliffLedge", size, frame * at * lean, shade(color, random:NextNumber(0.84, 1.14)), M.Rock)
+			end
+			for _, up in { 0.34, 0.68 } do
+				deco(nature, "CliffBand", Vector3.new(width, height * 0.07, 2), frame * CFrame.new(0, height * up, deep / 2) * CFrame.Angles(0, 0, random:NextNumber(-0.04, 0.04)), shade(color, 0.82), M.Slate)
+			end
+			if row == 0 then
+				for _ = 1, 2 do -- pines along the top
+					local spot = frame * Vector3.new(random:NextNumber(-0.45, 0.45) * width, height + 1, deep / 2 - random:NextNumber(6, 24))
+					pine(nature, spot.X, spot.Z, random:NextNumber(1.3, 2.3), spot.Y)
+				end
+			end
+		end
+	end
+	-- The foot of a mountain reaches about as far out as it is high
+	for i = 1, 40 do
+		local angle, height = i / 40 * math.pi * 2, random:NextNumber(110, 200)
+		local out = edge + 42 + height
+		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, height)
+	end
+	for i = 1, 26 do
+		local angle, height = (i + 0.5) / 26 * math.pi * 2, random:NextNumber(200, 270)
+		local out = edge + 130 + height
+		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, height)
 	end
 end
 
@@ -4301,28 +4458,37 @@ local function buildCity(map: Instance, lane: number): any
 end
 
 -- Lines and blocks set into the floor of a round base.
+-- Bonus Cities are gold all over, and red under a Blood Moon. Other bases are grey stone.
 local function floorPattern(model: Instance, base: any, spokes: number)
+	local stone, line, metal = STONE, DARK_STONE, M.Slate
+	if base.prize == "shards" then
+		stone, line = Color3.fromRGB(126, 34, 36), Color3.fromRGB(52, 12, 16)
+	elseif base.kind == "bonus" then
+		stone, line, metal = Color3.fromRGB(236, 190, 84), GOLD, M.Metal
+	end
 	local r = base.radius
 	for i = 1, spokes do
 		local turn = CFrame.new(base.x, World.GROUND, base.z) * CFrame.Angles(0, (i + 0.5) / spokes * math.pi * 2, 0)
-		deco(model, "Spoke", Vector3.new(1.2, 0.1, r * 0.55), turn * CFrame.new(0, 0, -r * 0.65), DARK_STONE, M.Slate)
+		deco(model, "Spoke", Vector3.new(1.2, 0.1, r * 0.55), turn * CFrame.new(0, 0, -r * 0.65), line, metal)
 	end
 	local around = math.floor(r * 1.1)
 	for i = 1, around do
 		local turn = CFrame.new(base.x, World.GROUND, base.z) * CFrame.Angles(0, i / around * math.pi * 2, 0)
-		deco(model, "EdgeStone", Vector3.new(r * 5.6 / around, 0.35, 2.2), turn * CFrame.new(0, 0, -r + 0.6), shade(STONE, random:NextNumber(0.72, 1)), M.Slate)
+		deco(model, "EdgeStone", Vector3.new(r * 5.6 / around, 0.35, 2.2), turn * CFrame.new(0, 0, -r + 0.6), shade(stone, random:NextNumber(0.72, 1)), M.Slate)
 		if i % 2 == 0 then
-			deco(model, "InnerStone", Vector3.new(r * 3.2 / around, 0.12, 1.4), turn * CFrame.new(0, 0, -r * 0.4), shade(STONE, 0.75), M.Slate)
+			deco(model, "InnerStone", Vector3.new(r * 3.2 / around, 0.12, 1.4), turn * CFrame.new(0, 0, -r * 0.4), shade(stone, 0.75), M.Slate)
 		end
 	end
 end
+
+local MOONFIRE = Color3.fromRGB(215, 24, 30) -- Blood Moon cities
 
 local function buildBase(map: Instance, base: any): any
 	local model = Instance.new("Model")
 	model.Name = base.id
 	local main = base.kind == "main"
 	local ring = disc(model, "Ring", base.radius + 2, World.GROUND - 0.1, base.x, base.z, Config.NEUTRAL_COLOR, M.Neon)
-	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) else STONE, M.Cobblestone)
+	disc(model, "Floor", base.radius, World.GROUND, base.x, base.z, if main then Color3.fromRGB(190, 180, 158) elseif base.prize == "shards" then Color3.fromRGB(88, 50, 50) elseif base.kind == "bonus" then Color3.fromRGB(224, 200, 138) else STONE, M.Cobblestone)
 	floorPattern(model, base, if main then 16 else 8)
 
 	local paint: { BasePart } = { ring }
@@ -4364,13 +4530,38 @@ local function buildBase(map: Instance, base: any): any
 	else
 		local home = CFrame.lookAt(Vector3.new(base.x, 0, base.z), Vector3.zero)
 		table.insert(flags, flagPole(model, home, 26, 1))
-		if base.kind == "bonus" then -- a pillar of light you can see from any city
-			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), GOLD, M.Neon)
+		if base.kind == "bonus" then
+			local blood = base.prize == "shards"
+			-- a pillar of light you can see from any city
+			local beacon = deco(model, "Beacon", Vector3.new(400, 7, 7), CFrame.new(base.x, 200, base.z) * CFrame.Angles(0, 0, math.pi / 2), if blood then MOONFIRE else GOLD, M.Neon)
 			beacon.Shape = Enum.PartType.Cylinder
 			beacon.Transparency = 0.6
-			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), GOLD, 2, 14)
-			for i = 0, 5 do
-				ball(model, "Treasure", 1.4, home * Vector3.new(-5 + i * 0.9, 1 + (i % 2) * 0.6, -4 + (i % 3)), GOLD, M.Metal)
+			pagoda(model, CFrame.lookAt(Vector3.new(base.x, 0, base.z) * 1.13, Vector3.zero), if blood then Color3.fromRGB(92, 16, 22) else GOLD, 2, 14)
+			for i = 0, 3 do -- fires around the edge
+				local spot = home * CFrame.Angles(0, (i + 0.5) * math.pi / 2, 0) * Vector3.new(0, 0, -base.radius * 0.94)
+				brazier(model, spot.X, spot.Z, 7)
+			end
+			if blood then -- scorched cracks that glow, and a heap of purple shards
+				for i = 0, 9 do
+					local turn = home * CFrame.Angles(0, i / 10 * math.pi * 2 + (i % 3) * 0.16, 0)
+					local long = 7 + i % 3 * 3
+					deco(model, "Crack", Vector3.new(0.5, 0.1, long), turn * CFrame.new(0, World.GROUND + 0.16, -7 - long / 2), MOONFIRE, M.Neon)
+					deco(model, "Crack", Vector3.new(0.35, 0.1, 4.5), turn * CFrame.new(0, World.GROUND + 0.16, -7 - long) * CFrame.Angles(0, if i % 2 == 0 then 0.7 else -0.7, 0) * CFrame.new(0, 0, -2), MOONFIRE, M.Neon)
+				end
+				for i = 0, 6 do
+					local tall = 2 + i % 3 * 0.9
+					local at = home * CFrame.new(-5 + (i % 4) * 1.2, World.GROUND + tall * 0.4, -4 + i // 4 * 1.3) * CFrame.Angles((i % 3 - 1) * 0.3, i, (i % 2 - 0.5) * 0.5)
+					deco(model, "Shard", Vector3.new(0.8, tall, 0.8), at, Color3.fromRGB(150, 70, 235), M.Neon)
+				end
+			else -- a shining sun inlaid in the floor, and a heap of treasure
+				for i = 0, 15 do
+					local long = if i % 2 == 0 then 8 else 5
+					local turn = home * CFrame.Angles(0, i / 16 * math.pi * 2, 0)
+					deco(model, "SunRay", Vector3.new(0.7, 0.1, long), turn * CFrame.new(0, World.GROUND + 0.16, -6.5 - long / 2), Color3.fromRGB(255, 205, 70), M.Neon)
+				end
+				for i = 0, 11 do
+					ball(model, "Treasure", 1.4, home * Vector3.new(-6 + i % 5 * 1.1, if i < 7 then 1 else 2, -4 + i % 3 * 1.1), GOLD, M.Metal)
+				end
 			end
 		else
 			for _, side in { -1, 1 } do -- sharpened stakes guard the sides, clear of the road
@@ -4571,11 +4762,8 @@ function World.build(bases: { [string]: any }): any
 	map.Name = "Map"
 	local size = 1280
 	-- Sits just under the terrain, in case any gap shows through.
-	part(map, "Earth", Vector3.new(size, 8, size), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
+	part(map, "Earth", Vector3.new(2000, 8, 2000), CFrame.new(0, -4.1, 0), Color3.fromRGB(98, 142, 66), M.Grass)
 	plantGrass(size)
-	for side = 0, 3 do -- unseen walls, so nobody walks off the edge of the world
-		part(map, "Edge", Vector3.new(size, 400, 4), CFrame.Angles(0, side * math.pi / 2, 0) * CFrame.new(0, 190, size / 2), Color3.new(1, 1, 1)).Transparency = 1
-	end
 
 	local roads = Instance.new("Folder")
 	roads.Name = "Roads"
@@ -4700,11 +4888,7 @@ function World.build(bases: { [string]: any }): any
 	for i, frame in gardens do
 		koiPond(nature, frame, i)
 	end
-	for i = 1, 34 do
-		local angle = i / 34 * math.pi * 2
-		local out = random:NextNumber(760, 850)
-		mountain(nature, math.cos(angle) * out, math.sin(angle) * out, random:NextNumber(90, 190))
-	end
+	valley(map, nature)
 	map.Parent = workspace
 	return views
 end
@@ -5216,7 +5400,7 @@ for _, name in {
 	"SignStar", "BeamCap", "StallBrace", "LanternRing", "LanternTassel", "Coin", "Cork",
 	"Cord", "LanternTail", "LanternCap", "Streamer", "Moss", "Branch", "BambooLeaves", "BarrelHoop", "TileRow",
 	"Crenel", "RampartBand", "SpikeTip", "CannonHub", "CannonBall", "Ladder", "DoorRing", "DoorBand", "CrateBand", "SpireRing", "Lotus",
-	"Reed", "BridgeKnob", "BridgePost",
+	"Reed", "BridgeKnob", "BridgePost", "CliffBand",
 } do
 	tiny[name] = true
 end
@@ -5464,6 +5648,8 @@ local function drawShard(icon: Frame)
 		Color3.fromRGB(112, 42, 200),
 	})
 end
+
+local BLOOD = Color3.fromRGB(255, 84, 76) -- Blood Moon
 
 local function drawIcon(parent: Instance, kind: string, position: UDim2, size: number): Frame
 	local icon = make("Frame", parent, {
@@ -6370,14 +6556,18 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 	end
 	dot("main", 140, 140, 46, 18)
 	local bonusCoins: { Frame } = {}
+	local bonusShards: { Frame } = {}
+	local bonusRims: { UIStroke } = {}
 	for gap = 1, Config.MAX_PLAYERS do -- hidden until a Bonus City pops up there
 		local x, y = spot(gap + 0.5, Config.RING_DISTANCE)
 		local bonus = dot("bonus" .. gap, x, y, 30, 15)
 		bonus.Visible = false
 		bonusCoins[gap] = drawIcon(bonus, "gold", UDim2.fromOffset(4, 4), 22)
+		bonusShards[gap] = drawIcon(bonus, "shard", UDim2.fromOffset(4, 4), 22)
 		local stroke = bonus:FindFirstChildOfClass("UIStroke") :: UIStroke
 		stroke.Color = GOLD
 		stroke.Thickness = 3
+		bonusRims[gap] = stroke
 	end
 	for id, b in dots do
 		if string.sub(id, 1, 4) ~= "city" then
@@ -6755,25 +6945,30 @@ function Hud.build(lane: number, touch: boolean, onAction: (...any) -> (), onMus
 		active.Text = if #running > 0 then table.concat(running, "  ") else "1 shard for each minute you play"
 	end
 
-	-- prizes and leaders: Bonus City id -> "coins" or "ninjas", and the lane that has held it longest
-	function hud.setEvent(on: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
+	-- blood: whether this event, or the next one if none is on, is a Blood Moon
+	-- prizes and leaders: Bonus City id -> "coins", "ninjas" or "shards", and the lane that has held it longest
+	function hud.setEvent(on: boolean, blood: boolean, seconds: number, prizes: { [string]: string }, leaders: { [string]: number })
 		local winning = 0
 		for gap = 1, Config.MAX_PLAYERS do
 			local id = "bonus" .. gap
 			dots[id].Visible = prizes[id] ~= nil
-			dots[id].Text = if prizes[id] == "coins" then "" else "+" .. Config.PRIZE_NINJAS
+			dots[id].Text = if prizes[id] ~= "ninjas" then "" else "+" .. Config.PRIZE_NINJAS
 			bonusCoins[gap].Visible = prizes[id] == "coins"
+			bonusShards[gap].Visible = prizes[id] == "shards"
+			bonusRims[gap].Color = if blood then BLOOD else GOLD
 			if leaders[id] == lane then
 				winning += 1
 			end
 		end
 		local clock = string.format("%d:%02d", seconds // 60, seconds % 60)
+		event.TextColor3 = if blood then BLOOD else GOLD
+		local name = if blood then "Blood Moon: " else "Bonus Cities: "
 		if not on then
-			event.Text = "Next Bonus Cities in " .. clock
+			event.Text = (if blood then "Blood Moon in " else "Next Bonus Cities in ") .. clock
 		elseif winning > 0 then
-			event.Text = "Bonus Cities: " .. clock .. " left. You lead " .. winning .. "!"
+			event.Text = name .. clock .. " left. You lead " .. winning .. "!"
 		else
-			event.Text = "Bonus Cities: " .. clock .. " left. Pick a gold dot!"
+			event.Text = name .. clock .. (if blood then " left. Pick a red dot!" else " left. Pick a gold dot!")
 		end
 	end
 
@@ -7646,7 +7841,7 @@ while true do
 		welcome = player:GetAttribute("Welcome") or false,
 		untilReset = 86400 - math.floor(workspace:GetServerTimeNow()) % 86400,
 	})
-	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
+	hud.setEvent(workspace:GetAttribute("EventOn") or false, workspace:GetAttribute("EventBlood") or false, workspace:GetAttribute("EventSeconds") or 0, prizes, leaders)
 	table.sort(mine, function(a: any, b: any)
 		return a.id < b.id
 	end)
@@ -7782,6 +7977,10 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	elseif kind == "master" then
 		cloth = Color3.fromRGB(22, 16, 34)
 		scale *= 1.05
+	elseif kind == "demon" then
+		cloth = Color3.fromRGB(104, 14, 20)
+		glow = Color3.fromRGB(255, 62, 30)
+		scale *= 1.2
 	end
 	local team = Config.CityColors[owner] or Config.NEUTRAL_COLOR
 	local METAL, NEON, FABRIC = Enum.Material.Metal, Enum.Material.Neon, Enum.Material.Fabric
@@ -7856,7 +8055,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	piece(Vector3.new(1.76, 0.35, 0.96), at(0, -0.6, 0), team, torso, FABRIC)
 	piece(Vector3.new(0.3, 1.9, 0.94), at(0, 0.1, 0) * turn(0, 0, 0.7), team, torso, FABRIC)
 	local skull = piece(Vector3.new(1.35, 1.25, 1.25), at(0, 1.5, 0), cloth, torso)
-	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), SKIN, skull)
+	piece(Vector3.new(1.1, 0.4, 0.1), at(0, 0.08, -0.62), if kind == "demon" then Color3.fromRGB(64, 10, 14) else SKIN, skull)
 	for _, side in { -1, 1 } do
 		-- eyes begin to glow from level 20
 		extra(Vector3.new(0.2, if level >= 20 then 0.16 else 0.24, 0.08), at(side * 0.27, 0.08, -0.67) * turn(0, 0, if level >= 20 then side * 0.25 else 0), if level >= 20 then glow else DARK, skull, if level >= 20 then NEON else nil)
@@ -7985,11 +8184,12 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 
 	---------------------------------------------------------------- head
 
-	if gear.plate and kind ~= "oni" then
+	local masked = kind == "oni" or kind == "demon" -- wears its own face and shoulders
+	if gear.plate and not masked then
 		extra(Vector3.new(0.8, 0.3, 0.1), at(0, 0.4, -0.7), metal, skull, METAL)
 		extra(Vector3.new(0.16, 0.16, 0.12), at(0, 0.4, -0.72) * turn(0, 0, math.pi / 4), team, skull)
 	end
-	if gear.mask and kind ~= "oni" then
+	if gear.mask and not masked then
 		extra(Vector3.new(1.15, 0.45, 0.2), at(0, -0.34, -0.62), metal, skull, METAL)
 		for i = -1, 1 do
 			extra(Vector3.new(0.08, 0.28, 0.06), at(i * 0.25, -0.34, -0.74), DARK, skull)
@@ -8306,6 +8506,32 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 			piece(Vector3.new(1, 0.9, 1.2), at(side * 1.2, 0.75, 0), cloth, torso)
 		end
 	end
+	if kind == "demon" then -- curved horns, burning eyes, fangs, leathery wings and a barbed tail
+		local hide, ember = Color3.fromRGB(58, 8, 14), Color3.fromRGB(255, 170, 40)
+		piece(Vector3.new(1.3, 0.5, 0.24), at(0, -0.34, -0.62), hide, skull)
+		piece(Vector3.new(1.3, 0.2, 0.3), at(0, 0.38, -0.62), hide, skull) -- heavy brow
+		for _, side in { -1, 1 } do
+			piece(Vector3.new(0.4, 0.17, 0.12), at(side * 0.3, 0.14, -0.7) * turn(0, 0, side * 0.35), ember, skull, NEON)
+			extra(Vector3.new(0.13, 0.42, 0.13), at(side * 0.34, -0.42, -0.78), BONE, skull)
+			piece(Vector3.new(0.4, 0.8, 0.4), at(side * 0.62, 0.8, -0.1) * turn(0, 0, -side * 0.75), BONE, skull)
+			piece(Vector3.new(0.3, 0.8, 0.3), at(side * 0.98, 1.34, -0.14) * turn(0, 0, -side * 0.1), BONE, skull)
+			extra(Vector3.new(0.18, 0.55, 0.18), at(side * 0.9, 1.9, -0.2) * turn(0, 0, side * 0.45), ember, skull, NEON)
+			extra(Vector3.new(0.34, 0.9, 0.34), at(side * 1.25, 1.25, 0) * turn(0, 0, -side * 0.5), BONE, torso) -- shoulder spikes
+			local hinge = at(side * 0.45, 0.7, 0.75)
+			piece(Vector3.new(0.2, 3, 0.2), hinge * turn(0, side * -0.3, -side * 0.9) * at(0, 1.5, 0), hide, torso)
+			for i = 0, 3 do -- skin stretched between the wing's fingers
+				local long = 2.9 - i * 0.45
+				local cf = hinge * turn(0, side * -0.3, -side * (1.05 + i * 0.3)) * at(0, long / 2 + 0.1, 0.03 * i)
+				piece(Vector3.new(0.85, long, 0.07), cf, if i % 2 == 0 then cloth else hide, torso, FABRIC)
+				extra(Vector3.new(0.1, long + 0.35, 0.12), cf * at(-side * 0.4, 0.1, 0), glow, torso, NEON)
+			end
+		end
+		for i = 0, 4 do -- tail
+			extra(Vector3.new(0.3 - i * 0.03, 0.3 - i * 0.03, 0.7), at(0, -1 - math.sin(i * 0.6) * 0.5, 0.8 + i * 0.5) * turn(0.3 - i * 0.2, 0, 0), cloth, torso)
+		end
+		extra(Vector3.new(0.6, 0.12, 0.6), at(0, -1.25, 3.3) * turn(0, math.pi / 4, 0), glow, torso, NEON)
+		disc(3.6, 0.1, at(0, 0.1, 0), glow, nil, NEON, 0.6)
+	end
 	if kind == "master" then
 		disc(4.2, 0.2, at(0, 0.15, 0), (fighter :: any).color, nil, NEON, 0.4)
 	end
@@ -8326,7 +8552,7 @@ function NinjaModel.build(level: number, owner: number, kind: string?, full: boo
 	label.Font = (Enum.Font :: any)[Config.FONT]
 	label.TextScaled = true
 	label.TextColor3 = if fighter then fighter.color elseif tier >= 2 then glow:Lerp(WHITE, 0.4) else WHITE
-	label.Text = if kind then Config.Market[kind].name .. " " .. level else "Lv " .. level
+	label.Text = if fighter then (fighter.name or Config.Market[kind :: string].name) .. " " .. level else "Lv " .. level
 	label.Parent = gui
 	local stroke = Instance.new("UIStroke")
 	stroke.Thickness = 2
@@ -8948,6 +9174,68 @@ function Sky.at(now: number): (number, Look, Look, number, string)
 	return hour, look, look, 0, look.name
 end
 
+-- How red the sky is, from 0 to 1. A Blood Moon fades in and out over BLOOD_FADE seconds.
+local BLOOD_FADE = 15
+function Sky.blood(now: number): number
+	local into, left = Config.bloodMoon(now)
+	if not into or not left then
+		return 0
+	end
+	return math.clamp(math.min(into, left) / BLOOD_FADE, 0, 1)
+end
+
+-- The red moon. Roblox's own can't be recolored, so this one hangs far away exactly in front of it. Mountains hide it
+-- as they would the real one.
+local MOON_AWAY, MOON_SIZE = 4000, 1500 -- studs
+local moon: Part
+local moonPieces: { { piece: Frame, clear: number } } = {}
+local function buildMoon()
+	moon = Instance.new("Part")
+	moon.Name = "BloodMoon"
+	moon.Size = Vector3.one
+	moon.Transparency = 1
+	moon.Anchored = true
+	moon.CanCollide = false
+	moon.CanQuery = false
+	moon.CanTouch = false
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Face"
+	gui.Size = UDim2.fromScale(MOON_SIZE * 1.6, MOON_SIZE * 1.6)
+	gui.LightInfluence = 0
+	gui.MaxDistance = math.huge
+	gui.Adornee = moon
+	gui.Parent = moon
+	local function round(parent: Instance, x: number, y: number, size: number, color: Color3, clear: number): Frame
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(x, y)
+		f.Size = UDim2.fromScale(size, size)
+		f.BackgroundColor3 = color
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = f
+		f.Parent = parent
+		table.insert(moonPieces, { piece = f, clear = clear })
+		return f
+	end
+	for i = 1, 6 do -- glow
+		round(gui, 0.5, 0.5, 1 - (i - 1) * 0.06, rgb(255, 40, 30), 0.95 - i * 0.012)
+	end
+	local face = round(gui, 0.5, 0.5, 0.625, rgb(255, 255, 255), 0)
+	local shading = Instance.new("UIGradient")
+	shading.Color = ColorSequence.new(rgb(255, 92, 66), rgb(150, 10, 18))
+	shading.Rotation = 55
+	shading.Parent = face
+	for _, crater in { { 0.3, 0.34, 0.22 }, { 0.62, 0.26, 0.13 }, { 0.68, 0.56, 0.26 }, { 0.38, 0.68, 0.17 }, { 0.2, 0.55, 0.09 }, { 0.52, 0.46, 0.1 }, { 0.56, 0.82, 0.1 }, { 0.44, 0.15, 0.08 } } do
+		round(face, crater[1], crater[2], crater[3], rgb(112, 6, 16), 0.5)
+		round(face, crater[1] + crater[3] * 0.07, crater[2] + crater[3] * 0.07, crater[3] * 0.8, rgb(168, 22, 26), 0.45)
+	end
+end
+
+local MOON = 18 -- degrees across, for Roblox's own moon
+local sky: Sky
 local air: Atmosphere
 local clouds: Clouds
 local grade: ColorCorrectionEffect
@@ -8961,14 +9249,15 @@ function Sky.start(map: Instance)
 		return thing
 	end
 	air = (Lighting:FindFirstChildOfClass("Atmosphere") or add("Atmosphere", Lighting)) :: Atmosphere
-	local sky = add("Sky", Lighting) :: any -- Roblox's own sky, with more stars and a bigger moon
+	sky = add("Sky", Lighting) -- Roblox's own sky, with more stars and a bigger moon
 	sky.StarCount = 5000
-	sky.MoonAngularSize = 18
+	sky.MoonAngularSize = MOON
 	sky.SunAngularSize = 18
 	grade = add("ColorCorrectionEffect", Lighting)
 	clouds = add("Clouds", workspace.Terrain)
 	clouds.Cover = 0.52
 	clouds.Density = 0.3
+	buildMoon()
 	for _, thing in map:GetDescendants() do
 		if thing:IsA("BasePart") and (thing.Name == "LanternLight" or thing.Name == "LampLight" or thing.Name == "Embers") then
 			local light = Instance.new("PointLight")
@@ -8984,7 +9273,11 @@ end
 
 local last = -1
 local lampsAt = -1
+local bloodAt = 0
 function Sky.update(now: number)
+	if bloodAt > 0 and workspace.CurrentCamera then -- keeps up with the camera on every frame
+		moon.Position = workspace.CurrentCamera.CFrame.Position + Lighting:GetMoonDirection() * MOON_AWAY
+	end
 	if now - last < 0.05 and now >= last then
 		return -- twenty times a second looks smooth, as the sun moves so slowly
 	end
@@ -9004,6 +9297,23 @@ function Sky.update(now: number)
 	air.Glare = mix(a.glare, b.glare)
 	clouds.Color = a.cloud:Lerp(b.cloud, t)
 	clouds.Enabled = not Sky.low
+
+	local blood = Sky.blood(now)
+	if blood > 0 then -- everything turns slightly red, and the air and clouds more so
+		Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(rgb(150, 84, 98), blood)
+		grade.TintColor = grade.TintColor:Lerp(rgb(255, 208, 202), blood)
+		air.Color = air.Color:Lerp(rgb(150, 34, 38), blood)
+		air.Decay = air.Decay:Lerp(rgb(74, 10, 20), blood)
+		clouds.Color = clouds.Color:Lerp(rgb(120, 30, 36), blood)
+	end
+	if blood ~= bloodAt then
+		bloodAt = blood
+		sky.MoonAngularSize = MOON * (1 - blood)
+		for _, item in moonPieces do
+			item.piece.BackgroundTransparency = 1 - (1 - item.clear) * blood
+		end
+		moon.Parent = if blood > 0 then workspace else nil
+	end
 
 	-- Lamps change in small steps, and stay off in Low Detail
 	local glow = if Sky.low then 0 else math.floor(mix(a.lamps, b.lamps) * 20 + 0.5) / 20
